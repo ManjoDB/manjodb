@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { checkCorpus } from './check-corpus.mjs';
+import { checkSql } from './corpus/tasks/compare/compare.mjs';
 
 const version = readFileSync(new URL('./VERSION', import.meta.url), 'utf8').trim();
 if (!/^\d+\.\d+\.\d+$/.test(version)) {
@@ -42,3 +43,10 @@ for (const { code, name, category, retryable } of errors) {
 }
 
 checkCorpus(new Set(errors.map((e) => e.name)));
+
+const comparison = await checkSql();
+if (comparison.problems.length > 0) {
+  for (const problem of comparison.problems) console.error(`spec/corpus/tasks/compare: ${problem}`);
+  process.exit(1);
+}
+console.log(`comparison tasks ${comparison.tasks}`);

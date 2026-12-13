@@ -16,6 +16,10 @@ manjo-lsp = { path = "crates/manjo-lsp" }
 manjo-ref = { path = "crates/manjo-ref" }
 manjo-graph = { path = "crates/manjo-graph" }
 manjo-engine = { path = "crates/manjo-engine" }
+proptest = "1.12"
+serde = "1"
+serde_json = "1"
+sha2 = "0.11"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

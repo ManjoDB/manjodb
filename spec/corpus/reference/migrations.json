@@ -1,0 +1,145 @@
+{
+  "$comment": "Migration cases against the reference fixture (RFC-0003 §4, plan Appendix B3). See ../README.md.",
+  "cases": [
+    {
+      "name": "drop-property-with-data-needs-acknowledgement",
+      "steps": [{"op": "drop_property", "on": {"node": "User"}, "name": "age"}],
+      "expect": {"error": "data_loss_not_accepted", "step": 0, "count": 2}
+    },
+    {
+      "name": "drop-property-leaves-the-others",
+      "steps": [{"op": "drop_property", "on": {"node": "User"}, "name": "age", "accept_data_loss": true}],
+      "after": [
+        {"mql": "find p: User\nwhere p._id = \"1\"\nshow p.name", "rows": [{"p_name": "George"}]},
+        {"mql": "find p: User\nshow p.age", "error": "unknown_property"}
+      ]
+    },
+    {
+      "name": "require-a-property-some-objects-lack",
+      "steps": [{"op": "require_property", "on": {"node": "User"}, "name": "age"}],
+      "expect": {"error": "validation_failed", "step": 0, "count": 1, "ids": ["3"]}
+    },
+    {
+      "name": "require-after-the-data-complies",
+      "before": "write\n  node bob: User by _id = \"3\"\n  set bob.age = 40\nend",
+      "steps": [{"op": "require_property", "on": {"node": "User"}, "name": "age"}],
+      "after": [{"mql": "find p: User\nwhere p.age is missing\nshow p._id", "rows": []}]
+    },
+    {
+      "name": "unique-on-repeated-values",
+      "before": "write\n  node bob: User by _id = \"3\"\n  set bob.name = \"Alice\"\nend",
+      "steps": [{"op": "create_index", "on": {"node": "User"}, "name": "name", "unique": true}],
+      "expect": {"error": "validation_failed", "step": 0, "count": 2, "ids": ["2", "3"]}
+    },
+    {
+      "name": "unique-index-can-then-find-a-node",
+      "steps": [{"op": "create_index", "on": {"node": "User"}, "name": "name", "unique": true}],
+      "after": [{"mql": "write\n  node a: User by name = \"Alice\"\n  show a._id\nend", "rows": [{"a_id": "2"}]}]
+    },
+    {
+      "name": "drop-a-node-type-an-endpoint-names",
+      "steps": [{"op": "drop_node_type", "type": "Company", "accept_data_loss": true}],
+      "expect": {"error": "dependent_objects", "step": 0}
+    },
+    {
+      "name": "drop-an-indexed-property",
+      "steps": [
+        {"op": "create_index", "on": {"node": "User"}, "name": "age"},
+        {"op": "drop_property", "on": {"node": "User"}, "name": "age", "accept_data_loss": true}
+      ],
+      "expect": {"error": "dependent_objects", "step": 1}
+    },
+    {
+      "name": "drop-types-in-dependency-order",
+      "steps": [
+        {"op": "drop_relationship_type", "type": "WORKS_AT", "accept_data_loss": true},
+        {"op": "drop_node_type", "type": "Company", "accept_data_loss": true}
+      ],
+      "after": [
+        {"mql": "find c: Company\nshow c._id", "error": "unknown_type"},
+        {"mql": "find p: User\nshow p._id", "rows": [{"p_id": "1"}, {"p_id": "2"}, {"p_id": "3"}]}
+      ]
+    },
+    {
+      "name": "remove-an-endpoint-pair-edges-use",
+      "steps": [{"op": "remove_endpoint", "type": "WORKS_AT", "from": "User", "to": "Company"}],
+      "expect": {"error": "data_loss_not_accepted", "step": 0, "count": 2}
+    },
+    {
+      "name": "remove-the-last-endpoint-pair",
+      "steps": [{"op": "remove_endpoint", "type": "WORKS_AT", "from": "User", "to": "Company", "accept_data_loss": true}],
+      "expect": {"error": "invalid_migration"}
+    },
+    {
+      "name": "replace-an-endpoint-pair",
+      "steps": [
+        {"op": "add_endpoint", "type": "WORKS_AT", "from": "User", "to": "User"},
+        {"op": "remove_endpoint", "type": "WORKS_AT", "from": "User", "to": "Company", "accept_data_loss": true}
+      ],
+      "after": [{"mql": "find p: User\nfollow p through w: WORKS_AT to u: User\nshow w._id", "rows": []}]
+    },
+    {
+      "name": "rename-a-type-and-a-property",
+      "steps": [
+        {"op": "rename_node_type", "from": "User", "to": "Person"},
+        {"op": "rename_property", "on": {"node": "Person"}, "from": "name", "to": "full_name"},
+        {"op": "rename_relationship_type", "from": "KNOWS", "to": "MET"}
+      ],
+      "after": [
+        {"mql": "find p: User\nshow p._id", "error": "unknown_type"},
+        {"mql": "find p: Person\nshow p.name", "error": "unknown_property"},
+        {"mql": "find p: Person\nwhere p._id = \"2\"\nfollow p through m: MET to f: Person\nshow m._type, f.full_name", "rows": [{"m_type": "MET", "f_full_name": "George"}]}
+      ]
+    },
+    {
+      "name": "rename-to-a-taken-name",
+      "steps": [{"op": "rename_node_type", "from": "User", "to": "Company"}],
+      "expect": {"error": "name_taken", "step": 0}
+    },
+    {
+      "name": "name-something-that-does-not-exist",
+      "steps": [{"op": "relax_property", "on": {"node": "User"}, "name": "email"}],
+      "expect": {"error": "unknown_object", "step": 0}
+    },
+    {
+      "name": "a-failing-step-undoes-the-earlier-ones",
+      "steps": [
+        {"op": "drop_property", "on": {"node": "User"}, "name": "age", "accept_data_loss": true},
+        {"op": "create_node_type", "type": "Company"}
+      ],
+      "expect": {"error": "name_taken", "step": 1}
+    },
+    {
+      "name": "add-a-required-property-to-a-type-with-data",
+      "steps": [{"op": "add_property", "on": {"node": "User"}, "name": "email", "kind": "string"}],
+      "expect": {"error": "validation_failed", "step": 0, "count": 3}
+    },
+    {
+      "name": "add-a-required-property-to-a-new-type",
+      "steps": [
+        {"op": "create_node_type", "type": "Team"},
+        {"op": "add_property", "on": {"node": "Team"}, "name": "name", "kind": "string"},
+        {"op": "create_relationship_type", "type": "OWNS", "endpoints": [{"from": "Team", "to": "Company"}]}
+      ],
+      "after": [{"mql": "find t: Team\nfollow t through OWNS to c: Company\nshow t.name", "rows": []}]
+    },
+    {
+      "name": "allow-undeclared-then-reject-while-data-holds-one",
+      "steps": [{"op": "set_undeclared", "on": {"node": "User"}, "value": "allow"}],
+      "after": [{"mql": "write\n  node u: User by _id = \"1\"\n  set u.nickname = \"G\"\nend", "rows": []}],
+      "then": {
+        "steps": [{"op": "set_undeclared", "on": {"node": "User"}, "value": "reject"}],
+        "expect": {"error": "validation_failed", "step": 0, "count": 1, "ids": ["1"]}
+      }
+    },
+    {
+      "name": "declare-a-property-that-holds-another-kind",
+      "steps": [{"op": "set_undeclared", "on": {"node": "User"}, "value": "allow"}],
+      "after": [{"mql": "write\n  node u: User by _id = \"1\"\n  set u.nickname = 5\nend", "rows": []}],
+      "then": {
+        "steps": [{"op": "add_property", "on": {"node": "User"}, "name": "nickname", "kind": "string", "optional": true}],
+        "expect": {"error": "validation_failed", "step": 0, "count": 1, "ids": ["1"]}
+      }
+    }
+  ]
+}

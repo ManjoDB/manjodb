@@ -4,7 +4,7 @@
 
 A graph-native database for tracing what's connected, and why.
 
-> **Status: design stage.** The database is not implemented, and nothing is released. The repository holds a build scaffold with placeholder crates and packages, and every interface in these documents is a proposal.
+> **Status: early development.** There is no database yet, and nothing is released. The query language can be tried on sample data held in memory (see below). The storage engine, server, and client packages are not written, and their interfaces are proposals.
 
 ## The idea
 
@@ -18,13 +18,32 @@ ManjoDB is planned as a single-node graph database for questions like "if this s
 
 None of these is a measured result. The plan states each one as a hypothesis, with the evidence that would confirm or reject it.
 
+## Try the query language
+
+This needs only Rust. It runs a query on the sample data in `spec/corpus/reference/`, in memory:
+
+```sh
+cargo run -p manjo -- run spec/corpus/reference/cases/q1-outgoing.manjoql --fixture spec/corpus/reference --param id=1
+```
+
+The query it runs:
+
+```text
+find person: User
+where person._id = $id
+follow person through k: KNOWS to friend: User
+show friend._id, friend.name, k._id, k.since
+```
+
+Write your own `.manjoql` file and run it the same way. A `write … end` block reports what it would change and leaves the files alone. `cargo run -p manjo -- --help` lists the commands, which also compare two schemas (`schema diff`) and write a migration from the difference (`migrate generate`). This evaluator is the reference that the engine will be tested against; it is not built for speed or for keeping data.
+
 ## What is in this repository
 
 | Path | What it is |
 | --- | --- |
 | [`ManjoDB-Grand-Plan.md`](ManjoDB-Grand-Plan.md) | The architecture plan (revision 4.12) |
 | [`research/`](research/) | Research notes: MQL syntax, repository structure, the competitive landscape, the scaling path, and adoption strategy |
-| [`crates/`](crates/) | Rust crates (placeholders until milestone M1) |
+| [`crates/`](crates/) | Rust crates: the query language and the in-memory reference evaluator; the engine crates are placeholders |
 | [`editors/`](editors/) | VS Code, JetBrains, Zed, and Neovim plugins (placeholders) |
 | [`skills/`](skills/), [`docs/`](docs/), [`examples/`](examples/), [`bench/`](bench/) | Agent skills, documentation, reference applications, and benchmarks (placeholders) |
 | [`packages/`](packages/), [`spec/`](spec/) | TypeScript packages and language-neutral contracts |

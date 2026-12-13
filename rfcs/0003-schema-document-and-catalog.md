@@ -40,6 +40,7 @@ The catalog is what the engine enforces. This RFC fixes how a developer describe
 
 - Every `from` and `to` names a node type in the document.
 - Names are compared byte for byte.
+- A key repeated within one object is refused, not resolved by keeping one (made explicit 2026-12-14).
 
 **Limits:** 1 MiB per document; names of 1 to 256 bytes with no control characters and no leading `_` or `$` (the JSON Schema counts characters, so the server also checks bytes); 1,000 node types and 1,000 relationship types; 256 properties per type; 256 endpoint pairs per relationship type.
 
@@ -138,7 +139,7 @@ The server computes steps from (document, catalog). Equivalent inputs give **an 
 9. drop node types;
 10. require properties; create indexes; reject undeclared.
 
-Within a group, by type name, then property name or pair. A type's own parts are not listed when the type is created with them or dropped.
+Within a group, by type name, then property name or pair. A dropped type's parts are not listed. A new relationship type's endpoint pairs are in its create step; a new type's properties and indexes are listed as `add_property` and `create_index` steps, because create steps carry neither (made explicit 2026-12-14).
 
 A diff **never infers a rename**. It emits a drop and an add, and `generate` warns when the two have the same kind, so that a person can rewrite them as a rename. A kind change is `unsupported_change`.
 
