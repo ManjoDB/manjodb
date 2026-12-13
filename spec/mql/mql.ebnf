@@ -1,0 +1,59 @@
+(* MQL, profile mql.v0_1. Semantics: rfcs/0002-mql-v0-1.md. ISO 14977 style.          *)
+(* Comments and blank lines are removed first. NL stands for one or more line breaks;  *)
+(* a line break inside parentheses or directly after a comma is not an NL.             *)
+
+Document     = [NL], ( Read | Write ), [NL] ;
+
+Read         = Find, NL, { (Where | Follow), NL }, Show, [NL, Take] ;
+Find         = "find", Binding ;
+Follow       = "follow", Alias, "through", (Binding | TypeName),
+               ("to" | "from"), Binding ;
+Binding      = Alias, ":", TypeName ;
+Where        = "where", Predicate ;
+Show         = "show", ["distinct"], Field, {",", Field} ;
+Field        = Property, ["as", Identifier] ;
+Take         = "take", PositiveInteger, ["after", Parameter] ;
+
+Write        = "write", NL, Step, {NL, Step}, [NL, WriteShow], NL, "end" ;
+WriteShow    = "show", Field, {",", Field} ;
+Step         = Add | Bind | Connect | Set | Clear | Require | Remove ;
+Add          = "add", Binding ;
+Bind         = ("node" | "edge"), Binding, "by", PropertyName, "=", Value ;
+Connect      = "connect", Alias, "through", Binding, "to", Alias ;
+Set          = "set", Assignment, {",", Assignment} ;
+Assignment   = Property, "=", Value ;
+Clear        = "clear", Property, {",", Property} ;
+Require      = "require", Predicate ;
+Remove       = "remove", ( ("node", Alias, ["with", "edges"]) | ("edge", Alias) ) ;
+
+Predicate    = Negated, [ ("and", Negated, {"and", Negated})
+                        | ("or",  Negated, {"or",  Negated}) ] ;
+Negated      = ["not"], Atom ;
+Atom         = "(", Predicate, ")"
+             | Property, Comparator, Operand
+             | Property, "is", ("missing" | "present") ;
+Operand      = Value | Property ;
+Value        = String | Integer | Float | Boolean | Parameter ;
+Comparator   = "=" | "!=" | "<" | "<=" | ">" | ">=" ;
+Property     = Alias, ".", PropertyName ;
+Boolean      = "true" | "false" ;
+
+(* Tokens. Keywords are reserved and are never an Identifier.                          *)
+PropertyName     = Identifier | QuotedIdentifier ;
+TypeName         = Identifier | QuotedIdentifier ;
+Alias            = Identifier ;
+Identifier       = (Letter | "_"), {Letter | Digit | "_"} ;
+QuotedIdentifier = "`", QuotedChar, {QuotedChar}, "`" ;
+QuotedChar       = ? any character except a backtick or a control character ? | "``" ;
+Parameter        = "$", Identifier ;
+String           = '"', {StringChar | Escape}, '"' ;
+StringChar       = ? any character except '"', '\', or a control character ? ;
+Escape           = "\", ( '"' | "\" | "n" | "t" | ("u{", Hex, {Hex}, "}") ) ;
+Integer          = ["-"], Digit, {Digit} ;
+Float            = ["-"], Digit, {Digit},
+                   ( ".", Digit, {Digit}, [Exponent] | Exponent ) ;
+Exponent         = ("e" | "E"), ["+" | "-"], Digit, {Digit} ;
+PositiveInteger  = ? an Integer from 1 to 1000 ? ;
+Letter           = ? A to Z, a to z ? ;
+Digit            = ? 0 to 9 ? ;
+Hex              = ? 0 to 9, A to F, a to f ? ;

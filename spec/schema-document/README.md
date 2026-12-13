@@ -2,4 +2,4 @@
 
 The JSON Schema for `manjo.schema.json`.
 
-**Status:** placeholder. Written with RFC-0003.
+**Status:** [format 1](schema-document.schema.json) is drafted; [RFC-0003](../../rfcs/0003-schema-document-and-catalog.md) is proposed.
