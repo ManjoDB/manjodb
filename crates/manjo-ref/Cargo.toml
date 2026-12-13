@@ -15,6 +15,11 @@ manjo-mql.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 
+# The evaluation tool. Its tests also check the task set.
+[[example]]
+name = "eval"
+test = true
+
 [package.metadata.nx]
 tags = ["seam:engine", "type:crate"]
 # The tests read files under spec/, so a change there must rerun them.
