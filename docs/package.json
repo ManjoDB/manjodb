@@ -1,0 +1,13 @@
+{
+  "name": "@manjodb/docs",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "nx": {
+    "name": "docs",
+    "tags": [
+      "seam:docs",
+      "type:app"
+    ]
+  }
+}

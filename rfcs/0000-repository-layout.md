@@ -20,7 +20,7 @@ Engine work is about to start. It needs a repository where Rust and TypeScript b
 **Non-goals**
 
 - Engine code. That starts at M1.
-- `manjo-graph`, `manjo-engine`, `manjo-server`, `manjo-client`, `manjo-node`, `xtask`, `packages/schema`, `packages/embedded`, `docs/`, `skills/`, `examples/`, `bench/`. Each is added when it has content.
+- Content for the folders that are only placeholders (§5.1). The first version of this RFC left them out until they had content; they were added on 2026-12-13 at the owner's request.
 - Publishing anything. Every crate is `publish = false` and every package is `private`.
 - Nx Cloud.
 
@@ -62,12 +62,22 @@ Engine work is about to start. It needs a repository where Rust and TypeScript b
 nx.json  package.json  pnpm-workspace.yaml  tsconfig.base.json  eslint.config.mjs
 Cargo.toml  Cargo.lock  rust-toolchain.toml
 crates/     manjo-core  manjo-mql  manjo-ref  manjo      seam:engine
-packages/   client                                       seam:typescript
-spec/       VERSION                                      seam:spec
+            manjo-graph  manjo-engine  manjo-server
+            manjo-node (experiment)  xtask
+            manjo-client (proposal)                      seam:rust-client
+packages/   client  schema  embedded (experiment)        seam:typescript
+spec/       mql/ protocol/ schema-document/ corpus/
+            conformance/ and the registries              seam:spec
+skills/                                                  seam:skills
+docs/                                                    seam:docs
+examples/   dependency-impact/  data-lineage/            scope:examples
+bench/                                                   scope:bench
 tools/      nx-cargo/ (plugin), boundaries               seam:tools
 ```
 
-Crate dependencies from the start: `manjo-mql` → `manjo-core`; `manjo-ref` → `manjo-core`, `manjo-mql`; `manjo` → `manjo-mql`, `manjo-ref`.
+Every folder beyond the first four crates, `packages/client`, `spec/`, and `tools/` holds a placeholder and a README that says when its content arrives. Nothing is in `skills/`, `docs/`, `examples/`, or `bench/` to build or test, so each is a tagged Nx project with no targets.
+
+Crate dependencies from the start: `manjo-mql` → `manjo-core`; `manjo-ref` → `manjo-core`, `manjo-mql`; `manjo` → `manjo-mql`, `manjo-ref`; `manjo-graph` → `manjo-core`; `manjo-engine` → `manjo-graph`, `manjo-mql`; `manjo-server` and `manjo-node` → `manjo-engine`.
 
 ### 5.2 The Cargo plugin (`tools/nx-cargo`)
 
@@ -104,8 +114,12 @@ This replaces the `project.json` beside each crate that the research note descri
 | --- | --- |
 | `seam:engine` | engine, spec |
 | `seam:typescript` | typescript, spec |
+| `seam:rust-client` | rust-client, spec |
+| `seam:docs` | docs, typescript, spec |
+| `seam:skills` | skills, spec |
 | `seam:spec` | spec |
 | `seam:tools` | tools |
+| `scope:examples`, `scope:bench` | anything: they are integration tests of the engine |
 
 An **implicit** dependency (`implicitDependencies`) may cross seams. It declares a dependency on a built artifact, for example the TypeScript conformance tests needing the `manjo` binary.
 
@@ -173,5 +187,5 @@ Windows 11, Rust projects only, median of three runs. "Plain" is format, Clippy,
 
 Nx adds roughly 2.5 to 3 seconds here. Even with its cache on, `build` still runs Cargo, by design. These crates are placeholders, so the figures measure tool overhead, not engine build time. **Use `cargo` for the inner loop, and repeat this measurement at M1.**
 
-CI times on Linux and Windows: **not yet measured**; the workflow has not run.
+First CI run (2026-12-13, placeholder code): the Linux job took 31 s, of which the Nx tasks took 4 s; the Windows job took 90 s, of which the Nx tasks took 17 s. Plain Cargo was not timed in CI.
 
