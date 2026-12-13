@@ -1,6 +1,6 @@
 # RFC-0003: Schema document, catalog, and migrations
 
-**Date:** 2026-12-13. **Status:** proposed. **Milestone:** M0 (M0.3 in [`ManjoDB-Core-Plan.md`](../ManjoDB-Core-Plan.md)).
+**Date:** 2026-12-13. **Status:** accepted 2026-12-13. **Milestone:** M0 (M0.3 in [`ManjoDB-Core-Plan.md`](../ManjoDB-Core-Plan.md)).
 **Builds on:** plan §7, §12, and Appendix B3 ([`ManjoDB-Grand-Plan.md`](../ManjoDB-Grand-Plan.md)), [RFC-0001](0001-model-ids-values-encodings.md), and [RFC-0002](0002-mql-v0-1.md). **JSON Schema:** [`spec/schema-document/schema-document.schema.json`](../spec/schema-document/schema-document.schema.json).
 
 ## 1. Motivation and scope
@@ -119,6 +119,8 @@ A step naming something that does not exist fails.
 5. Validation runs under a budget on objects examined. Exceeding it aborts.
 6. On success the catalog, data, migration record, and epoch commit together. On any failure nothing changes.
 
+The new epoch invalidates every page cursor (RFC-0002 §5.3), so a client restarts its paging after a schema change.
+
 `schema push` applies the same steps without a file and records no migration. It advances the epoch, so migration files no longer apply to that database. That is why it is for development databases only.
 
 ### 4.4 Diff
@@ -194,5 +196,4 @@ A diff **never infers a rename**. It emits a drop and an add, and `generate` war
 | Question | Settled by |
 | --- | --- |
 | What is the default validation budget? | S2, S3 measurements |
-| Should a migration invalidate page cursors? As written it does not, so a cursor can outlive a drop and re-create of the same type name | RFC-0005 |
 | Is 256 properties per type enough? | M1 pilot |

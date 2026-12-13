@@ -99,6 +99,7 @@ Declared properties are stored by ID, so renaming one changes only the catalog. 
 | `catalog_epoch` | `u64` |
 | `commit_seq` | `u64`, the latest committed; 0 in an empty database |
 | `log_floor` | `u64`, the oldest log entry still kept |
+| `receipt_floor` | `u64`, the millisecond time at or before which request IDs are refused (added with [RFC-0004](0004-transactions-receipts-faults.md)) |
 
 ### 6.2 Catalog objects
 
