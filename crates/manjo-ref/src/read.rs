@@ -127,6 +127,9 @@ impl Query<'_> {
             cursor,
             continuation,
             examined_edges,
+            limit: plan.limit,
+            commit_seq: database.commit_seq,
+            catalog_epoch: database.epoch,
         })
     }
 
