@@ -8,7 +8,7 @@ web
 
 ## Stack
 
-Delegated for brand work: logo files are hand-authored SVG, and the brand sheet is a single static HTML page. The product itself is specified in `ManjoDB-Grand-Plan.md`: a Rust engine and `manjo` binary, plus TypeScript client and schema packages. Nothing is implemented yet.
+Delegated for brand work: logo files are hand-authored SVG. The product itself is specified in `ManjoDB-Grand-Plan.md`: a Rust engine and `manjo` binary, plus TypeScript client and schema packages. Nothing is implemented yet.
 
 ## Users
 

@@ -68,7 +68,7 @@ manjodb/
 ├─ bench/                     # harness + PostgreSQL baselines
 ├─ rfcs/
 ├─ research/                  # notes like this one
-├─ brand/                     # logo SVGs, brand sheet, usage rules
+├─ brand/                     # logo SVGs, usage rules
 ├─ PRODUCT.md
 ├─ ManjoDB-Grand-Plan.md      # later: docs/architecture/
 └─ .github/                   # workflows (`nx affected`), CODEOWNERS

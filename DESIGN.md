@@ -155,7 +155,7 @@ A plum and paper world in which pink and violet are reserved for relationships, 
 ### Neutral
 - **Plum** (#2B0D3F): the dark ground. Owns whole bands, the app icon tile and the favicon tile.
 - **Plum, Deep** (#1E0830): recessed panels on plum (figures, code blocks), the footer, and text on pink or lilac fills.
-- **Vertex White** (#F7EEFF): vertices on plum, the reverse wordmark, and all primary text on plum. `build_logo.py` names this constant `PAPER`; on the page it is the vertex color, not the paper ground.
+- **Vertex White** (#F7EEFF): vertices on plum, the reverse wordmark, and all primary text on plum. On the page it is the vertex color, not the paper ground.
 - **On-Plum Muted** (#CDB8E6): ledes, notes, nav links, table headers and MQL keywords on plum.
 - **Plum Line** (rgba(247, 238, 255, .09)): the lane grid on plum, and table rules.
 - **Plum Hairline** (rgba(247, 238, 255, .16)): list row dividers and thumbnail outlines on plum.
@@ -250,7 +250,7 @@ Results tables set every cell in mono with tabular figures, 15px, left-aligned, 
 Rows on plum on the 12-lane grid: a thumbnail tile (the asset on its intended ground, outlined by Plum Hairline), the asset name in Lexend 500, its path in mono On-Plum Muted, and a right-aligned "Download" link in Lexend 500, Lane Pink, that underlines on hover. Rows are divided by Plum Hairline rules.
 
 ### The Mark
-The signature component, generated with every other logo file from one geometry by `brand/build_logo.py`. Change the geometry there, never by hand.
+The signature component. The SVG files in `brand/logo/` are the source and share one geometry: a change to it goes into every file that draws the mark.
 - **Grid:** 56 by 64 units. Lanes at x = 10, 28 and 46 (an 18-unit pitch). Rails run on lanes 1 and 3 from y = 7 to y = 57.
 - **Branch:** one path leaves the rail at (10, 18), curves down to the commit at (28, 45) on the middle lane, and rises to merge into the right rail at (46, 18).
 - **Vertices:** branch (10, 18), commit (28, 45), merge (46, 18). Open rings of radius 4.1 and stroke 2.8, each knocking out the lanes beneath to radius 5.1.
@@ -261,7 +261,7 @@ The signature component, generated with every other logo file from one geometry 
 
 ### The Wordmark and Lockup
 - **Wordmark:** "manjodb" in lowercase, drawn as one monoline path at stroke 9 with round caps and joins. x-height runs from 50 to 100, ascenders to 20, the j's descender to 125. Bowls are circles of radius 25; the m's arches are radius 16 and the n's radius 20. The d and b stems run ascender to baseline, like the rails. The j's dot is a commit ring (radius 6, stroke 5.5).
-- **Lockup:** the mark at 1.6x scale beside the wordmark, its rails running exactly from ascender (20) to baseline (100) so the rails and the d and b stems share height; at that scale the mark's 5.5 stroke becomes 8.8, matching the wordmark's 9.
+- **Lockup:** the mark at 1.6x scale beside the wordmark, centered optically on the text, so its rails run from y = 32 to y = 112, below the baseline (100); at that scale the mark's 5.5 stroke becomes 8.8, matching the wordmark's 9.
 
 ### Lane Diagrams
 Every diagram in docs and tools uses the mark's notation: vertices are open rings in the achromatic ink of the ground, relationships are round-capped vertical lanes and curves, and each ring knocks a gap out of the lanes it sits on. Context rails are Lane Lilac at 55% opacity; the answer path is Lane Pink at full strength. Vertex labels are mono in Vertex White (or Ink on paper); edge labels (IDs and relationship types) are smaller mono in the muted color. Every diagram draws a real query and its result, read top to bottom, and ships beside the query text and a caption that states the path in words. The same notation appears in terminal output as an ASCII graph with pink edges and dim metadata.
@@ -276,7 +276,7 @@ The one authored motion. On load the mark reveals top to bottom in 14 discrete s
 - **Do** switch lane inks with the ground: #FF4FA0 and #B98CFF on plum, #D81B73 and #6E3AD9 on white or paper.
 - **Do** keep vertices open rings in Ink or Vertex White, knocking a gap out of the lanes beneath them; only the favicon uses solid vertices.
 - **Do** register every layout to the 12-lane grid on the 1240px wrap, and show the grid on every band.
-- **Do** use the generated files from `brand/build_logo.py`, and change geometry only in that script.
+- **Do** use the files in `brand/logo/`, and keep their shared geometry identical.
 - **Do** give the mark one lane (18 units) of clear space, keep it at 24px tall or larger, and switch to the favicon below 24px.
 - **Do** draw every diagram from a real query and its result, labeled as synthetic when the data is.
 - **Do** name or number every colored edge so meaning never depends on color alone.

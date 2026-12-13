@@ -28,7 +28,7 @@ None of these is a measured result. The plan states each one as a hypothesis, wi
 | [`packages/`](packages/), [`spec/`](spec/) | TypeScript packages and language-neutral contracts |
 | [`tools/`](tools/) | The local Nx plugin for Cargo and the seam-rule check |
 | [`rfcs/`](rfcs/) | Design proposals, starting with the repository layout |
-| [`brand/`](brand/) | The Commit Lanes logo files and brand sheet |
+| [`brand/`](brand/) | The Commit Lanes logo files |
 | [`PRODUCT.md`](PRODUCT.md), [`DESIGN.md`](DESIGN.md) | Product context and the design system for the brand |
 
 ## Planned stack
