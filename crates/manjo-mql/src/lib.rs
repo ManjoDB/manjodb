@@ -1,11 +1,16 @@
-//! MQL front end: lexer and parser. The binder and IR follow in M1.4.
+//! MQL front end: lexer, parser, and binder. The same front end serves the
+//! oracle and the engine.
 //!
 //! The grammar is `spec/mql/mql.ebnf`; RFC-0002 closes what it leaves open.
 
 pub mod ast;
+mod bind;
 mod diagnostic;
+pub mod ir;
 mod lexer;
+mod params;
 mod parser;
 
+pub use bind::{bind, compile};
 pub use diagnostic::{Code, Diagnostic, Span, position};
 pub use parser::parse;

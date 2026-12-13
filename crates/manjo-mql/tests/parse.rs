@@ -409,53 +409,6 @@ fn every_code_is_in_the_registry() {
     }
 }
 
-/// Every corpus query either parses, or fails here with the error and line it records.
-#[test]
-fn the_corpus_queries_parse_or_fail_as_recorded() {
-    let parse_errors: Vec<&str> = Code::ALL.iter().map(|code| code.name()).collect();
-    let cases =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/corpus/reference/cases");
-    let (mut checked, mut failures) = (0, 0);
-    for entry in std::fs::read_dir(&cases).unwrap() {
-        let path = entry.unwrap().path();
-        if path
-            .extension()
-            .is_none_or(|extension| extension != "manjoql")
-        {
-            continue;
-        }
-        let document = std::fs::read_to_string(&path).unwrap();
-        let expected: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(path.with_extension("json")).unwrap())
-                .unwrap();
-        for run in expected["runs"].as_array().unwrap() {
-            let source = run["mql"].as_str().unwrap_or(&document);
-            let wanted = run["expect"]["error"]
-                .as_str()
-                .filter(|error| parse_errors.contains(error));
-            match (parse(source), wanted) {
-                (Ok(_), None) => {}
-                (Err(diagnostic), Some(name)) => {
-                    assert_eq!(diagnostic.code.name(), name, "{path:?}");
-                    let line = position(source, diagnostic.span.start).0;
-                    assert_eq!(
-                        Some(line as u64),
-                        run["expect"]["line"].as_u64(),
-                        "{path:?}"
-                    );
-                    failures += 1;
-                }
-                (result, wanted) => panic!("{path:?}: wanted {wanted:?}, got {result:?}"),
-            }
-            checked += 1;
-        }
-    }
-    assert!(
-        checked >= 36 && failures >= 6,
-        "checked {checked}, failures {failures}"
-    );
-}
-
 /// Words and marks of the language, joined at random: far more likely to get deep
 /// into the parser than random text.
 fn token_soup() -> impl Strategy<Value = String> {

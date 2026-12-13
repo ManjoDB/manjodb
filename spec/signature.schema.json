@@ -1,5 +1,36 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Query signature",
-  "$comment": "Placeholder until milestone M1: it accepts any value."
+  "$comment": "What `validate` returns for a document that binds (RFC-0002 §12).",
+  "type": "object",
+  "required": ["profile", "statement", "parameters", "columns"],
+  "properties": {
+    "profile": { "const": "mql.v0_1" },
+    "statement": { "enum": ["read", "write"] },
+    "parameters": {
+      "type": "array",
+      "maxItems": 256,
+      "items": {
+        "type": "object",
+        "required": ["name", "kind"],
+        "properties": { "name": { "type": "string" }, "kind": { "$ref": "#/$defs/kind" } }
+      }
+    },
+    "columns": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "required": ["name", "kind", "nullable"],
+        "properties": {
+          "name": { "type": "string" },
+          "kind": { "$ref": "#/$defs/kind" },
+          "nullable": { "type": "boolean" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "kind": { "enum": ["boolean", "int", "float", "string", "node_id", "edge_id", "unknown"] }
+  }
 }

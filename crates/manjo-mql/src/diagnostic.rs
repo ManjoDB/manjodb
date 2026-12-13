@@ -58,6 +58,24 @@ codes! {
     AnonymousEndpoint = "Q0010" "anonymous_endpoint",
     TypeFirstBinding = "Q0011" "type_first_binding",
     CypherSyntax = "Q0012" "cypher_syntax",
+    DuplicateBinding = "Q1002" "duplicate_binding",
+    UnboundName = "Q1004" "unbound_name",
+    WrongBindingKind = "Q1006" "wrong_binding_kind",
+    DuplicateOutputKey = "Q1010" "duplicate_output_key",
+    DuplicateAssignment = "Q1011" "duplicate_assignment",
+    RemovedAlias = "Q1012" "removed_alias",
+    KeyNeedsName = "Q1013" "key_needs_name",
+    UnknownType = "Q2001" "unknown_type",
+    UnknownProperty = "Q2002" "unknown_property",
+    TypeMismatch = "Q2003" "type_mismatch",
+    EndpointNotAllowed = "Q2011" "endpoint_not_allowed",
+    MetadataReadOnly = "Q2012" "metadata_read_only",
+    PropertyNotUnique = "Q2015" "property_not_unique",
+    MissingParameter = "Q3001" "missing_parameter",
+    UnusedParameter = "Q3002" "unused_parameter",
+    NullParameter = "Q3003" "null_parameter",
+    ParameterKind = "Q3004" "parameter_kind",
+    InvalidId = "Q3005" "invalid_id",
 }
 
 /// One error in a document. The document is never corrected.
@@ -69,6 +87,8 @@ pub struct Diagnostic {
     pub span: Span,
     /// What is wrong, and how to fix it.
     pub message: String,
+    /// Other places that explain it, such as where a name was first bound.
+    pub related: Vec<Span>,
 }
 
 impl Diagnostic {

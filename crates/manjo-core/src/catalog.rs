@@ -80,6 +80,11 @@ impl RelationshipType {
     pub fn allows(&self, from: CatalogId, to: CatalogId) -> bool {
         self.endpoints.contains(&(from, to))
     }
+
+    /// The pairs of node types an edge of this type may join, as (from, to).
+    pub fn endpoints(&self) -> impl Iterator<Item = (CatalogId, CatalogId)> + '_ {
+        self.endpoints.iter().copied()
+    }
 }
 
 /// Why a schema document was refused.
@@ -119,6 +124,15 @@ impl Catalog {
     /// The node type of this name.
     pub fn node_type(&self, name: &str) -> Option<&NodeType> {
         self.node_types.get(name)
+    }
+
+    /// The name of the node type with this ID.
+    pub fn node_type_name(&self, id: CatalogId) -> Option<&str> {
+        let found = self
+            .node_types
+            .iter()
+            .find(|(_, node_type)| node_type.id == id);
+        found.map(|(name, _)| name.as_str())
     }
 
     /// The relationship type of this name.
@@ -469,6 +483,12 @@ mod tests {
             !works_at.allows(company.id, user.id),
             "a pair has a direction"
         );
+        assert_eq!(
+            works_at.endpoints().collect::<Vec<_>>(),
+            [(user.id, company.id)]
+        );
+        assert_eq!(catalog.node_type_name(company.id), Some("Company"));
+        assert_eq!(catalog.node_type_name(works_at.id), None);
     }
 
     #[test]

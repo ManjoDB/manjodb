@@ -69,6 +69,7 @@ fn diagnostic(code: Code, span: Span, message: impl Into<String>) -> Diagnostic 
         code,
         span,
         message: message.into(),
+        related: Vec::new(),
     }
 }
 
