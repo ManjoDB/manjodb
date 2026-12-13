@@ -2209,7 +2209,7 @@ flowchart LR
 
 ## 26. Gates and kill criteria
 
-Thresholds below are **proposed project targets**, to be fixed in the M0 RFCs before data is collected. They are not predictions.
+The thresholds are fixed in [RFC-0006](rfcs/0006-gate-thresholds.md), accepted before any data was collected. The lists below summarize them; where they differ, the RFC applies. They are not predictions.
 
 ### G-PRODUCT (after M1–M2)
 
@@ -2651,6 +2651,7 @@ These are findings about that implementation and that release decision. Some of 
   - vocabulary failures versus graph-concept failures;
   - accessibility blockers versus syntax preferences.
 - **After each round,** revise MQL and repeat.
+- **Language comparison (gate P2c, [RFC-0006](rfcs/0006-gate-thresholds.md)).** The same people do matched tasks in MQL, Cypher/GQL, and recursive SQL, in counterbalanced order. It is a screen for serious problems; Stage 2 is the powered comparison.
 - **Binding-syntax check (§8.15).** Compare the adopted `name: Type` with the revision-4 `Type as name`, both using the new default output keys, within subjects in counterbalanced order. Measure:
   - direction errors;
   - confusion between binding names and output names;
