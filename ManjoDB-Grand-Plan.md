@@ -4,7 +4,9 @@
 >
 > The architectural source of truth for ManjoDB: a single-node, graph-native database for applications that must answer *what is connected to what, and why*. This plan covers the product thesis, graph model, schema system, MQL, execution, storage, transactions, server protocol, SDKs, CLI, AI-native tooling, operations, testing, roadmap, and the research tracks that are deliberately *not* on the critical path.
 
-**Revision:** 4.11 — 2026-12-13. Revision 4.11 applies what RFC-0005 settled: schema names may not start with `$` either (§6.5).
+**Revision:** 4.12 — 2026-12-14. Revision 4.12 adds the plan for the official VS Code extension and other editor plugins (§14.7), with the `manjo-lsp` crate and the `editors/` folder ([research note](research/editor-plugins.md)).
+
+Revision 4.11, 2026-12-13, Revision 4.11 applies what RFC-0005 settled: schema names may not start with `$` either (§6.5).
 
 Revision 4.10, 2026-12-13, Revision 4.10 applies what RFC-0003 and RFC-0004 settled: request IDs are UUIDv7 and expire (§11.5), and a schema change invalidates page cursors (§8.7).
 
@@ -224,6 +226,9 @@ This table is the canonical scope list. Section bodies elaborate, but must not c
 | Native snapshot backup; logical export/import; integrity checker | **v0.1** | §17 |
 | Import CLI with mappings, validation-only mode, resumable chunks | **v0.1** | §16 |
 | MQL language server, formatter, query codegen | **v0.2+** | §14.5 |
+| Official VS Code extension: highlighting, diagnostics, schema-file validation | **v0.1** ([Ecosystem], not a gate) | §14.7 |
+| VS Code connections and query results; Neovim, Helix, and Zed support | **v0.2+** | §14.7 |
+| JetBrains plugin | **v0.3+**, on demand | §14.7 |
 | Optional follows, `order by`, `count` / grouped aggregates | **v0.2+** | Appendix E |
 | Write and admin MCP profiles (preview → apply) | **v0.2+** | §18.4 |
 | Python client | **v0.2+** | §14.1 |
@@ -315,6 +320,7 @@ crates/manjo-ref       in-memory reference evaluator (test oracle)
 crates/manjo-graph     graph layer over the KV substrate; catalog; constraints
 crates/manjo-engine    planner, executor, transactions, receipts, paths
 crates/manjo-server    HTTP protocol v1, auth, limits
+crates/manjo-lsp       language server behind `manjo lsp` (§14.7)
 crates/manjo           the `manjo` binary (CLI, shell, serve, mcp)
 crates/manjo-client    Rust remote client (proposal, §14.1)
 crates/manjo-node      Node-API glue for an embedded Node.js binding (experiment, §14.6)
@@ -322,6 +328,7 @@ crates/xtask           repo automation in Rust (codegen, release checks)
 packages/client        @manjodb/client  (TypeScript)
 packages/schema        @manjodb/schema  (TypeScript schema DSL → schema document)
 packages/embedded      @manjodb/embedded: loads the built native file (experiment, §14.6)
+editors/               VS Code, JetBrains, Zed, and Neovim plugins; the Tree-sitter grammar (§14.7)
 spec/                  grammar, protocol (OpenAPI), JSON Schemas, error registry,
                        capability registry, conformance fixtures, query corpus
 skills/                agent skills (§18.5)
@@ -335,7 +342,7 @@ tools/                 the local Nx plugin for Cargo and the seam-rule check
 .github/               CI workflow and CODEOWNERS
 ```
 
-The repository is one **Nx monorepo** (confirmed 2026-11-15) until a seam earns its own repo. A **seam** is a directory boundary planned in advance as a possible future repository: the engine (`crates/`), the TypeScript surface, `spec/`, `skills/`, and `docs/`. The seam rules, tooling, split triggers, and extraction playbook are in [`research/monorepo-structure.md`](research/monorepo-structure.md). In summary:
+The repository is one **Nx monorepo** (confirmed 2026-11-15) until a seam earns its own repo. A **seam** is a directory boundary planned in advance as a possible future repository: the engine (`crates/`), the TypeScript surface, `spec/`, `skills/`, `docs/`, and `editors/`. The seam rules, tooling, split triggers, and extraction playbook are in [`research/monorepo-structure.md`](research/monorepo-structure.md). In summary:
 
 - no cross-seam source imports;
 - cross-seam dependencies only through built artifacts;
@@ -889,6 +896,8 @@ More examples are in Appendix A4. Making the diagnostics understandable is a goa
 | Machine-readable grammar (`spec/mql/mql.ebnf`) and tree-sitter grammar | Grammar RFC | **v0.1** (EBNF), **v0.2** (tree-sitter) |
 | Formatter (`manjo fmt`), one canonical layout | Parser with comments preserved | **v0.2** |
 | Language server (`manjo lsp`): diagnostics, schema-aware completion after `through` / `to` / `from`, hover with types and endpoint pairs | Front end plus catalog or schema document | **v0.2** |
+
+How editors get these, and in what order, is §14.7.
 
 Rules for this tooling:
 
@@ -1533,6 +1542,59 @@ Generated types never claim non-null for a column that can be missing, and gener
 
 The API is unstable before 1.0. Node.js and Python bindings over the embedded engine (napi-rs, PyO3) are **[Experiment]**. They would remove the extra process (H4), but they add per-platform build and support burden. Decide after the pilot interviews. If built, the Node.js binding is a Rust glue crate (`crates/manjo-node`) plus an npm package (`packages/embedded`) that loads the built native file, and the Python binding lives in the Python repository and depends on the published engine crate (`research/monorepo-structure.md` §3.5).
 
+### 14.7 Editor and IDE plugins
+
+The facts behind this section, with sources, are in [`research/editor-plugins.md`](research/editor-plugins.md).
+
+**Goal.** Writing, checking, and running MQL where developers already work. It is an adoption need: graph databases are compared on editor support, and the comparative study (Appendix C2) is only fair if MQL's tooling matches what Cypher users have.
+
+**One brain, thin clients.**
+
+- **`manjo lsp`** (crate `manjo-lsp`) is the only source of diagnostics, completion, hover, and formatting. It uses the front end the server uses, so an editor and the server never disagree. No plugin parses MQL to report errors.
+- **The language server is offline.** Its input is the open documents and a schema document: `manjo.schema.json` in the workspace, or one the plugin fetched and handed over. It opens no connection and holds no credential.
+- **Connected features live in the plugin** and use the public protocol, through `@manjodb/client` in VS Code. No plugin gets a private endpoint (§13.1).
+- **Two grammars are written by hand**, a TextMate grammar for VS Code and a Tree-sitter grammar for the others. Both are tested against every `.mql` file in the corpus, so they cannot drift from `spec/mql/mql.ebnf` unnoticed. Highlighting never carries meaning (§8.14).
+
+**Stages**
+
+| Stage | Ships | Needs | Release |
+| --- | --- | --- | --- |
+| **E1 Language basics** | VS Code: highlighting, comments and brackets, snippets, diagnostics on save through `manjo validate`, validation of `manjo.schema.json` and migration files | Front end; JSON Schemas | v0.1 Developer Preview, after G-PRODUCT. **Not a release gate** |
+| **E2 Language server** | `manjo lsp` in VS Code with schema-aware completion, hover, and formatting; Neovim, Helix, and Zed; the Tree-sitter grammar | `manjo lsp`, `manjo fmt` | v0.2 |
+| **E3 Connected** | VS Code: connections, schema view, run with a results table, `explain`, dry run then commit, the read-only MCP server registered with the editor | Protocol v1 | v0.2 |
+| **E4 JetBrains** | Highlighting and the language server | E2 | v0.3+, if pilots ask |
+
+E1 waits for G-PRODUCT because the syntax may still change (§8.12), and a published extension is hard to take back.
+
+**Editors**
+
+| Editor | How | Limits |
+| --- | --- | --- |
+| VS Code and forks | `editors/vscode`, published to the Visual Studio Marketplace and Open VSX, **Official** | The MCP registration API may not exist in every fork |
+| Neovim, Helix | Configuration and highlight queries; upstream pull requests once there is evidence of use | `nvim-lspconfig` asks for about 100 stars or similar |
+| Zed | `editors/zed`, with the grammar pinned from a public repository | May not bundle the server; finds or downloads `manjo` |
+| JetBrains | `editors/intellij` on the platform's LSP client | That client is absent from the open-source builds and Android Studio |
+| Visual Studio, Eclipse, Sublime Text, Emacs | Any LSP client can run `manjo lsp` | **Community**; not tested |
+
+**Names.** "MQL" also means MetaQuotes Language, and two VS Code extensions already claim `.mql`. The language ID is therefore `manjo-mql`, never `mql`, and the display name is "ManjoDB". The `.mql` extension stays; it is reconsidered, with the binding syntax, before the first publication (§8.15).
+
+**The `manjo` binary.** The VS Code extension ships as platform-specific packages that include `manjo`, and a user setting can point to another one. Zed and Neovim use `manjo` from `PATH`, or download a released binary and verify its checksum. The extension and the server negotiate by capability ID, never by version number (§13.7).
+
+**Safety rules**
+
+- **Writes are never one click.** Running a write shows the dry-run receipt, and committing is a second, explicit action (as Studio, §15). Every run has its own request ID.
+- **No schema changes from an editor.** It can show a migration plan; `manjo migrate apply` stays a command (as for MCP, §18.4).
+- **Tokens** are kept in the editor's secret storage, never in settings or workspace files, and each is bound to one server address. A workspace file cannot send a stored token somewhere else.
+- **Untrusted workspaces** get highlighting and offline checks only. The path to the `manjo` binary and the server address are not read from them.
+- **No automatic connection** on opening a folder, and **no telemetry** before 1.0.
+- **Database values are untrusted text.** Result views render them as text, under a strict content security policy.
+
+**Publishing.** Claim the publisher names early. CI publishes with trusted publishing rather than long-lived tokens, which the VS Code Marketplace has retired. Each plugin has its own version and changelog.
+
+**Release gate for a plugin:** both grammars pass the corpus; its diagnostics equal `manjo validate` on every corpus diagnostic case; automated tests run in the real editor; and no safety rule above is broken.
+
+**Not planned now:** a browser-only extension (the front end compiled to WebAssembly), MQL highlighting inside TypeScript and Rust strings, and query code generation from the editor (§14.5).
+
 ## 15. Studio (database IDE) — v0.2+
 
 Studio is a **database IDE**, not a graph-drawing demo. The CLI and shell cover every v0.1 workflow, and Studio is never required.
@@ -1856,7 +1918,9 @@ The core interfaces (protocol, CLI JSON, schema document, grammar, error registr
 | Official MCP Registry | Entry for `manjo mcp`, published with `mcp-publisher` and a `server.json`. Namespace proven through GitHub (`io.github.<org>/…`) or DNS for a custom domain. The referenced package must carry matching ownership metadata [R5]. | Verify at publish time | Official |
 | Agent skills | `skills/` in the repository; listed in skill directories where their terms permit | Agent Skills format [R6] | Official |
 | Homebrew tap, WinGet | `manjo` | Manifest requirements at publish time | Supported (v0.2+) |
-| VS Code Marketplace, Open VSX | MQL extension (thin client of `manjo lsp`) | Publisher accounts | Supported (v0.2+) |
+| VS Code Marketplace, Open VSX | ManjoDB extension, platform-specific packages (§14.7) | Publisher account; Eclipse publisher agreement for Open VSX | Official (v0.1 preview) |
+| Zed extension registry | MQL language support | Public grammar repository; accepted licence | Supported (v0.2+) |
+| JetBrains Marketplace | JetBrains plugin | Vendor account; plugin signing | Supported (v0.3+) |
 | PyPI | `manjodb` client | Name availability | Official from v0.2 if a maintainer exists |
 | Agent/IDE plugin marketplaces | Bundles of skills plus MCP configuration | Checked per marketplace before listing | Community / Experimental |
 
@@ -2200,8 +2264,8 @@ flowchart LR
 
 | Release | Theme | Candidates (each needs its own gate) |
 | --- | --- | --- |
-| v0.2 | Language and tooling | Optional follow with local `when` (Appendix E1), `order by` with distinct continuation (E2), `count`/grouping (E3, after RFC), `manjo fmt`, `manjo lsp`, VS Code/Open VSX extension, TypeScript query codegen, MCP write/admin profiles, Python client, upsert/merge import mode, `parallel: forbid` |
-| v0.3 | Workflow depth | Studio alpha, typed role-sequence traversals for lineage, batch reads, group commit (if measured), OpenTelemetry traces, sync helper library |
+| v0.2 | Language and tooling | Optional follow with local `when` (Appendix E1), `order by` with distinct continuation (E2), `count`/grouping (E3, after RFC), `manjo fmt`, `manjo lsp`, editor support stages E2 and E3 (§14.7: language server in VS Code, Neovim, Helix, Zed; connected VS Code features), TypeScript query codegen, MCP write/admin profiles, Python client, upsert/merge import mode, `parallel: forbid` |
+| v0.3 | Workflow depth | Studio alpha, JetBrains plugin (§14.7, if pilots ask), typed role-sequence traversals for lineage, batch reads, group commit (if measured), OpenTelemetry traces, sync helper library |
 | v0.4+ | Hardening | Platform coverage, performance work driven by profiles, change-feed design, a second official SDK if maintained, operational runbooks |
 | **1.0** | Stable single node | Frozen `mql.v1` and protocol v1; in-place format upgrade; published compatibility matrix; full fault-model evidence; security review; verified backup and restore across supported versions |
 
