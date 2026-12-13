@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-14. **Feeds:** plan §14.7 ([`ManjoDB-Grand-Plan.md`](../ManjoDB-Grand-Plan.md)).
 
-Questions: which editors can ManjoDB support, what does each require, and what will collide with it? Facts below were read from the linked pages or their public APIs on the date above. Install counts change daily.
+Questions: which editors can ManjoDB support, what does each require, and what will collide with it? Facts below were read from the linked pages or their public APIs on the date above, and checked again the same day. Install counts change daily.
 
 ## 1. What comparable databases ship
 
@@ -27,18 +27,19 @@ A shared **language ID** merges two languages' settings and grammars, so ManjoDB
 - A database extension can register an MCP server with the editor through `registerMcpServerDefinitionProvider` [T6].
 - Secrets belong in `SecretStorage`; workspace and global state are plain text [T7].
 - An extension can declare `limited` support for untrusted workspaces and list settings whose workspace values are ignored until trust is granted [T8].
-- **Publishing:** global Azure DevOps access tokens were retired on December 1, 2026. Microsoft's page now gives GitHub Actions trusted publishing (`vsce publish --oidc`) or Entra ID [T9]. A community pull request reported the OIDC endpoint returning 404, so the first release must test it.
+- **Publishing:** global Azure DevOps access tokens were retired on December 1, 2026. Microsoft's page now gives GitHub Actions trusted publishing (`vsce publish --oidc`) or Entra ID [T9]. Microsoft's issue for trusted publishing was still open, with users reporting in October 2026 that the service did not yet accept it and maintainers then aiming to release it that month [T22]. The first release must test it.
 - Platform-specific packages (`--target`) let one extension carry a native binary per platform [T9].
+- A publisher is created on the Marketplace management page. Its ID is unique and cannot be changed, and its display name must be unique too [T9]. A JetBrains vendor ID cannot be edited later either [T23].
 - **Open VSX** serves VS Code forks and needs an Eclipse publisher agreement and a namespace [T10]. The `manjodb` namespace did not exist on the date above.
 
 ## 4. JetBrains
 
-- The platform's LSP client works in the commercial IDEs, including IntelliJ IDEA without a subscription. It is **not** in the open-source builds or Android Studio [T11].
-- **LSP4IJ**, a third-party LSP client from Red Hat, is widely installed (about 1.8 million downloads) [T12] and is a possible way around that limit. It was not evaluated.
+- **The edition limit is being lifted.** JetBrains announced on June 26, 2026 that it is open-sourcing the platform's LSP client, for 2026.2 and the 2026.1.4 build, and that it is working with Google on Android Studio [T19]. The client's code is in the open-source `intellij-community` repository [T20]. The platform documentation (dated November 30, 2026) still says plugins using it are not available in open-source builds or Android Studio [T11]. The sources disagree, so test on those editions before promising them. No Android Studio release with support was found.
+- **LSP4IJ**, a third-party LSP client from Red Hat, is widely installed (about 1.8 million downloads) [T12] and is a fallback where the platform client is missing. It was not evaluated.
 
 ## 5. Zed, Neovim, Helix
 
-- **Zed:** every language needs a Tree-sitter grammar from a public repository, pinned to a revision [T13]. Extensions must not bundle the language server. The extension ID may not contain "zed" or "extension", and the repository needs an accepted licence; Apache-2.0 is one [T14].
+- **Zed:** every language needs a Tree-sitter grammar from a public repository, pinned to a revision [T13]. The grammar may sit in a subfolder of that repository: Zed's manifest has an optional `path` field [T21], which the documentation does not mention. Extensions must not bundle the language server. The extension ID may not contain "zed" or "extension", and the repository needs an accepted licence; Apache-2.0 is one [T14].
 - **Neovim:** `nvim-lspconfig` asks for about 100 stars or other evidence of use before it takes a server [T15]. `nvim-treesitter` documents custom parsers, so users can configure both by hand before then [T16].
 - **Helix:** a language is added by a pull request with a `languages.toml` entry and highlight queries [T17].
 - **GitHub highlighting:** Linguist asks for about 2,000 indexed files before adding a new extension, and does not take very new languages [T18]. It is out of reach for now.
@@ -49,12 +50,24 @@ A shared **language ID** merges two languages' settings and grammars, so ManjoDB
 2. **VS Code first**, published to both registries. It reaches the forks too.
 3. **Language ID `manjo-mql`, files `.manjoql`** (decided 2026-12-14). Decide before the first publication whether the language keeps the name MQL.
 4. Neovim, Helix, and Zed follow from the language server plus one Tree-sitter grammar.
-5. **JetBrains last**, on demand, because of the edition limit and the separate build stack.
+5. **JetBrains last**, on demand, because of its separate build stack and the unsettled edition support.
 6. Claim the publisher names early.
 
-## 7. Not checked
+## 7. Publisher names
 
-Visual Studio, Eclipse, Sublime Text, and Emacs; whether the publisher name is free on the VS Code Marketplace and the JetBrains Marketplace; whether Zed accepts a grammar kept in a subfolder of a larger repository; which VS Code forks support the MCP registration API.
+Checked on 2026-12-14, with a known publisher as a control in each registry.
+
+| Registry | `manjodb` | `manjo` |
+| --- | --- | --- |
+| Visual Studio Marketplace | No public publisher page | No public publisher page |
+| JetBrains Marketplace | No public vendor page | No public vendor page |
+| Open VSX | Namespace not found | Namespace not found |
+
+No page does not prove that a name can be registered: only creating it does. Nobody has claimed any of them for the project.
+
+## 8. Not checked
+
+Visual Studio, Eclipse, Sublime Text, and Emacs; which VS Code forks support the MCP registration API; whether an Android Studio release can run the platform's LSP client.
 
 ## Sources
 
@@ -76,3 +89,8 @@ Visual Studio, Eclipse, Sublime Text, and Emacs; whether the publisher name is f
 - **[T16]** nvim-treesitter. <https://github.com/nvim-treesitter/nvim-treesitter>
 - **[T17]** Helix, *Adding languages*. <https://github.com/helix-editor/helix/blob/master/book/src/guides/adding_languages.md>
 - **[T18]** GitHub Linguist, *Contributing*. <https://github.com/github-linguist/linguist/blob/main/CONTRIBUTING.md>
+- **[T19]** JetBrains Platform forum, *Open-sourcing the LSP client API*, June 26, 2026. <https://platform.jetbrains.com/t/open-sourcing-the-lsp-client-api/4556>
+- **[T20]** `intellij-community`, `platform/lsp`. <https://github.com/JetBrains/intellij-community/tree/master/platform/lsp>
+- **[T21]** Zed source, `GrammarManifestEntry`. <https://github.com/zed-industries/zed/blob/main/crates/extension/src/extension_manifest.rs>
+- **[T22]** *Trusted Publishing for extensions*, microsoft/vsmarketplace issue 1422. <https://github.com/microsoft/vsmarketplace/issues/1422>
+- **[T23]** JetBrains, *Organizations*. <https://plugins.jetbrains.com/docs/marketplace/organizations.html>
