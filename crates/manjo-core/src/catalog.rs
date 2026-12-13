@@ -8,6 +8,9 @@ use serde_json::{Map, Value as Json};
 use crate::parse_strict;
 
 mod apply;
+mod diff;
+
+pub use diff::rename_hints;
 
 const DOCUMENT_BYTES: usize = 1 << 20;
 const NAME_BYTES: usize = 256;

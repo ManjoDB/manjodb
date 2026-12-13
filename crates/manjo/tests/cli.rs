@@ -162,3 +162,48 @@ fn wrong_usage_says_how_to_use_it() {
     assert!(manjo(&["--help"]).status.success());
     assert!(text(&manjo(&["--version"]).stdout).starts_with("manjo "));
 }
+
+const BEFORE: &str = r#"{"format":1,"nodeTypes":{"User":{"properties":{"name":{"kind":"string"},"age":{"kind":"int","optional":true}}}},"relationshipTypes":{}}"#;
+const AFTER: &str = r#"{"format":1,"nodeTypes":{"User":{"properties":{"name":{"kind":"string","unique":true},"years":{"kind":"int","optional":true}}}},"relationshipTypes":{}}"#;
+
+#[test]
+fn schema_diff_lists_the_steps_and_what_to_check() {
+    let before = document("before.json", BEFORE);
+    let after = document("after.json", AFTER);
+    let (before, after) = (before.to_str().unwrap(), after.to_str().unwrap());
+    let output = manjo(&["schema", "diff", after, "--from", before]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(
+        text(&output.stdout),
+        "add_property User.years int optional\n\
+         drop_property User.age  (loses data if any node has it)\n\
+         create_index User.name unique\n"
+    );
+    assert!(
+        text(&output.stderr).contains("rename_property"),
+        "{}",
+        text(&output.stderr)
+    );
+    let same = manjo(&["schema", "diff", before, "--from", before]);
+    assert_eq!(text(&same.stdout), "no changes\n");
+}
+
+#[test]
+fn migrate_generate_writes_a_file_with_its_checksum() {
+    let before = document("g-before.json", BEFORE);
+    let after = document("g-after.json", AFTER);
+    let (before, after) = (before.to_str().unwrap(), after.to_str().unwrap());
+    let args = ["migrate", "generate", after, "--from", before];
+    let mut all = args.to_vec();
+    all.extend(["--name", "years", "--number", "2", "--epoch", "1"]);
+    let output = manjo(&all);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let file: Json = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        (&file["number"], &file["expected_epoch"], &file["name"]),
+        (&json!(2), &json!(1), &json!("years"))
+    );
+    assert!(file["checksum"].as_str().unwrap().starts_with("sha256:"));
+    assert_eq!(file["steps"].as_array().unwrap().len(), 3);
+    assert_eq!(manjo(&args).status.code(), Some(2), "a name is needed");
+}

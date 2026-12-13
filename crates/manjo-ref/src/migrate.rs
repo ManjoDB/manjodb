@@ -10,11 +10,37 @@ use manjo_core::{
 
 use crate::database::{Data, Database, Element, Properties};
 use crate::load::{INDEXED_BYTES, fits};
+use crate::page::Limits;
 
 type Result<T = ()> = std::result::Result<T, CatalogError>;
 
 /// How many IDs an error lists.
 const IDS: usize = 10;
+
+/// The work a migration has done against its limits.
+struct Meter {
+    examined: u64,
+    limits: Limits,
+}
+
+impl Meter {
+    /// Counts objects about to be read.
+    fn charge(&mut self, objects: usize) -> Result {
+        self.examined = self.examined.saturating_add(objects as u64);
+        if self.examined > self.limits.examined_objects {
+            let message = format!(
+                "more than {} objects examined",
+                self.limits.examined_objects
+            );
+            return Err(CatalogError::new(CatalogCode::BudgetExceeded, message));
+        }
+        if self.limits.expired() {
+            let message = "the migration ran past its deadline";
+            return Err(CatalogError::new(CatalogCode::DeadlineExceeded, message));
+        }
+        Ok(())
+    }
+}
 
 /// A constraint a step made stricter, to be checked against the final catalog.
 struct Tightening {
@@ -40,12 +66,12 @@ impl Database {
     /// Applies a migration file. `false` means that it was applied before, and
     /// nothing happened.
     ///
-    /// The oracle has no validation budget.
+    /// `limits` gives the budget of objects examined and the deadline.
     ///
     /// # Errors
     ///
     /// The first rule the file breaks. Nothing is changed.
-    pub fn migrate(&mut self, file: &str) -> Result<bool> {
+    pub fn migrate(&mut self, file: &str, limits: Limits) -> Result<bool> {
         let migration = Migration::parse(file)?;
         let next = self.migrations.len() as u64 + 1;
         if migration.number >= 1 && migration.number < next {
@@ -69,12 +95,24 @@ impl Database {
         let mut catalog = self.catalog.clone();
         let mut data = self.data.clone();
         let mut tightened = Vec::new();
+        let mut meter = Meter {
+            examined: 0,
+            limits,
+        };
         for (index, step) in migration.steps.iter().enumerate() {
-            apply(&mut catalog, &mut data, step, index, &mut tightened).map_err(at(index))?;
+            apply(
+                &mut catalog,
+                &mut data,
+                step,
+                index,
+                &mut tightened,
+                &mut meter,
+            )
+            .map_err(at(index))?;
         }
         catalog.check_complete()?;
         for tightening in &tightened {
-            check(&catalog, &data, tightening).map_err(at(tightening.step))?;
+            check(&catalog, &data, tightening, &mut meter).map_err(at(tightening.step))?;
         }
 
         self.catalog = catalog;
@@ -179,7 +217,9 @@ fn apply(
     step: &Step,
     index: usize,
     tightened: &mut Vec<Tightening>,
+    meter: &mut Meter,
 ) -> Result {
+    meter.charge(0)?;
     let before = catalog.clone();
     // Also refuses names that are unknown or taken, so the lookups below succeed.
     catalog.apply(&step.change)?;
@@ -193,6 +233,7 @@ fn apply(
     match &step.change {
         Change::DropType(on) => {
             if let Some(id) = type_id(&before, on) {
+                meter.charge(objects(data, id).count())?;
                 let losing: Vec<Element> = objects(data, id).map(|(e, _)| e).collect();
                 accept(step, &losing)?;
                 remove(data, &losing);
@@ -207,6 +248,7 @@ fn apply(
             let (Some(relationship), Some(from), Some(to)) = ids else {
                 return Ok(());
             };
+            meter.charge(data.edges.len())?;
             let end = |id| data.nodes.get(id).map(|n| n.type_id);
             let losing: Vec<Element> = data
                 .edges
@@ -223,6 +265,7 @@ fn apply(
         }
         Change::DropProperty { on, name } => {
             if let Some(id) = type_id(&before, on) {
+                meter.charge(objects(data, id).count())?;
                 let losing = holding(data, id, name);
                 accept(step, &losing)?;
                 for element in losing {
@@ -234,6 +277,7 @@ fn apply(
         }
         Change::RenameProperty { on, from, to } => {
             if let Some(id) = type_id(&before, on) {
+                meter.charge(objects(data, id).count())?;
                 // Only a type that allows undeclared properties can hold `to`.
                 let holders = holding(data, id, to);
                 if !holders.is_empty() {
@@ -258,6 +302,7 @@ fn apply(
             let Some(id) = type_id(catalog, on) else {
                 return Ok(());
             };
+            meter.charge(objects(data, id).count())?;
             let other_kind: Vec<Element> = objects(data, id)
                 .filter(|(_, p)| p.get(name).is_some_and(|value| !fits(*kind, value)))
                 .map(|(element, _)| element)
@@ -308,7 +353,7 @@ fn property(catalog: &Catalog, on: &Target, name: &str) -> Option<CatalogId> {
 }
 
 /// Checks a tightening, if the final catalog still has it.
-fn check(catalog: &Catalog, data: &Data, tightening: &Tightening) -> Result {
+fn check(catalog: &Catalog, data: &Data, tightening: &Tightening, meter: &mut Meter) -> Result {
     let Some((declared, allows_undeclared)) = parts(catalog, tightening.type_id) else {
         return Ok(());
     };
@@ -321,49 +366,56 @@ fn check(catalog: &Catalog, data: &Data, tightening: &Tightening) -> Result {
         })
     };
     let all = || objects(data, tightening.type_id);
+    let still_applies = match tightening.rule {
+        Rule::Required(id) => find(id).is_some_and(|(_, p)| !p.optional),
+        Rule::Indexed(id) => find(id).is_some_and(|(_, p)| p.indexed),
+        Rule::Unique(id) => find(id).is_some_and(|(_, p)| p.unique),
+        Rule::NoUndeclared => !allows_undeclared,
+    };
+    if !still_applies {
+        return Ok(());
+    }
+    meter.charge(all().count())?;
     let (failing, what): (Vec<Element>, &str) = match tightening.rule {
-        Rule::Required(id) => match find(id) {
-            Some((name, property)) if !property.optional => {
-                let lacking = all().filter(|(_, p)| !p.contains_key(name));
-                (
-                    lacking.map(|(e, _)| e).collect(),
-                    "lack a required property",
-                )
-            }
-            _ => return Ok(()),
-        },
-        Rule::Indexed(id) => match find(id) {
-            Some((name, property)) if property.indexed => {
-                let long = all()
-                    .filter(|(_, p)| ordered(p, name).is_some_and(|key| key.len() > INDEXED_BYTES));
-                (
-                    long.map(|(e, _)| e).collect(),
-                    "hold a value too long to index",
-                )
-            }
-            _ => return Ok(()),
-        },
-        Rule::Unique(id) => match find(id) {
-            Some((name, property)) if property.unique => {
-                let mut holders: BTreeMap<Vec<u8>, Vec<Element>> = BTreeMap::new();
-                for (element, properties) in all() {
-                    if let Some(key) = ordered(properties, name) {
-                        holders.entry(key).or_default().push(element);
-                    }
-                }
-                let repeated: BTreeSet<Element> = holders
-                    .into_values()
-                    .filter(|holders| holders.len() > 1)
-                    .flatten()
-                    .collect();
-                (repeated.into_iter().collect(), "share a unique value")
-            }
-            _ => return Ok(()),
-        },
-        Rule::NoUndeclared => {
-            if allows_undeclared {
+        Rule::Required(id) => {
+            let Some((name, _)) = find(id) else {
                 return Ok(());
+            };
+            let lacking = all().filter(|(_, p)| !p.contains_key(name));
+            (
+                lacking.map(|(e, _)| e).collect(),
+                "lack a required property",
+            )
+        }
+        Rule::Indexed(id) => {
+            let Some((name, _)) = find(id) else {
+                return Ok(());
+            };
+            let long = all()
+                .filter(|(_, p)| ordered(p, name).is_some_and(|key| key.len() > INDEXED_BYTES));
+            (
+                long.map(|(e, _)| e).collect(),
+                "hold a value too long to index",
+            )
+        }
+        Rule::Unique(id) => {
+            let Some((name, _)) = find(id) else {
+                return Ok(());
+            };
+            let mut holders: BTreeMap<Vec<u8>, Vec<Element>> = BTreeMap::new();
+            for (element, properties) in all() {
+                if let Some(key) = ordered(properties, name) {
+                    holders.entry(key).or_default().push(element);
+                }
             }
+            let repeated: BTreeSet<Element> = holders
+                .into_values()
+                .filter(|holders| holders.len() > 1)
+                .flatten()
+                .collect();
+            (repeated.into_iter().collect(), "share a unique value")
+        }
+        Rule::NoUndeclared => {
             let extra = all().filter(|(_, p)| p.keys().any(|name| !declared.contains_key(name)));
             (
                 extra.map(|(e, _)| e).collect(),

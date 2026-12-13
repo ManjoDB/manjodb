@@ -145,6 +145,7 @@ impl Query<'_> {
 
         let mut records = Vec::new();
         for (id, node) in &self.data.nodes {
+            limits.in_time(plan.span)?;
             if node.type_id != variables[0].type_id {
                 continue;
             }
@@ -159,7 +160,10 @@ impl Query<'_> {
         let mut examined = 0;
         for op in &plan.ops {
             match op {
-                Op::Filter(expr) => records.retain(|record| self.truth(record, expr).is_true()),
+                Op::Filter(expr) => {
+                    limits.in_time(plan.span)?;
+                    records.retain(|record| self.truth(record, expr).is_true());
+                }
                 Op::Expand {
                     from,
                     edge,
@@ -182,6 +186,7 @@ impl Query<'_> {
                                 (entry.0, entry.1, entry.2) == (node, end, type_id)
                             });
                         for &(.., edge_id, neighbor) in entries {
+                            limits.in_time(*span)?;
                             examined += 1;
                             if examined > limits.examined_edges {
                                 let message = format!(
