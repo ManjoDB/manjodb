@@ -1,6 +1,8 @@
 {
   "$schema": "./node_modules/nx/schemas/nx-schema.json",
-  "plugins": ["./tools/nx-cargo/plugin.mjs"],
+  "plugins": [
+    "./tools/nx-cargo/plugin.mjs"
+  ],
   "defaultBase": "main",
   "namedInputs": {
     "rust": [
@@ -8,7 +10,14 @@
       "{workspaceRoot}/Cargo.toml",
       "{workspaceRoot}/Cargo.lock",
       "{workspaceRoot}/rust-toolchain.toml",
-      { "runtime": "rustc -vV" }
+      {
+        "runtime": "rustc -vV"
+      }
     ]
+  },
+  "pluginsConfig": {
+    "@nx/js": {
+      "analyzeSourceFiles": true
+    }
   }
 }
