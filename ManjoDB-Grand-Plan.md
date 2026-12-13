@@ -1572,8 +1572,8 @@ E1 waits for G-PRODUCT because the syntax may still change (§8.12), and a publi
 | --- | --- | --- |
 | VS Code and forks | `editors/vscode`, published to the Visual Studio Marketplace and Open VSX, **Official** | The MCP registration API may not exist in every fork |
 | Neovim, Helix | Configuration and highlight queries; upstream pull requests once there is evidence of use | `nvim-lspconfig` asks for about 100 stars or similar |
-| Zed | `editors/zed`, with the grammar pinned from a public repository | May not bundle the server; finds or downloads `manjo` |
-| JetBrains | `editors/intellij` on the platform's LSP client | That client is absent from the open-source builds and Android Studio |
+| Zed | `editors/zed`, with the grammar pinned from this repository's `editors/tree-sitter-mql` folder | May not bundle the server; finds or downloads `manjo` |
+| JetBrains | `editors/intellij` on the platform's LSP client | Support in open-source builds and Android Studio was announced for 2026 but the documentation still excludes them; test before promising |
 | Visual Studio, Eclipse, Sublime Text, Emacs | Any LSP client can run `manjo lsp` | **Community**; not tested |
 
 **Names.** MQL files end in **`.manjoql`**. `.mql` is not used: 10 VS Code extensions already claim it, and none claimed `.manjoql` on 2026-12-14. The language ID is `manjo-mql`, never `mql`, and the display name is "ManjoDB". The language is still called MQL, a name MetaQuotes and MongoDB also use, so public material says "ManjoDB MQL". Whether to rename the language is decided before the first publication, with the binding syntax (§8.15).
@@ -1589,7 +1589,7 @@ E1 waits for G-PRODUCT because the syntax may still change (§8.12), and a publi
 - **No automatic connection** on opening a folder, and **no telemetry** before 1.0.
 - **Database values are untrusted text.** Result views render them as text, under a strict content security policy.
 
-**Publishing.** Claim the publisher names early. CI publishes with trusted publishing rather than long-lived tokens, which the VS Code Marketplace has retired. Each plugin has its own version and changelog.
+**Publishing.** Claim the publisher names early, as `manjodb` everywhere: VS Code and JetBrains publisher IDs cannot be changed later. CI publishes with trusted publishing rather than long-lived tokens, which the VS Code Marketplace has retired. Each plugin has its own version and changelog.
 
 **Release gate for a plugin:** both grammars pass the corpus; its diagnostics equal `manjo validate` on every corpus diagnostic case; automated tests run in the real editor; and no safety rule above is broken.
 
