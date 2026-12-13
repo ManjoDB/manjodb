@@ -72,7 +72,7 @@ Crate dependencies from the start: `manjo-mql` → `manjo-core`; `manjo-ref` →
 ### 5.2 The Cargo plugin (`tools/nx-cargo`)
 
 - Runs `cargo metadata --no-deps` and makes one Nx project per workspace member, named after the crate.
-- Takes each crate's Nx tags from `[package.metadata.nx]` in its `Cargo.toml`. A crate without a `seam:*` tag stops graph construction with an error.
+- Takes each crate's Nx tags from `[package.metadata.nx]` in its `Cargo.toml`. A crate without exactly one `seam:*` tag stops graph construction with an error.
 - Turns path dependencies of every kind (normal, dev, build) into graph edges.
 - Creates one more project, `cargo-workspace`, whose `lint` runs `cargo fmt` and `cargo clippy` once for all crates. It depends on every crate, so any crate change affects it. It is rooted at `tools/nx-cargo`, because a project that owns no files makes Nx's hasher fail.
 
@@ -113,7 +113,7 @@ An **implicit** dependency (`implicitDependencies`) may cross seams. It declares
 
 ### 5.5 CI
 
-One workflow on pushes to `main` and on pull requests: install, `nx affected -t lint test build`, then the boundary check, on `ubuntu-latest` and `windows-latest`. A final `all-green` job is the one check to require in branch protection. No Nx cache is shared between runs at first; only Cargo's build output is cached.
+One workflow on pushes to `main` and on pull requests: install, `nx affected -t lint test build`, then the boundary check, on `ubuntu-latest` and `windows-latest`. A final `all-green` job is the one check to require in branch protection. A newer commit cancels a pull request's running job, and each job has a time limit. No Nx cache is shared between runs at first; only Cargo's build output is cached.
 
 ### 5.6 Tests
 

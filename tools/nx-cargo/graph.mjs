@@ -1,6 +1,23 @@
 // Pure functions: turn `cargo metadata` output into Nx projects and edges.
 import { relative } from 'node:path';
 
+// Nx builds a graph in two passes, nodes then edges. One Cargo run serves both,
+// so a broken manifest is reported once. The node pass always reads afresh,
+// because the Nx daemon keeps this process alive across edits.
+export function cargoReader(read) {
+  let last;
+  return {
+    forNodes(workspaceRoot) {
+      last = [];
+      last = read(workspaceRoot);
+      return last;
+    },
+    forEdges(workspaceRoot) {
+      return last ?? read(workspaceRoot);
+    },
+  };
+}
+
 export function readCrates(metadata) {
   const members = new Set(metadata.workspace_members);
   const packages = metadata.packages.filter((p) => members.has(p.id));
@@ -9,8 +26,8 @@ export function readCrates(metadata) {
   return packages.map((p) => {
     const dir = relative(metadata.workspace_root, p.manifest_path).replaceAll('\\', '/').replace(/\/Cargo\.toml$/, '');
     const nx = p.metadata?.nx ?? {};
-    if (!nx.tags?.some((tag) => tag.startsWith('seam:'))) {
-      throw new Error(`${dir}/Cargo.toml: add [package.metadata.nx] tags with one "seam:*" tag`);
+    if (nx.tags?.filter((tag) => tag.startsWith('seam:')).length !== 1) {
+      throw new Error(`${dir}/Cargo.toml: [package.metadata.nx] tags needs exactly one "seam:*" tag`);
     }
     const local = p.dependencies.filter((d) => d.path && names.has(d.name) && d.name !== p.name);
     return { name: p.name, dir, tags: nx.tags, inputs: nx.inputs ?? [], deps: [...new Set(local.map((d) => d.name))].sort() };

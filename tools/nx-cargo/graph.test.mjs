@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { crateEdges, crateProject, lintProject, readCrates } from './graph.mjs';
+import { cargoReader, crateEdges, crateProject, lintProject, readCrates } from './graph.mjs';
 
 const root = resolve('/repo');
 const engine = { nx: { tags: ['seam:engine'] } };
@@ -72,4 +72,29 @@ test("the plugin's own tests are a target of the project that owns its files", (
   const { root, targets } = lintProject(readCrates(metadata({ name: 'a' })));
   assert.equal(targets.test.options.command, `node --test "${root}/*.test.mjs"`);
   assert.deepEqual(targets.test.inputs, ['{projectRoot}/**/*']);
+});
+
+test('refuses a crate with two seam tags', () => {
+  const two = { nx: { tags: ['seam:engine', 'seam:spec'] } };
+  assert.throws(() => readCrates(metadata({ name: 'a', metadata: two })), /exactly one "seam:\*" tag/);
+});
+
+test('nodes and edges of one graph share one Cargo run, and the next graph reads again', () => {
+  let runs = 0;
+  const reader = cargoReader(() => ++runs);
+  assert.equal(reader.forNodes('/repo'), 1);
+  assert.equal(reader.forEdges('/repo'), 1);
+  assert.equal(reader.forNodes('/repo'), 2);
+  assert.equal(reader.forEdges('/repo'), 2);
+});
+
+test('a Cargo failure is reported once: the edge pass adds nothing', () => {
+  let runs = 0;
+  const reader = cargoReader(() => {
+    runs += 1;
+    throw new Error('broken manifest');
+  });
+  assert.throws(() => reader.forNodes('/repo'), /broken manifest/);
+  assert.deepEqual(reader.forEdges('/repo'), []);
+  assert.equal(runs, 1);
 });

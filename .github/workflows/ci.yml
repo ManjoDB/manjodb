@@ -6,6 +6,11 @@ on:
 permissions:
   contents: read
   actions: read
+# A new commit on a pull request cancels the run for the old one. Runs on main finish,
+# because `nx affected` compares against the last successful one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   check:
     strategy:
@@ -13,6 +18,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
@@ -32,5 +38,6 @@ jobs:
     if: always()
     needs: [check]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - run: test "${{ needs.check.result }}" = "success"
