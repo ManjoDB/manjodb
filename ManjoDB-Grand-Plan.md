@@ -4,7 +4,7 @@
 >
 > The architectural source of truth for ManjoDB: a single-node, graph-native database for applications that must answer *what is connected to what, and why*. This plan covers the product thesis, graph model, schema system, MQL, execution, storage, transactions, server protocol, SDKs, CLI, AI-native tooling, operations, testing, roadmap, and the research tracks that are deliberately *not* on the critical path.
 
-**Revision:** 4.6 — 2026-11-15. Revision 4.6 records where SDKs and bindings live (§14.1; [`research/monorepo-structure.md`](research/monorepo-structure.md) §3.5). Revision 4.5 (the same day) adds `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, and `SECURITY.md` (§29). Revision 4.4 (the same day) records the license decision, Apache-2.0 (§29). Revision 4.3 (the same day) adopts Nx as the monorepo tool (§5.4). Revision 4.2 (the same day) added competitive, scaling, and adoption research, and four small architecture proposals (listed below). Revision 4.1 (2026-10-03) made three language changes:
+**Revision:** 4.7 — 2026-12-13. Revision 4.7 replaces the community Rust plugin for Nx with a local one and adds the repository scaffold ([RFC-0000](rfcs/0000-repository-layout.md), §5.4). Revision 4.6 (2026-11-15) records where SDKs and bindings live (§14.1; [`research/monorepo-structure.md`](research/monorepo-structure.md) §3.5). Revision 4.5 (the same day) adds `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, and `SECURITY.md` (§29). Revision 4.4 (the same day) records the license decision, Apache-2.0 (§29). Revision 4.3 (the same day) adopts Nx as the monorepo tool (§5.4). Revision 4.2 (the same day) added competitive, scaling, and adoption research, and four small architecture proposals (listed below). Revision 4.1 (2026-10-03) made three language changes:
 
 - MQL bindings are now declared name-first (`find dependency: Service`), and `as` only renames output columns.
 - Default output keys are now `<binding>_<property>`.
@@ -30,7 +30,7 @@ Revision 4.3 adds:
 - **Nx as the monorepo tool** (confirmed 2026-11-15), replacing the earlier `justfile` plan. Nx enforces the seam rules with project tags, runs only affected projects in CI, and releases npm packages; Cargo stays the source of truth for Rust. The design, trade-offs, and open questions are in [`research/monorepo-structure.md`](research/monorepo-structure.md) §3.3–3.4;
 - the main risks it records: Rust support comes from a community plugin, Rust crate releases through Nx are unverified, and Nx's per-target build directories may slow CI. Two M0 spikes (§25.2) measure them.
 
-**Document status:** proposed architecture. **Implementation status:** nothing described here is implemented, released, benchmarked, or user-tested. Every command, package name, port, endpoint, configuration key, and MQL example is a proposed interface. Package names, domains, registry namespaces, and container repositories must be checked and secured before use.
+**Document status:** proposed architecture. **Implementation status:** apart from the repository scaffold (RFC-0000), nothing described here is implemented, released, benchmarked, or user-tested. Every command, package name, port, endpoint, configuration key, and MQL example is a proposed interface. Package names, domains, registry namespaces, and container repositories must be checked and secured before use.
 
 ## What changed in revision 4
 
@@ -330,7 +330,7 @@ The repository is one **Nx monorepo** (confirmed 2026-11-15) until a seam earns 
 - no cross-seam source imports;
 - cross-seam dependencies only through built artifacts;
 - Nx project tags enforced as module boundaries, per-seam changelogs, CODEOWNERS, and `nx affected` CI;
-- Cargo stays the source of truth for Rust, and Nx orchestrates it through the community `@monodon/rust` plugin or plain run-commands targets;
+- Cargo stays the source of truth for Rust, and a small local Nx plugin (`tools/nx-cargo`) turns `cargo metadata` into Nx projects ([RFC-0000](rfcs/0000-repository-layout.md));
 - the engine crates never split;
 - non-TypeScript SDKs start in their own repos and consume `spec/` conformance by version.
 
@@ -2253,7 +2253,7 @@ The plan assumes a very small team. "Specialist" in the table means the work nee
 | MCP adapter + skills | Low–medium, high churn | No | Thin adapter over the protocol | Tracking MCP specification revisions |
 | Studio | High, ongoing | UI | Deferred to v0.2+; IDE-first | Browser support, accessibility |
 | Docs + website | Medium, ongoing | No | Docs-as-tests from the corpus | Versioned docs |
-| Repository tooling (Nx) | Low–medium, ongoing | No | One workspace over Cargo and pnpm; Cargo stays the source of truth | Nx major upgrades; upkeep of a community Rust plugin |
+| Repository tooling (Nx) | Low–medium, ongoing | No | One workspace over Cargo and pnpm; Cargo stays the source of truth | Nx major upgrades; upkeep of the local Cargo plugin |
 | Cloud, replication, distributed | Very high | Yes | **Research only** | — |
 
 **Rules:**

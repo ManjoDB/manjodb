@@ -4,7 +4,7 @@
 
 A graph-native database for tracing what's connected, and why.
 
-> **Status: design stage.** Nothing is implemented or released. There is no code, binary, or package yet, and every interface in these documents is a proposal.
+> **Status: design stage.** The database is not implemented, and nothing is released. The repository holds a build scaffold with placeholder crates and packages, and every interface in these documents is a proposal.
 
 ## The idea
 
@@ -22,14 +22,29 @@ None of these is a measured result. The plan states each one as a hypothesis, wi
 
 | Path | What it is |
 | --- | --- |
-| [`ManjoDB-Grand-Plan.md`](ManjoDB-Grand-Plan.md) | The architecture plan (revision 4.5) |
+| [`ManjoDB-Grand-Plan.md`](ManjoDB-Grand-Plan.md) | The architecture plan (revision 4.7) |
 | [`research/`](research/) | Research notes: MQL syntax, repository structure, the competitive landscape, the scaling path, and adoption strategy |
+| [`crates/`](crates/) | Rust crates (placeholders until milestone M1) |
+| [`packages/`](packages/), [`spec/`](spec/) | TypeScript packages and language-neutral contracts |
+| [`tools/`](tools/) | The local Nx plugin for Cargo and the seam-rule check |
+| [`rfcs/`](rfcs/) | Design proposals, starting with the repository layout |
 | [`brand/`](brand/) | The Commit Lanes logo files and brand sheet |
 | [`PRODUCT.md`](PRODUCT.md), [`DESIGN.md`](DESIGN.md) | Product context and the design system for the brand |
 
 ## Planned stack
 
 A Rust engine and `manjo` CLI, TypeScript client and schema packages, and an Nx monorepo. See §5 of the plan.
+
+## Building
+
+You need Node.js 26, pnpm 12, and Rust through `rustup` (the version is pinned in `rust-toolchain.toml`). On Windows you also need the Visual Studio C++ build tools.
+
+```sh
+pnpm install
+pnpm check
+```
+
+`pnpm check` lints, tests, and builds everything, then checks the seam rules. `cargo test` works on its own.
 
 ## License
 
