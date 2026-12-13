@@ -749,6 +749,12 @@ impl Binder<'_> {
             });
         }
         let columns = self.columns(&write.show)?;
-        Ok(WritePlan { steps, columns })
+        let first = write.show.first();
+        let show = first.map(|f| f.property.alias.span).unwrap_or_default();
+        Ok(WritePlan {
+            steps,
+            columns,
+            show,
+        })
     }
 }

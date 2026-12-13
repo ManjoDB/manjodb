@@ -3,21 +3,14 @@
 
 use std::collections::BTreeMap;
 
-use manjo_core::{Comparator, EdgeId, NodeId, Operand, Truth, Value, compare, encode_value};
+use manjo_core::{Comparator, Operand, Truth, Value, compare, encode_value};
 use manjo_mql::ast::Direction;
 use manjo_mql::ir::{Bound, Constant, Expr, Op, Property, PropertyUse, ReadPlan, Statement, Term};
 use manjo_mql::{Code, Diagnostic, Span, compile, fingerprint};
 use sha2::{Digest, Sha256};
 
-use crate::database::{Database, EPOCH, End};
+use crate::database::{Data, Database, Element, End};
 use crate::page::{Column, Continuation, Limits, Page, row_json};
-
-/// What a slot holds in one record.
-#[derive(Clone, Copy)]
-enum Element {
-    Node(NodeId),
-    Edge(EdgeId),
-}
 
 /// The slots filled so far.
 type Record = Vec<Option<Element>>;
@@ -26,7 +19,7 @@ const PROFILE: &[u8] = b"mql.v0_1";
 /// The version byte of a cursor.
 const CURSOR: u8 = 1;
 
-fn error(code: Code, span: Span, message: impl Into<String>) -> Diagnostic {
+pub(crate) fn error(code: Code, span: Span, message: impl Into<String>) -> Diagnostic {
     Diagnostic {
         code,
         span,
@@ -55,39 +48,38 @@ impl Database {
             return Err(error(Code::UnsupportedCapability, Span::default(), message));
         };
         let query = Query {
-            database: self,
+            data: &self.data,
             bound: &bound,
             arguments: &arguments,
         };
-        query.run(source, plan, limits)
+        query.run(self, source, plan, limits)
     }
 }
 
-struct Query<'a> {
-    database: &'a Database,
-    bound: &'a Bound,
-    arguments: &'a [Constant],
+/// The data and the document that records are read with.
+pub(crate) struct Query<'a> {
+    pub data: &'a Data,
+    pub bound: &'a Bound,
+    pub arguments: &'a [Constant],
 }
 
 impl Query<'_> {
-    fn run(&self, source: &str, plan: &ReadPlan, limits: Limits) -> Result<Page, Diagnostic> {
+    fn run(
+        &self,
+        database: &Database,
+        source: &str,
+        plan: &ReadPlan,
+        limits: Limits,
+    ) -> Result<Page, Diagnostic> {
         // A cursor is checked before any work is done for it.
-        let identity = self.identity(source, plan);
+        let identity = self.identity(database, source, plan);
         let after = match plan.after {
             Some(index) => Some(self.open_cursor(&identity, plan, index)?),
             None => None,
         };
         let (records, examined_edges) = self.records(plan, limits)?;
 
-        let columns: Vec<Column> = plan
-            .columns
-            .iter()
-            .map(|column| Column {
-                name: column.key.clone(),
-                kind: column.property.ty.name(),
-                may_be_missing: column.property.nullable,
-            })
-            .collect();
+        let columns: Vec<Column> = plan.columns.iter().map(Column::of).collect();
 
         let mut rows: Vec<Vec<Option<Constant>>> = Vec::new();
         let mut last = Vec::new();
@@ -149,7 +141,7 @@ impl Query<'_> {
         };
 
         let mut records = Vec::new();
-        for (id, node) in &self.database.nodes {
+        for (id, node) in &self.data.nodes {
             if node.type_id != variables[0].type_id {
                 continue;
             }
@@ -183,7 +175,7 @@ impl Query<'_> {
                             continue;
                         };
                         let entries =
-                            self.database.adjacency.iter().filter(|entry| {
+                            self.data.adjacency.iter().filter(|entry| {
                                 (entry.0, entry.1, entry.2) == (node, end, type_id)
                             });
                         for &(.., edge_id, neighbor) in entries {
@@ -195,7 +187,7 @@ impl Query<'_> {
                                 );
                                 return Err(error(Code::BudgetExceeded, *span, message));
                             }
-                            let found = self.database.nodes.get(&neighbor);
+                            let found = self.data.nodes.get(&neighbor);
                             if found.is_none_or(|n| n.type_id != variables[*to].type_id) {
                                 continue;
                             }
@@ -216,23 +208,18 @@ impl Query<'_> {
     }
 
     /// The value of a property in a record, or `None` if it is missing.
-    fn value(&self, record: &Record, used: &PropertyUse) -> Option<Constant> {
+    pub(crate) fn value(&self, record: &Record, used: &PropertyUse) -> Option<Constant> {
         let element = record[used.slot]?;
         let text = |s: &str| Constant::Value(Value::String(s.to_owned()));
-        let stored = |name: &str| match element {
-            Element::Node(id) => self.database.nodes.get(&id)?.properties.get(name),
-            Element::Edge(id) => self.database.edges.get(&id)?.properties.get(name),
-        };
+        let stored = |name: &str| self.data.properties(element)?.get(name);
         match (&used.property, element) {
             (Property::Id, Element::Node(id)) => Some(Constant::Node(id)),
             (Property::Id, Element::Edge(id)) => Some(Constant::Edge(id)),
             (Property::Type, _) => Some(text(&self.bound.variables[used.slot].type_name)),
             (Property::From, Element::Edge(id)) => {
-                Some(Constant::Node(self.database.edges.get(&id)?.from))
+                Some(Constant::Node(self.data.edges.get(&id)?.from))
             }
-            (Property::To, Element::Edge(id)) => {
-                Some(Constant::Node(self.database.edges.get(&id)?.to))
-            }
+            (Property::To, Element::Edge(id)) => Some(Constant::Node(self.data.edges.get(&id)?.to)),
             (Property::Stored { name, .. }, _) => stored(name).cloned().map(Constant::Value),
             (Property::From | Property::To, Element::Node(_)) => None,
         }
@@ -246,7 +233,7 @@ impl Query<'_> {
         }
     }
 
-    fn truth(&self, record: &Record, expr: &Expr) -> Truth {
+    pub(crate) fn truth(&self, record: &Record, expr: &Expr) -> Truth {
         match expr {
             Expr::Compare {
                 left,
@@ -272,7 +259,7 @@ impl Query<'_> {
 
     /// What a cursor must match: the database, the epoch, the profile, the
     /// query, and the other parameters.
-    fn identity(&self, source: &str, plan: &ReadPlan) -> Vec<u8> {
+    fn identity(&self, database: &Database, source: &str, plan: &ReadPlan) -> Vec<u8> {
         let mut hasher = Sha256::new();
         for (index, (parameter, argument)) in
             self.bound.parameters.iter().zip(self.arguments).enumerate()
@@ -300,8 +287,8 @@ impl Query<'_> {
         }
 
         let mut identity = vec![CURSOR];
-        identity.extend(self.database.uuid);
-        identity.extend(EPOCH.to_be_bytes());
+        identity.extend(database.uuid);
+        identity.extend(database.epoch.to_be_bytes());
         identity.extend(PROFILE);
         identity.extend(fingerprint(source));
         identity.extend(hasher.finalize());

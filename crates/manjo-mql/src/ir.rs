@@ -245,6 +245,8 @@ pub struct WritePlan {
     pub steps: Vec<BoundStep>,
     /// The columns of its `show`.
     pub columns: Vec<Column>,
+    /// Where the first of them is written.
+    pub show: Span,
 }
 
 /// A read or a write.
