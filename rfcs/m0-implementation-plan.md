@@ -27,4 +27,4 @@ RFC-0005 (values and errors) ─► corpus
 
 ## Done
 
-All six RFCs are accepted, `pnpm check` is green with the corpus in place, the last of them holding the §26 gate thresholds.
+All six RFCs are accepted, RFC-0006 among them with the §26 gate thresholds, and `pnpm check` is green with the corpus in place.
