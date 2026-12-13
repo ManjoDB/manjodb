@@ -322,7 +322,7 @@ bench/                 benchmark harness and baselines (§23)
 rfcs/                  accepted and proposed RFCs
 docs/                  documentation source (also generates llms.txt)
 research/              research notes
-brand/                 logo files, brand sheet, generator (build_logo.py)
+brand/                 logo files
 ```
 
 The repository is one **Nx monorepo** (confirmed 2026-11-15) until a seam earns its own repo. A **seam** is a directory boundary planned in advance as a possible future repository: the engine (`crates/`), the TypeScript surface, `spec/`, `skills/`, and `docs/`. The seam rules, tooling, split triggers, and extraction playbook are in [`research/monorepo-structure.md`](research/monorepo-structure.md). In summary:

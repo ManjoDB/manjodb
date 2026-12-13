@@ -285,7 +285,7 @@
       "registration": "Line 0 is the wrap's left edge and line 12 its right edge; lines continue at the same pitch to the band edges. Layout grids use the 12 lanes with no column gap."
     },
     "mark": {
-      "source": "brand/build_logo.py generates every file in brand/logo/; never edit the SVGs by hand",
+      "source": "the SVG files in brand/logo/ are the source; keep their shared geometry identical",
       "grid": "56 x 64 units",
       "lanesX": [
         10,
@@ -462,7 +462,7 @@
       "Do switch lane inks with the ground: #FF4FA0 and #B98CFF on plum, #D81B73 and #6E3AD9 on white or paper.",
       "Do keep vertices open rings in Ink or Vertex White, knocking a gap out of the lanes beneath them; only the favicon uses solid vertices.",
       "Do register every layout to the 12-lane grid on the 1240px wrap, and show the grid on every band.",
-      "Do use the generated files from `brand/build_logo.py`, and change geometry only in that script.",
+      "Do use the files in `brand/logo/`, and keep their shared geometry identical.",
       "Do give the mark one lane (18 units) of clear space, keep it at 24px tall or larger, and switch to the favicon below 24px.",
       "Do draw every diagram from a real query and its result, labeled as synthetic when the data is.",
       "Do name or number every colored edge so meaning never depends on color alone."
