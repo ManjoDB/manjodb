@@ -4,6 +4,7 @@
 
 mod database;
 mod load;
+mod migrate;
 mod page;
 mod read;
 mod receipt;

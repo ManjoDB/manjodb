@@ -212,7 +212,7 @@ fn id<T: std::str::FromStr>(object: &Map<String, Json>, key: &str) -> Result<T> 
         .map_err(|_| format!("`{key}` is not an ID"))
 }
 
-fn fits(kind: Kind, value: &Value) -> bool {
+pub(crate) fn fits(kind: Kind, value: &Value) -> bool {
     matches!(
         (kind, value),
         (Kind::Boolean, Value::Bool(_))
