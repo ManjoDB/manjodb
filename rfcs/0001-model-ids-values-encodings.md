@@ -1,0 +1,213 @@
+# RFC-0001: Data model, IDs, values, and encodings
+
+**Date:** 2026-12-13. **Status:** accepted 2026-12-13; §6.2 amended the same day, adding the undeclared flag to relationship types ([RFC-0003](0003-schema-document-and-catalog.md) needs it). **Milestone:** M0 (M0.1 in [`ManjoDB-Core-Plan.md`](../ManjoDB-Core-Plan.md)).
+**Builds on:** plan §6, §10.2, §10.3, §12, and §28 ([`ManjoDB-Grand-Plan.md`](../ManjoDB-Grand-Plan.md)).
+
+## 1. Motivation and scope
+
+Every crate from `manjo-core` to `manjo-graph` needs to agree on what an ID, a value, and a stored record look like. This RFC fixes them to the byte, so that the storage experiments (M3) measure one well-defined layout.
+
+The layout is **a candidate until G-STORAGE**. Experiments S1 and S2 may change it; after that gate it is frozen for v0.1.
+
+**Non-goals:** choosing the substrate; MQL semantics (RFC-0002); the schema document (RFC-0003); commit, receipts, and retention behaviour (RFC-0004); wire values (RFC-0005).
+
+## 2. Model
+
+As plan §6: a directed property multigraph. A node has one node type, fixed at creation. An edge has one relationship type, a source, and a target. A property is present with a value, or missing. There is no stored null.
+
+## 3. Identifiers
+
+### 3.1 Node and edge IDs
+
+`NodeId` and `EdgeId` are distinct 64-bit unsigned types.
+
+| Bits | Field | Value |
+| --- | --- | --- |
+| 63–52 | partition | 0. A nonzero partition is a decode error until sharding exists |
+| 51–0 | counter | 1 to 2^52 − 1. 0 is never allocated |
+
+- Nodes and edges have separate counters. IDs are never reused, including IDs of objects created and removed in one document.
+- An exhausted counter fails the write. It never wraps.
+- A write that does not commit, a dry run included, does not advance the stored counter.
+
+### 3.2 Catalog IDs
+
+A `CatalogId` is a 32-bit unsigned integer from **one counter shared by every kind of catalog object**, starting at 1. A node type ID therefore can never be mistaken for a property ID that happens to match. Catalog IDs are never reused.
+
+### 3.3 Commit sequence
+
+`commit_seq` is a 64-bit unsigned integer, starting at 1. It advances once per committed transaction that appends a log entry (write documents and catalog migrations). Dry runs, receipt fences, and pruning do not advance it.
+
+## 4. Values
+
+| Kind | Tag | Stored payload |
+| --- | --- | --- |
+| Boolean | `01` | 1 byte, `00` or `01` |
+| Int | `02` | 8 bytes, two's complement, big-endian |
+| Float | `03` | 8 bytes, IEEE 754 binary64, big-endian |
+| String | `04` | `u32` byte length, then UTF-8 |
+
+- Floats are finite. −0.0 is written as +0.0.
+- Strings are stored byte-exact, at most 65,536 bytes (configurable, plan §6.4).
+- Tag `00` and tags above `04` are unused. Later kinds (timestamps, bytes, lists, vectors) take new tags.
+
+## 5. Encoding rules
+
+- All integers are **big-endian**, so byte order equals numeric order.
+- Every stored value (the right-hand side of a key) starts with a **record version byte**, `01`. An unknown version is an error, never a guess. Keys carry no version byte; the key layout is versioned once, by `format` (§6.1).
+- A **name** is a `u16` byte length followed by UTF-8.
+- **Decoders are strict.** A truncated field, trailing bytes, an unknown tag or version, a Boolean other than `00`/`01`, a non-finite Float, −0.0, invalid UTF-8, or unsorted or repeated properties is a `corrupt` error. A decoder checks each length against the remaining bytes before it allocates.
+- Native Rust struct layout is never written.
+
+## 6. Keyspace
+
+One ordered keyspace. The first key byte selects the family.
+
+| Byte | Family | Key after the first byte | Value after the version byte |
+| --- | --- | --- | --- |
+| `01` | Metadata | name, as raw ASCII | §6.1 |
+| `02` | Catalog | `u8` kind, `u32` catalog ID | §6.2 |
+| `03` | Node | `u64` node ID | `u32` node type, property block |
+| `04` | Edge | `u64` edge ID | `u32` relationship type, `u64` source, `u64` target, property block |
+| `05` | Adjacency | `u64` node, `u8` direction, `u32` relationship type, `u64` edge | `u64` neighbor |
+| `06` | Type membership | `u32` node type, `u64` node | empty |
+| `07` | Index | `u32` index ID, ordered value (§7), `u64` node | empty |
+| `08` | Degree counter | reserved until S2 | |
+| `09` | Receipt | 16-byte request ID | §6.3 |
+| `0A` | Commit log | `u64` commit sequence | §6.4 |
+| `0B` | Statistics | reserved until S2 | |
+
+**Adjacency.** Direction is `00` (out) or `01` (in). Every edge has two entries, written in the same transaction as its record. A self-loop has both, on the same node. A prefix of (node, direction, type) yields edges in `EdgeId` order, which is MQL's default order. A traversal over **several** relationship types must merge the per-type scans by edge ID; reading them one after another gives the wrong witness path (plan §9.7).
+
+**Property block.** A `u16` count, then entries:
+
+| Entry | Bytes | Order |
+| --- | --- | --- |
+| Declared property | `00`, `u32` property ID, value tag, payload | First, by property ID |
+| Undeclared property (types with `undeclared: "allow"`) | `01`, name, value tag, payload | After all declared, by name bytes |
+
+Declared properties are stored by ID, so renaming one changes only the catalog. Declaring a property that already exists undeclared is a validating migration that rewrites the records that hold it.
+
+### 6.1 Metadata
+
+| Name | Content |
+| --- | --- |
+| `format` | `u32`. 0 while the layout is unfrozen |
+| `database_uuid` | 16 bytes |
+| `next_node_id`, `next_edge_id` | `u64`, the next unallocated ID |
+| `next_catalog_id` | `u32` |
+| `catalog_epoch` | `u64` |
+| `commit_seq` | `u64`, the latest committed; 0 in an empty database |
+| `log_floor` | `u64`, the oldest log entry still kept |
+
+### 6.2 Catalog objects
+
+| Kind | Object | Fields |
+| --- | --- | --- |
+| `01` | Node type | name, `u8` allows undeclared |
+| `02` | Relationship type | name, `u8` allows undeclared, `u8` parallel rule (0 = allowed) |
+| `03` | Property | `u32` owner type, name, value tag, `u8` optional |
+| `04` | Endpoint pair | `u32` relationship type, `u32` from type, `u32` to type |
+| `05` | Index | `u32` property, `u8` unique |
+| `06` | Migration record | `u32` number, 32-byte checksum, `u64` epoch it produced |
+
+### 6.3 Receipts
+
+`u8` state (1 committed, 2 fence), 32-byte request fingerprint, principal (name), `u64` commit sequence, `i64` commit time in UTC milliseconds, `u32` body length, body. A fence has a zero fingerprint, sequence, and body length. RFC-0004 defines the fingerprint and the body.
+
+### 6.4 Commit log
+
+`16`-byte request ID, principal (name), `i64` commit time, `u64` catalog epoch, `u32` change count, then changes. Each change is a `u8` operation, then:
+
+| Operation | Followed by |
+| --- | --- |
+| `01` put node, `03` put edge, `05` put catalog object | the object's full key and value, each with a `u32` length |
+| `02` delete node, `04` delete edge, `06` delete catalog object | the object's key, with a `u32` length |
+
+- The entry records **final state, not statements**, so a consumer never re-plans a query.
+- Each object appears at most once, ordered by key. An object created and removed in one document does not appear.
+- A consumer applies one entry as one transaction. Adjacency, type membership, and index entries are derived, so they are not logged.
+
+## 7. Ordered values in index keys
+
+Index keys need byte order to equal value order. An index covers one declared kind, so no tag is stored.
+
+| Kind | Ordered encoding |
+| --- | --- |
+| Boolean | `00` or `01` |
+| Int | 8 bytes big-endian with the sign bit inverted |
+| Float | The IEEE bits; if negative invert all bits, otherwise set the sign bit |
+| String | UTF-8 with each `00` byte written as `00 FF`, ended by `00 00` |
+
+The string form is self-delimiting and keeps code-point order, including strings containing NUL and strings that prefix one another.
+
+**Unique indexes use the same key as equality indexes**, with the node ID in it (plan §12). Constraints are checked at the end of the document, so two nodes may briefly hold one value. At that check, a unique index must hold at most one node per value. Before it, a `by` step that matches two nodes fails (plan §8.9).
+
+**Size limit.** An indexed or unique value must encode to **at most 480 bytes**; a longer one fails the write with `value_too_long_for_index`. One candidate substrate, LMDB, limits keys to 511 bytes unless built otherwise. Unindexed strings keep the 64 KiB limit.
+
+## 8. Examples
+
+Node 1 of the Appendix A3 fixture (George, age 30), with node type ID 1 and property IDs 3 (`name`) and 4 (`age`):
+
+```text
+key    03 00 00 00 00 00 00 00 01
+value  01                                   version
+       00 00 00 01                          node type 1
+       00 02                                two properties
+       00 00 00 00 03 04 00 00 00 06 47 65 6f 72 67 65     name = "George"
+       00 00 00 00 04 02 00 00 00 00 00 00 00 1e           age = 30
+```
+
+Edge 7, George → Alice, type ID 2, `since` (property ID 5) = 2025:
+
+```text
+record key    04 00 00 00 00 00 00 00 07
+record value  01 00 00 00 02 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 02
+              00 01 00 00 00 00 05 02 00 00 00 00 00 00 07 e9
+out entry     05 00 00 00 00 00 00 00 01 00 00 00 00 02 00 00 00 00 00 00 00 07  →  01 00 00 00 00 00 00 00 02
+in entry      05 00 00 00 00 00 00 00 02 01 00 00 00 02 00 00 00 00 00 00 00 07  →  01 00 00 00 00 00 00 00 01
+```
+
+Ordered values: Int −1 is `7f ff ff ff ff ff ff ff`; Float −1.5 is `40 07 ff ff ff ff ff ff`; the string `a` followed by NUL is `61 00 ff 00 00`. In index 6, `"George"` on node 1 is `07 00 00 00 06 47 65 6f 72 67 65 00 00 00 00 00 00 00 00 00 01`.
+
+## 9. Failure modes
+
+| Failure | Result |
+| --- | --- |
+| Malformed or unknown bytes | `corrupt`; the decoder never panics or over-allocates |
+| Counter exhausted | The write fails; nothing is stored |
+| Indexed value over 480 bytes | The write fails with `value_too_long_for_index` |
+| `format` unknown to the binary | The database is not opened |
+
+## 10. Compatibility
+
+Before 1.0, a layout change bumps `format` and is crossed by export and import (plan §17.5). New value kinds and catalog kinds take unused tags; an older binary rejects them as `corrupt`, so adding one also bumps `format`.
+
+## 11. Alternatives
+
+| Choice made | Alternative | Why not |
+| --- | --- | --- |
+| One keyspace with a family byte | A substrate table per family | Table features differ between substrates. An adapter may still map families to tables |
+| Undeclared names stored inline | Intern every name as a catalog object | A data write would then change the catalog |
+| One shared catalog ID counter | A counter per kind | A wrong-kind ID could match a real object |
+| Changeset log | Statement log | A replica could re-plan and reach a different result (scaling note §4) |
+| Escaped, terminated strings in keys | Length-prefixed strings | A length prefix sorts by length first |
+
+## 12. Test plan
+
+For `manjo-core` (M1.1) and `manjo-graph` (M3.3):
+
+- Round-trip property tests for every record and value.
+- Ordering property tests: for random pairs, byte order of the ordered encoding equals value order. A throwaway script checked this for Int, Float, and String on 200,000 random pairs each on 2026-12-13.
+- The §8 examples as exact-byte tests.
+- Fuzzing of every decoder.
+
+## 13. Open questions
+
+| Question | Settled by |
+| --- | --- |
+| Is 480 bytes enough for business keys? The alternative is hashing long values and re-checking the record | This review |
+| Do records need their own checksum, or does the substrate's cover it (plan §11.3)? | S1 |
+| Should adjacency values also hold the neighbor's type, saving a record read per edge? | S2 |
+| Should long strings move out of the record? | S2 |
+| What does a large changeset cost as a single value? | S3 |
