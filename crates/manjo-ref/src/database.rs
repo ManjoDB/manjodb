@@ -124,6 +124,12 @@ pub struct Database {
     pub(crate) commit_seq: u64,
     /// The receipt of each committed request, with its fingerprint.
     pub(crate) receipts: BTreeMap<String, ([u8; 32], Receipt)>,
+    /// The server clock, if it has been set.
+    pub(crate) now: Option<u64>,
+    /// Requests made at or before this time have expired.
+    pub(crate) receipt_floor: Option<u64>,
+    /// Request IDs that must never commit.
+    pub(crate) fences: BTreeSet<String>,
     /// The checksum of each applied migration, in order.
     pub(crate) migrations: Vec<String>,
 }
@@ -139,6 +145,9 @@ impl Database {
             commit_seq: 0,
             receipts: BTreeMap::new(),
             migrations: Vec::new(),
+            now: None,
+            receipt_floor: None,
+            fences: BTreeSet::new(),
         }
     }
 }

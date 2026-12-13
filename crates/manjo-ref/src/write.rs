@@ -28,7 +28,8 @@ impl Database {
     /// Runs a write document once for each request ID. A retry with the same ID,
     /// document, and parameters returns the first receipt and runs nothing.
     ///
-    /// The oracle has no clock, so it neither expires request IDs nor fences them.
+    /// An ID that was fenced, or that has expired on the clock of
+    /// [`Database::set_time`], is refused.
     ///
     /// # Errors
     ///
@@ -40,10 +41,11 @@ impl Database {
         params: &BTreeMap<String, Option<Value>>,
         limits: Limits,
     ) -> Result<Receipt> {
-        let request_id = canonical_request_id(request_id).ok_or_else(|| {
-            let message = "a request ID is a UUID of version 7";
-            error(Code::InvalidRequestId, Span::default(), message)
-        })?;
+        let request_id = self.admit(request_id)?;
+        if self.fences.contains(&request_id) {
+            let message = "this request ID was fenced; use a new one";
+            return Err(error(Code::IdempotencyConflict, Span::default(), message));
+        }
         let fingerprint = request_fingerprint(source, params);
         if let Some((found, receipt)) = self.receipts.get(&request_id) {
             if *found == fingerprint {
@@ -105,25 +107,15 @@ impl Database {
             created: Vec::new(),
         };
         for (index, step) in plan.steps.iter().enumerate() {
+            limits.in_time(step.span)?;
             transaction.step(index, &step.op, step.span)?;
         }
         transaction.check()?;
         let receipt = transaction.receipt(plan, limits)?;
+        // The last moment a write can be stopped (RFC-0004 §4).
+        limits.in_time(Span::default())?;
         Ok((transaction.data, receipt))
     }
-}
-
-/// Lower case, or `None` if the text is not a UUIDv7.
-fn canonical_request_id(text: &str) -> Option<String> {
-    let text = text.to_ascii_lowercase();
-    let shape = text.len() == 36
-        && text.bytes().enumerate().all(|(i, b)| match i {
-            8 | 13 | 18 | 23 => b == b'-',
-            14 => b == b'7',
-            19 => matches!(b, b'8' | b'9' | b'a' | b'b'),
-            _ => b.is_ascii_hexdigit(),
-        });
-    shape.then_some(text)
 }
 
 struct Transaction<'a> {

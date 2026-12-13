@@ -8,9 +8,11 @@ mod migrate;
 mod page;
 mod read;
 mod receipt;
+mod requests;
 mod write;
 
 pub use database::Database;
 pub use load::LoadError;
 pub use page::{Column, Continuation, Limits, Page};
 pub use receipt::{Counts, Created, Receipt};
+pub use requests::Lookup;

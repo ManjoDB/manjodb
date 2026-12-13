@@ -4,8 +4,12 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
-use manjo_core::{Catalog, Float, Value, parse_strict, value_from_json};
+use manjo_core::{
+    Catalog, Change, Float, Target, Value, migration_file, parse_strict, rename_hints,
+    value_from_json,
+};
 use manjo_mql::ir::{Bound, Constant, Statement, Ty};
 use manjo_mql::{Diagnostic, compile};
 use manjo_ref::{Column, Database, Limits, Page, Receipt};
@@ -19,9 +23,18 @@ usage:
       Run it on the data in <directory>/schema.json and <directory>/data.jsonl.
       The files are never changed.
 
+  manjo schema diff <desired.json> --from <current.json>
+      List the steps that turn one schema into the other.
+
+  manjo migrate generate <desired.json> --from <current.json> --name <name>
+      --number <n> --epoch <current epoch>
+      Write those steps as a migration file.
+
   manjo --version | --help
 ";
 
+/// How long a read may take (plan §9.8).
+const READ_DEADLINE: Duration = Duration::from_secs(10);
 /// The request ID of a write on a fixture, which is loaded anew each time.
 const REQUEST: &str = "00000000-0000-7000-8000-000000000000";
 
@@ -47,6 +60,21 @@ pub(crate) fn run(arguments: &[String]) -> Result<String, Failure> {
         "--help" => Ok(USAGE.to_owned()),
         "validate" => validate(&Options::parse(rest, &["--schema"])?),
         "run" => execute(&Options::parse(rest, &["--fixture", "--param", "--json"])?),
+        "schema" => match rest.split_first() {
+            Some((word, rest)) if word == "diff" => diff(&Options::parse(rest, &["--from"])?),
+            _ => Err(Failure::Usage(
+                "the schema command is `schema diff`".to_owned(),
+            )),
+        },
+        "migrate" => match rest.split_first() {
+            Some((word, rest)) if word == "generate" => generate(&Options::parse(
+                rest,
+                &["--from", "--name", "--number", "--epoch"],
+            )?),
+            _ => Err(Failure::Usage(
+                "the migrate command is `migrate generate`".to_owned(),
+            )),
+        },
         other => Err(Failure::Usage(format!("unknown command `{other}`"))),
     }
 }
@@ -56,6 +84,10 @@ struct Options {
     document: PathBuf,
     schema: Option<PathBuf>,
     fixture: Option<PathBuf>,
+    from: Option<PathBuf>,
+    name: Option<String>,
+    number: Option<u64>,
+    epoch: Option<u64>,
     params: BTreeMap<String, String>,
     json: bool,
 }
@@ -86,6 +118,18 @@ impl Options {
             match argument.as_str() {
                 "--schema" => options.schema = Some(value.into()),
                 "--fixture" => options.fixture = Some(value.into()),
+                "--from" => options.from = Some(value.into()),
+                "--name" => options.name = Some(value.clone()),
+                "--number" | "--epoch" => {
+                    let number = value
+                        .parse()
+                        .map_err(|_| usage(format!("`{argument}` is a whole number")))?;
+                    if argument == "--number" {
+                        options.number = Some(number);
+                    } else {
+                        options.epoch = Some(number);
+                    }
+                }
                 _ => {
                     let (name, value) = value
                         .split_once('=')
@@ -109,6 +153,103 @@ fn read(path: &Path) -> Result<String, Failure> {
 fn catalog(path: &Path) -> Result<Catalog, Failure> {
     Catalog::from_schema_document(&read(path)?)
         .map_err(|e| failed(format!("{}: {e}", path.display())))
+}
+
+/// The steps from `--from` to the document, with a note on standard error for
+/// each pair that looks like a rename.
+fn changes(options: &Options) -> Result<Vec<Change>, Failure> {
+    let Some(from) = &options.from else {
+        return Err(Failure::Usage(
+            "give the current schema with `--from`".to_owned(),
+        ));
+    };
+    let current = catalog(from)?;
+    let changes = current.diff(&catalog(&options.document)?).map_err(failed)?;
+    for hint in rename_hints(&current, &changes) {
+        eprintln!("note: {hint}");
+    }
+    Ok(changes)
+}
+
+/// One step on one line.
+fn describe(change: &Change) -> String {
+    let step = change.to_json();
+    let word = |key: &str| step[key].as_str().unwrap_or_default().to_owned();
+    let on = step["on"]["node"]
+        .as_str()
+        .or_else(|| step["on"]["relationship"].as_str());
+    let mut line = word("op");
+    let mut add = |text: String| {
+        line.push(' ');
+        line.push_str(&text);
+    };
+    match on {
+        Some(type_name) if step["name"].is_string() => add(format!("{type_name}.{}", word("name"))),
+        Some(type_name) => add(type_name.to_owned()),
+        None => add(word("type")),
+    }
+    for key in ["kind", "value"] {
+        if step[key].is_string() {
+            add(word(key));
+        }
+    }
+    let pair = |pair: &serde_json::Value| {
+        let name = |key: &str| pair[key].as_str().unwrap_or_default().to_owned();
+        format!("{} -> {}", name("from"), name("to"))
+    };
+    if step["from"].is_string() {
+        add(pair(&step));
+    }
+    for endpoint in step["endpoints"].as_array().into_iter().flatten() {
+        add(format!("({})", pair(endpoint)));
+    }
+    for key in ["optional", "unique"] {
+        if step[key] == true {
+            add(key.to_owned());
+        }
+    }
+    if step["undeclared"].is_string() {
+        add("undeclared allowed".to_owned());
+    }
+    let loses = match change {
+        Change::DropProperty {
+            on: Target::Node(_),
+            ..
+        } => Some("any node has it"),
+        Change::DropProperty { .. } => Some("any edge has it"),
+        Change::RemoveEndpoint { .. } => Some("edges use the pair"),
+        Change::DropType(Target::Node(_)) => Some("it has nodes"),
+        Change::DropType(Target::Relationship(_)) => Some("it has edges"),
+        _ => None,
+    };
+    if let Some(when) = loses {
+        line.push_str(&format!("  (loses data if {when})"));
+    }
+    line
+}
+
+fn diff(options: &Options) -> Result<String, Failure> {
+    let changes = changes(options)?;
+    if changes.is_empty() {
+        return Ok("no changes\n".to_owned());
+    }
+    Ok(changes.iter().map(|c| describe(c) + "\n").collect())
+}
+
+fn generate(options: &Options) -> Result<String, Failure> {
+    let (Some(name), Some(number), Some(epoch)) = (&options.name, options.number, options.epoch)
+    else {
+        let message = "`migrate generate` needs `--name`, `--number`, and `--epoch`";
+        return Err(Failure::Usage(message.to_owned()));
+    };
+    let changes = changes(options)?;
+    if changes.is_empty() {
+        return Err(failed(
+            "the schemas are equivalent; there is nothing to migrate",
+        ));
+    }
+    let file = migration_file(number, name, epoch, &changes);
+    Ok(format!("{file:#}\n"))
 }
 
 fn diagnosed(source: &str) -> impl Fn(Diagnostic) -> Failure {
@@ -167,6 +308,10 @@ fn execute(options: &Options) -> Result<String, Failure> {
     let limits = Limits::default();
     Ok(match bound.statement {
         Statement::Read(_) => {
+            let limits = Limits {
+                deadline: Some(Instant::now() + READ_DEADLINE),
+                ..limits
+            };
             let page = database
                 .read(&source, &params, limits)
                 .map_err(diagnosed(&source))?;

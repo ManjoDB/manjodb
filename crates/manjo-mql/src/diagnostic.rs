@@ -83,6 +83,7 @@ codes! {
     InvalidId = "Q3005" "invalid_id",
     BudgetExceeded = "Q4001" "budget_exceeded",
     InvalidCursor = "Q4002" "invalid_cursor",
+    DeadlineExceeded = "Q4003" "deadline_exceeded",
     NotFound = "Q5001" "not_found",
     WrongType = "Q5002" "wrong_type",
     AmbiguousMatch = "Q5003" "ambiguous_match",
@@ -93,6 +94,7 @@ codes! {
     UniqueViolation = "Q5008" "unique_violation",
     ValueTooLong = "Q5009" "value_too_long",
     InvalidRequestId = "T0001" "invalid_request_id",
+    RequestExpired = "T0002" "request_expired",
     IdempotencyConflict = "T0003" "idempotency_conflict",
 }
 

@@ -1,12 +1,22 @@
 //! What a read returns, and the limits it runs under.
 
+use std::time::Instant;
+
 use manjo_core::{Value, value_to_json};
 use manjo_mql::ir::Constant;
+use manjo_mql::{Code, Diagnostic, Span};
 use serde_json::{Map, Value as Json, json};
+
+use crate::read::error;
 
 /// The budgets of a request (plan §9.8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
+    /// When the request must have finished. `None` sets no time limit.
+    pub deadline: Option<Instant>,
+    /// Objects a migration reads while it checks and changes data. The default
+    /// is a placeholder until RFC-0003's open question is measured.
+    pub examined_objects: u64,
     /// Adjacency entries read, whether or not they match.
     pub examined_edges: u64,
     /// Binding records held at once.
@@ -20,11 +30,29 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Self {
+            deadline: None,
+            examined_objects: 10_000_000,
             examined_edges: 100_000,
             records: 10_000,
             output_bytes: 10 << 20,
             changes: 10_000,
         }
+    }
+}
+
+impl Limits {
+    pub(crate) fn expired(&self) -> bool {
+        self.deadline
+            .is_some_and(|deadline| Instant::now() >= deadline)
+    }
+
+    /// `deadline_exceeded` once the deadline has passed.
+    pub(crate) fn in_time(&self, span: Span) -> Result<(), Diagnostic> {
+        if self.expired() {
+            let message = "the request ran past its deadline";
+            return Err(error(Code::DeadlineExceeded, span, message));
+        }
+        Ok(())
     }
 }
 

@@ -139,7 +139,7 @@ The server computes steps from (document, catalog). Equivalent inputs give **an 
 9. drop node types;
 10. require properties; create indexes; reject undeclared.
 
-Within a group, by type name, then property name or pair. A type's own parts are not listed when the type is created with them or dropped.
+Within a group, by type name, then property name or pair. A dropped type's parts are not listed. A new relationship type's endpoint pairs are in its create step; a new type's properties and indexes are listed as `add_property` and `create_index` steps, because create steps carry neither (made explicit 2026-12-14).
 
 A diff **never infers a rename**. It emits a drop and an add, and `generate` warns when the two have the same kind, so that a person can rewrite them as a rename. A kind change is `unsupported_change`.
 

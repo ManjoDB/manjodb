@@ -4,7 +4,7 @@
 use std::fmt;
 use std::fmt::Write as _;
 
-use serde_json::{Map, Value as Json};
+use serde_json::{Map, Value as Json, json};
 use sha2::{Digest, Sha256};
 
 use crate::catalog::check_name;
@@ -47,6 +47,9 @@ codes! {
     DependentObjects = "C0008" "dependent_objects",
     DataLossNotAccepted = "C0009" "data_loss_not_accepted",
     ValidationFailed = "C0010" "validation_failed",
+    UnsupportedChange = "C0011" "unsupported_change",
+    BudgetExceeded = "Q4001" "budget_exceeded",
+    DeadlineExceeded = "Q4003" "deadline_exceeded",
 }
 
 /// Why a migration was refused. Nothing was changed.
@@ -226,6 +229,109 @@ pub struct Step {
     pub change: Change,
     /// Whether it may remove data.
     pub accept_data_loss: bool,
+}
+
+impl Change {
+    /// The step as a migration file writes it, without `accept_data_loss`.
+    pub fn to_json(&self) -> Json {
+        let on = |target: &Target| match target {
+            Target::Node(name) => json!({"node": name}),
+            Target::Relationship(name) => json!({"relationship": name}),
+        };
+        let sort = |target: &Target| match target {
+            Target::Node(_) => "node_type",
+            Target::Relationship(_) => "relationship_type",
+        };
+        let undeclared = |allow: bool| if allow { "allow" } else { "reject" };
+        let mut step = match self {
+            Self::CreateNodeType { name, .. } => json!({"op": "create_node_type", "type": name}),
+            Self::CreateRelationshipType {
+                name, endpoints, ..
+            } => {
+                let pairs: Vec<Json> = endpoints
+                    .iter()
+                    .map(|(from, to)| json!({"from": from, "to": to}))
+                    .collect();
+                json!({"op": "create_relationship_type", "type": name, "endpoints": pairs})
+            }
+            Self::AddEndpoint { name, from, to } => {
+                json!({"op": "add_endpoint", "type": name, "from": from, "to": to})
+            }
+            Self::RemoveEndpoint { name, from, to } => {
+                json!({"op": "remove_endpoint", "type": name, "from": from, "to": to})
+            }
+            Self::AddProperty {
+                on: target,
+                name,
+                kind,
+                ..
+            } => {
+                let kind = match kind {
+                    Kind::Boolean => "boolean",
+                    Kind::Int => "int",
+                    Kind::Float => "float",
+                    Kind::String => "string",
+                };
+                json!({"op": "add_property", "on": on(target), "name": name, "kind": kind})
+            }
+            Self::RelaxProperty { on: target, name } => {
+                json!({"op": "relax_property", "on": on(target), "name": name})
+            }
+            Self::RequireProperty { on: target, name } => {
+                json!({"op": "require_property", "on": on(target), "name": name})
+            }
+            Self::DropProperty { on: target, name } => {
+                json!({"op": "drop_property", "on": on(target), "name": name})
+            }
+            Self::RenameProperty {
+                on: target,
+                from,
+                to,
+            } => json!({"op": "rename_property", "on": on(target), "from": from, "to": to}),
+            Self::SetUndeclared { on: target, allow } => {
+                json!({"op": "set_undeclared", "on": on(target), "value": undeclared(*allow)})
+            }
+            Self::CreateIndex {
+                on: target, name, ..
+            } => json!({"op": "create_index", "on": on(target), "name": name}),
+            Self::DropIndex { on: target, name } => {
+                json!({"op": "drop_index", "on": on(target), "name": name})
+            }
+            Self::RenameType { from, to } => {
+                json!({"op": format!("rename_{}", sort(from)), "from": from.name(), "to": to})
+            }
+            Self::DropType(target) => {
+                json!({"op": format!("drop_{}", sort(target)), "type": target.name()})
+            }
+        };
+        // Fields at their default are left out.
+        match self {
+            Self::CreateNodeType {
+                allows_undeclared, ..
+            }
+            | Self::CreateRelationshipType {
+                allows_undeclared, ..
+            } if *allows_undeclared => step["undeclared"] = Json::from("allow"),
+            Self::AddProperty { optional: true, .. } => step["optional"] = Json::from(true),
+            Self::CreateIndex { unique: true, .. } => step["unique"] = Json::from(true),
+            _ => {}
+        }
+        step
+    }
+}
+
+/// A migration file for these steps, with its checksum.
+pub fn migration_file(number: u64, name: &str, expected_epoch: u64, changes: &[Change]) -> Json {
+    let steps: Vec<Json> = changes.iter().map(Change::to_json).collect();
+    let mut file = json!({
+        "format": 1,
+        "number": number,
+        "name": name,
+        "expected_epoch": expected_epoch,
+        "steps": steps,
+    });
+    file["checksum"] = Json::from(migration_checksum(&file));
+    file
 }
 
 /// A migration file.

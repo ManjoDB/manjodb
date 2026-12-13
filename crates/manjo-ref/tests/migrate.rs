@@ -51,7 +51,7 @@ fn check(db: &mut Database, run: &Json, id: &mut u32, case: &str) {
 /// Applies a migration and compares the outcome with `expect`.
 fn apply(db: &mut Database, number: u64, epoch: u64, part: &Json, case: &str) -> bool {
     let before = db.dump();
-    let outcome = db.migrate(&file(number, epoch, &part["steps"]));
+    let outcome = db.migrate(&file(number, epoch, &part["steps"]), Limits::default());
     let expect = &part["expect"];
     match outcome {
         Ok(applied) => {
@@ -111,7 +111,8 @@ fn a_migration_runs_once_and_in_order() {
     let mut db = fixture();
     let add = json!([{"op": "create_node_type", "type": "Team"}]);
     let other = json!([{"op": "create_node_type", "type": "Group"}]);
-    let code = |db: &mut Database, text: &str| db.migrate(text).unwrap_err().code;
+    let code =
+        |db: &mut Database, text: &str| db.migrate(text, Limits::default()).unwrap_err().code;
 
     assert_eq!(
         code(&mut db, &file(2, 1, &add)),
@@ -119,11 +120,11 @@ fn a_migration_runs_once_and_in_order() {
     );
     assert_eq!(code(&mut db, &file(1, 0, &add)), CatalogCode::EpochConflict);
     assert_eq!(db.epoch(), 1);
-    assert!(db.migrate(&file(1, 1, &add)).unwrap());
+    assert!(db.migrate(&file(1, 1, &add), Limits::default()).unwrap());
     assert_eq!(db.epoch(), 2);
     // The same file again does nothing.
     let before = db.dump();
-    assert!(!db.migrate(&file(1, 1, &add)).unwrap());
+    assert!(!db.migrate(&file(1, 1, &add), Limits::default()).unwrap());
     assert_eq!((db.epoch(), db.dump()), (2, before));
     assert_eq!(
         code(&mut db, &file(1, 1, &other)),
@@ -136,11 +137,10 @@ fn a_migration_ends_every_cursor() {
     let mut db = fixture();
     let first = "find p: User\nshow p._id\ntake 1";
     let page = db.read(first, &BTreeMap::new(), Limits::default()).unwrap();
-    db.migrate(&file(
-        1,
-        1,
-        &json!([{"op": "create_node_type", "type": "Team"}]),
-    ))
+    db.migrate(
+        &file(1, 1, &json!([{"op": "create_node_type", "type": "Team"}])),
+        Limits::default(),
+    )
     .unwrap();
     let cursor = manjo_core::Value::String(page.cursor.unwrap());
     let params = BTreeMap::from([("c".to_owned(), Some(cursor))]);
