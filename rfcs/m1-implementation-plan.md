@@ -8,7 +8,7 @@ Each task is test-first and ends with `pnpm check` passing. A task that finds a 
 - [x] **T2. Catalog model and schema loading** (M1.2). Done when the D1, D2, and A3 schemas load, and every entry in `spec/corpus/schema-documents.json` is accepted or refused as it says.
 - [x] **T3. Lexer and parser** (M1.3) in `manjo-mql`: AST with byte spans, the RFC-0002 §7 limits. Done when arbitrary input causes no panic or unbounded recursion.
 - [x] **T4. Binder and IR** (M1.4). Done when every diagnostic case in the corpus is reproduced with its span.
-- [ ] **T5. Read evaluator** (M1.5) in `manjo-ref`. Done when the corpus reads pass.
+- [x] **T5. Read evaluator** (M1.5) in `manjo-ref`. Done when the corpus reads pass.
 - [ ] **T6. Write evaluator** (M1.6). Done when the corpus writes, and the migration cases that need no disk, pass.
 - [ ] **T7. Tooling** (M1.7): fixture loader, `manjo validate`, `manjo run --fixture`. Done when one command runs a query on sample data.
 - [ ] **T8. Evaluation** (M1.8): the formative study and the LLM evaluation. Needs participants, so only the owner can finish it.

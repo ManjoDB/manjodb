@@ -152,6 +152,8 @@ pub enum Op {
         to: usize,
         /// Which way the stored edge points from `from`.
         direction: Direction,
+        /// The clause, for budget errors.
+        span: Span,
     },
 }
 
@@ -167,6 +169,8 @@ pub struct Column {
 /// A read. It starts from every node of the type of slot 0.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReadPlan {
+    /// The `find` binding, for budget errors.
+    pub span: Span,
     /// The clauses, in order.
     pub ops: Vec<Op>,
     /// Whether equal rows are returned once.

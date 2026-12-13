@@ -19,6 +19,7 @@ manjo-engine = { path = "crates/manjo-engine" }
 proptest = "1.12"
 serde = "1"
 serde_json = "1"
+sha2 = "0.11"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

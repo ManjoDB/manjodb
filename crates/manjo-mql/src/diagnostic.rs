@@ -21,13 +21,18 @@ pub fn position(source: &str, offset: usize) -> (usize, usize) {
 
 macro_rules! codes {
     ($($variant:ident = $code:literal $name:literal,)*) => {
-        /// The errors of `spec/errors.json` that the front end can report.
+        /// The errors of `spec/errors.json` that running MQL can report.
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum Code {
             $(#[doc = $name] $variant,)*
         }
 
         impl Code {
+            /// Whether the front end can report it, without running the document.
+            pub fn is_static(self) -> bool {
+                self.code() < "Q4"
+            }
+
             /// Every code, in numeric order.
             pub const ALL: &[Self] = &[$(Self::$variant,)*];
 
@@ -76,6 +81,8 @@ codes! {
     NullParameter = "Q3003" "null_parameter",
     ParameterKind = "Q3004" "parameter_kind",
     InvalidId = "Q3005" "invalid_id",
+    BudgetExceeded = "Q4001" "budget_exceeded",
+    InvalidCursor = "Q4002" "invalid_cursor",
 }
 
 /// One error in a document. The document is never corrected.

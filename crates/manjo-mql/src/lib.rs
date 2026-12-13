@@ -6,6 +6,7 @@
 pub mod ast;
 mod bind;
 mod diagnostic;
+mod fingerprint;
 pub mod ir;
 mod lexer;
 mod params;
@@ -13,4 +14,5 @@ mod parser;
 
 pub use bind::{bind, compile};
 pub use diagnostic::{Code, Diagnostic, Span, position};
+pub use fingerprint::fingerprint;
 pub use parser::parse;

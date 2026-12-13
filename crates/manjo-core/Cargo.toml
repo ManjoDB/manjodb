@@ -18,5 +18,5 @@ proptest.workspace = true
 
 [package.metadata.nx]
 tags = ["seam:engine", "type:crate"]
-# The tests read the schema corpus, so a change there must rerun them.
-inputs = ["{workspaceRoot}/spec/corpus/**/*"]
+# The tests read the corpus and conformance files, so a change there must rerun them.
+inputs = ["{workspaceRoot}/spec/**/*"]

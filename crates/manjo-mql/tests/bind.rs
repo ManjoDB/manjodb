@@ -380,10 +380,10 @@ fn a_signature_states_parameters_and_columns() {
             "statement": "read",
             "parameters": [{"name": "service_key", "kind": "string"}, {"name": "cursor", "kind": "string"}],
             "columns": [
-                {"name": "consumer_id", "kind": "node_id", "nullable": false},
-                {"name": "consumer_name", "kind": "string", "nullable": false},
-                {"name": "consumer_tier", "kind": "int", "nullable": true},
-                {"name": "link_observed_at_ms", "kind": "int", "nullable": false},
+                {"name": "consumer_id", "kind": "node_id", "may_be_missing": false},
+                {"name": "consumer_name", "kind": "string", "may_be_missing": false},
+                {"name": "consumer_tier", "kind": "int", "may_be_missing": true},
+                {"name": "link_observed_at_ms", "kind": "int", "may_be_missing": false},
             ],
         })
     );
@@ -395,7 +395,7 @@ fn a_signature_states_parameters_and_columns() {
     );
     assert_eq!(
         open["columns"],
-        json!([{"name": "o_x", "kind": "unknown", "nullable": true}])
+        json!([{"name": "o_x", "kind": "unknown", "may_be_missing": true}])
     );
 }
 
@@ -497,7 +497,11 @@ fn parameters_are_limited() {
 #[test]
 fn the_corpus_binds_or_fails_as_recorded() {
     let catalog = fixture();
-    let ours: Vec<&str> = Code::ALL.iter().map(|code| code.name()).collect();
+    let ours: Vec<&str> = Code::ALL
+        .iter()
+        .filter(|code| code.is_static())
+        .map(|code| code.name())
+        .collect();
     let cases =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/corpus/reference/cases");
     let (mut checked, mut failures) = (0, 0);

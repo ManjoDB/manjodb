@@ -86,7 +86,7 @@ impl Bound {
                 json!({
                     "name": column.key,
                     "kind": column.property.ty.name(),
-                    "nullable": column.property.nullable,
+                    "may_be_missing": column.property.nullable,
                 })
             })
             .collect();

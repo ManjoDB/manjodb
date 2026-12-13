@@ -529,6 +529,7 @@ impl Binder<'_> {
                 edge,
                 to,
                 direction: follow.direction,
+                span: follow.edge_type.span,
             });
         }
         let mut help = String::new();
@@ -618,6 +619,7 @@ impl Binder<'_> {
             }
         }
         Ok(ReadPlan {
+            span: read.find.type_name.span,
             ops,
             distinct: read.distinct,
             columns,
