@@ -1,15 +1,11 @@
-//! MQL: lexer, parser, binder, and diagnostics. Placeholder until milestone M1.
+//! MQL front end: lexer and parser. The binder and IR follow in M1.4.
+//!
+//! The grammar is `spec/mql/mql.ebnf`; RFC-0002 closes what it leaves open.
 
-// Declared now so the crate graph is real; delete once code uses it.
-use manjo_core as _;
+pub mod ast;
+mod diagnostic;
+mod lexer;
+mod parser;
 
-/// Name of this crate.
-pub const NAME: &str = "manjo-mql";
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn crate_has_its_name() {
-        assert_eq!(super::NAME, env!("CARGO_PKG_NAME"));
-    }
-}
+pub use diagnostic::{Code, Diagnostic, Span, position};
+pub use parser::parse;
