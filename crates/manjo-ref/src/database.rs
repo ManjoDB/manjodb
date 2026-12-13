@@ -4,23 +4,29 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use manjo_core::{Catalog, CatalogId, EdgeId, NodeId, Value};
 
-/// The epoch of a database whose schema was pushed once.
-pub(crate) const EPOCH: u64 = 1;
+use crate::Receipt;
 
 pub(crate) type Properties = BTreeMap<String, Value>;
 
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Node {
     pub type_id: CatalogId,
     pub properties: Properties,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Edge {
     pub type_id: CatalogId,
     pub from: NodeId,
     pub to: NodeId,
     pub properties: Properties,
+}
+
+/// A node or an edge. Nodes order before edges, then by ID.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Element {
+    Node(NodeId),
+    Edge(EdgeId),
 }
 
 /// Which end of an edge an adjacency entry belongs to.
@@ -34,24 +40,48 @@ pub(crate) enum End {
 /// Ordered, so the edges of one type at one node come in edge ID order.
 pub(crate) type Adjacency = (NodeId, End, CatalogId, EdgeId, NodeId);
 
-/// A database held in memory.
-#[derive(Debug)]
-pub struct Database {
-    pub(crate) catalog: Catalog,
-    pub(crate) uuid: [u8; 16],
-    pub(crate) nodes: BTreeMap<NodeId, Node>,
-    pub(crate) edges: BTreeMap<EdgeId, Edge>,
-    pub(crate) adjacency: BTreeSet<Adjacency>,
+/// Everything a write can change. A write works on a copy, and the copy replaces
+/// this only if every step and check passes.
+#[derive(Clone, Debug)]
+pub(crate) struct Data {
+    pub nodes: BTreeMap<NodeId, Node>,
+    pub edges: BTreeMap<EdgeId, Edge>,
+    pub adjacency: BTreeSet<Adjacency>,
+    /// The number the next node gets.
+    pub next_node: u64,
+    /// The number the next edge gets.
+    pub next_edge: u64,
 }
 
-impl Database {
-    pub(crate) fn empty(catalog: Catalog, uuid: [u8; 16]) -> Self {
+impl Data {
+    pub(crate) fn empty(next_node: u64, next_edge: u64) -> Self {
         Self {
-            catalog,
-            uuid,
             nodes: BTreeMap::new(),
             edges: BTreeMap::new(),
             adjacency: BTreeSet::new(),
+            next_node,
+            next_edge,
+        }
+    }
+
+    pub(crate) fn contains(&self, element: Element) -> bool {
+        match element {
+            Element::Node(id) => self.nodes.contains_key(&id),
+            Element::Edge(id) => self.edges.contains_key(&id),
+        }
+    }
+
+    pub(crate) fn properties(&self, element: Element) -> Option<&Properties> {
+        match element {
+            Element::Node(id) => self.nodes.get(&id).map(|n| &n.properties),
+            Element::Edge(id) => self.edges.get(&id).map(|e| &e.properties),
+        }
+    }
+
+    pub(crate) fn properties_mut(&mut self, element: Element) -> Option<&mut Properties> {
+        match element {
+            Element::Node(id) => self.nodes.get_mut(&id).map(|n| &mut n.properties),
+            Element::Edge(id) => self.edges.get_mut(&id).map(|e| &mut e.properties),
         }
     }
 
@@ -63,15 +93,49 @@ impl Database {
         self.edges.insert(id, edge);
     }
 
-    /// Removes an edge. False if there is none with this ID.
-    pub fn remove_edge(&mut self, id: EdgeId) -> bool {
-        let Some(edge) = self.edges.remove(&id) else {
-            return false;
-        };
+    pub(crate) fn remove_edge(&mut self, id: EdgeId) {
+        if let Some(edge) = self.edges.remove(&id) {
+            self.adjacency
+                .remove(&(edge.from, End::Source, edge.type_id, id, edge.to));
+            self.adjacency
+                .remove(&(edge.to, End::Destination, edge.type_id, id, edge.from));
+        }
+    }
+
+    /// The edges at either end of a node.
+    pub(crate) fn incident(&self, node: NodeId) -> BTreeSet<EdgeId> {
         self.adjacency
-            .remove(&(edge.from, End::Source, edge.type_id, id, edge.to));
-        self.adjacency
-            .remove(&(edge.to, End::Destination, edge.type_id, id, edge.from));
-        true
+            .iter()
+            .filter(|entry| entry.0 == node)
+            .map(|entry| entry.3)
+            .collect()
+    }
+}
+
+/// A database held in memory.
+#[derive(Debug)]
+pub struct Database {
+    pub(crate) catalog: Catalog,
+    pub(crate) uuid: [u8; 16],
+    pub(crate) data: Data,
+    /// Advances with every catalog change.
+    pub(crate) epoch: u64,
+    /// Advances with every commit that changes something.
+    pub(crate) commit_seq: u64,
+    /// The receipt of each committed request, with its fingerprint.
+    pub(crate) receipts: BTreeMap<String, ([u8; 32], Receipt)>,
+}
+
+impl Database {
+    /// A database as it is after one schema push.
+    pub(crate) fn new(catalog: Catalog, uuid: [u8; 16], data: Data) -> Self {
+        Self {
+            catalog,
+            uuid,
+            data,
+            epoch: 1,
+            commit_seq: 0,
+            receipts: BTreeMap::new(),
+        }
     }
 }

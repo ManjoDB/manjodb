@@ -14,5 +14,5 @@ mod parser;
 
 pub use bind::{bind, compile};
 pub use diagnostic::{Code, Diagnostic, Span, position};
-pub use fingerprint::fingerprint;
+pub use fingerprint::{fingerprint, request_fingerprint};
 pub use parser::parse;

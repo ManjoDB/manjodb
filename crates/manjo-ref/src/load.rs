@@ -5,13 +5,14 @@ use std::fmt;
 
 use manjo_core::{
     Catalog, EdgeId, Kind, NodeId, Property, Value, encode_ordered, parse_strict, value_from_json,
+    value_to_json,
 };
-use serde_json::{Map, Value as Json};
+use serde_json::{Map, Value as Json, json};
 
-use crate::database::{Database, Edge, Node, Properties};
+use crate::database::{Data, Database, Edge, Node, Properties};
 
-const STRING_BYTES: usize = 64 * 1024;
-const INDEXED_BYTES: usize = 480;
+pub(crate) const STRING_BYTES: usize = 64 * 1024;
+pub(crate) const INDEXED_BYTES: usize = 480;
 
 /// Why data was refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,7 +49,6 @@ impl Database {
     ///
     /// The first line that is malformed or that the catalog does not allow.
     pub fn load(catalog: Catalog, uuid: [u8; 16], jsonl: &str) -> Result<Self, LoadError> {
-        let mut database = Self::empty(catalog, uuid);
         let mut lines = jsonl
             .lines()
             .enumerate()
@@ -64,23 +64,23 @@ impl Database {
             return Err(at(0)("the data is empty".to_owned()));
         };
         let (next_node, next_edge) = counters(header).map_err(at(first))?;
+        let data = Data::empty(next_node, next_edge);
+        let mut database = Self::new(catalog, uuid, data);
         let mut unique = Unique::new();
         for (number, text) in lines {
-            database
-                .add_line(text, (next_node, next_edge), &mut unique)
-                .map_err(at(number))?;
+            database.add_line(text, &mut unique).map_err(at(number))?;
         }
         Ok(database)
     }
 
-    fn add_line(&mut self, text: &str, next: (u64, u64), unique: &mut Unique) -> Result<()> {
+    fn add_line(&mut self, text: &str, unique: &mut Unique) -> Result<()> {
         let json = parse_strict(text).map_err(|e| e.to_string())?;
         let object = json.as_object().ok_or("expected an object")?;
         let type_name = string(object, "type")?;
         if object.contains_key("node") {
             only(object, &["node", "type", "properties"])?;
             let id: NodeId = id(object, "node")?;
-            if id.get() >= next.0 || self.nodes.contains_key(&id) {
+            if id.get() >= self.data.next_node || self.data.nodes.contains_key(&id) {
                 return Err(format!("node {id} repeats or passes the counter"));
             }
             let node_type = self
@@ -99,7 +99,7 @@ impl Database {
                 }
             }
             let type_id = node_type.id;
-            self.nodes.insert(
+            self.data.nodes.insert(
                 id,
                 Node {
                     type_id,
@@ -109,7 +109,7 @@ impl Database {
         } else {
             only(object, &["edge", "type", "from", "to", "properties"])?;
             let id: EdgeId = self::id(object, "edge")?;
-            if id.get() >= next.1 || self.edges.contains_key(&id) {
+            if id.get() >= self.data.next_edge || self.data.edges.contains_key(&id) {
                 return Err(format!("edge {id} repeats or passes the counter"));
             }
             let relationship = self
@@ -119,6 +119,7 @@ impl Database {
             let end = |key: &str| -> Result<(NodeId, &Node)> {
                 let node_id: NodeId = self::id(object, key)?;
                 let node = self
+                    .data
                     .nodes
                     .get(&node_id)
                     .ok_or(format!("no node {node_id}"))?;
@@ -134,7 +135,7 @@ impl Database {
                 relationship.allows_undeclared,
             )?;
             let type_id = relationship.id;
-            self.insert_edge(
+            self.data.insert_edge(
                 id,
                 Edge {
                     type_id,
@@ -148,13 +149,45 @@ impl Database {
     }
 }
 
+impl Database {
+    /// The data in the form [`Database::load`] reads, in ID order.
+    pub fn dump(&self) -> String {
+        let properties = |properties: &Properties| -> Map<String, Json> {
+            properties
+                .iter()
+                .map(|(name, value)| (name.clone(), value_to_json(value)))
+                .collect()
+        };
+        let data = &self.data;
+        let mut lines =
+            vec![json!({"next_node_id": data.next_node, "next_edge_id": data.next_edge})];
+        for (id, node) in &data.nodes {
+            lines.push(json!({
+                "node": id.to_string(),
+                "type": self.catalog.node_type_name(node.type_id),
+                "properties": properties(&node.properties),
+            }));
+        }
+        for (id, edge) in &data.edges {
+            lines.push(json!({
+                "edge": id.to_string(),
+                "type": self.catalog.relationship_type_name(edge.type_id),
+                "from": edge.from.to_string(),
+                "to": edge.to.to_string(),
+                "properties": properties(&edge.properties),
+            }));
+        }
+        lines.iter().map(|line| format!("{line}\n")).collect()
+    }
+}
+
 fn counters(text: &str) -> Result<(u64, u64)> {
     let json = parse_strict(text).map_err(|e| e.to_string())?;
     let object = json.as_object().ok_or("expected an object")?;
     only(object, &["next_node_id", "next_edge_id"])?;
     let counter = |key| object.get(key).and_then(Json::as_u64);
     match (counter("next_node_id"), counter("next_edge_id")) {
-        (Some(node), Some(edge)) => Ok((node, edge)),
+        (Some(node @ 1..), Some(edge @ 1..)) => Ok((node, edge)),
         _ => Err("the first line gives `next_node_id` and `next_edge_id`".to_owned()),
     }
 }

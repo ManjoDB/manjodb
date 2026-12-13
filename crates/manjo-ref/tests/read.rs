@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use manjo_core::{Catalog, EdgeId, Value, value_from_json};
+use manjo_core::{Catalog, Value, value_from_json};
 use manjo_mql::{Code, position};
 use manjo_ref::{Continuation, Database, Limits, Page};
 use serde_json::{Value as Json, json};
@@ -42,7 +42,7 @@ fn database(schema: &Json, items: &[Json]) -> Database {
     Database::load(catalog, UUID, &lines.join("\n")).unwrap()
 }
 
-/// Every read in the corpus. Writes wait for M1.6.
+/// Every read in the corpus.
 #[test]
 fn the_corpus_reads_pass() {
     let cases =
@@ -67,12 +67,9 @@ fn the_corpus_reads_pass() {
         let mut cursors = Vec::new();
         for run in case["runs"].as_array().unwrap() {
             if let Some(write) = run["apply"].as_str() {
-                // The one write a read case makes, until writes are evaluated.
-                assert_eq!(
-                    write,
-                    "write\n  edge e: KNOWS by _id = \"7\"\n  remove edge e\nend"
-                );
-                assert!(db.remove_edge(EdgeId::new(7).unwrap()));
+                let id = "0198c2f4-7b1a-7cc3-9d1e-000000000001";
+                db.write(id, write, &BTreeMap::new(), Limits::default())
+                    .unwrap();
                 cursors.push(None);
                 continue;
             }

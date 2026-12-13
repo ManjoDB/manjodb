@@ -83,6 +83,17 @@ codes! {
     InvalidId = "Q3005" "invalid_id",
     BudgetExceeded = "Q4001" "budget_exceeded",
     InvalidCursor = "Q4002" "invalid_cursor",
+    NotFound = "Q5001" "not_found",
+    WrongType = "Q5002" "wrong_type",
+    AmbiguousMatch = "Q5003" "ambiguous_match",
+    RequirementFailed = "Q5004" "requirement_failed",
+    HasIncidentEdges = "Q5005" "has_incident_edges",
+    RemovedObject = "Q5006" "removed_object",
+    RequiredMissing = "Q5007" "required_missing",
+    UniqueViolation = "Q5008" "unique_violation",
+    ValueTooLong = "Q5009" "value_too_long",
+    InvalidRequestId = "T0001" "invalid_request_id",
+    IdempotencyConflict = "T0003" "idempotency_conflict",
 }
 
 /// One error in a document. The document is never corrected.

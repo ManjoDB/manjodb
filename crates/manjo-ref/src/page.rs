@@ -4,7 +4,7 @@ use manjo_core::value_to_json;
 use manjo_mql::ir::Constant;
 use serde_json::{Map, Value as Json};
 
-/// The budgets of a read (plan §9.8).
+/// The budgets of a request (plan §9.8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// Adjacency entries read, whether or not they match.
@@ -13,6 +13,8 @@ pub struct Limits {
     pub records: usize,
     /// The size of the rows, as compact JSON.
     pub output_bytes: usize,
+    /// Objects one write creates, changes, or removes.
+    pub changes: usize,
 }
 
 impl Default for Limits {
@@ -21,6 +23,7 @@ impl Default for Limits {
             examined_edges: 100_000,
             records: 10_000,
             output_bytes: 10 << 20,
+            changes: 10_000,
         }
     }
 }
@@ -45,6 +48,16 @@ pub struct Column {
     pub kind: &'static str,
     /// Whether a row may hold no value here.
     pub may_be_missing: bool,
+}
+
+impl Column {
+    pub(crate) fn of(column: &manjo_mql::ir::Column) -> Self {
+        Self {
+            name: column.key.clone(),
+            kind: column.property.ty.name(),
+            may_be_missing: column.property.nullable,
+        }
+    }
 }
 
 /// One page of a read.

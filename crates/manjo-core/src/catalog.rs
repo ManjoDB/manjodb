@@ -135,6 +135,12 @@ impl Catalog {
         found.map(|(name, _)| name.as_str())
     }
 
+    /// The name of the relationship type with this ID.
+    pub fn relationship_type_name(&self, id: CatalogId) -> Option<&str> {
+        let found = self.relationship_types.iter().find(|(_, t)| t.id == id);
+        found.map(|(name, _)| name.as_str())
+    }
+
     /// The relationship type of this name.
     pub fn relationship_type(&self, name: &str) -> Option<&RelationshipType> {
         self.relationship_types.get(name)
@@ -489,6 +495,11 @@ mod tests {
         );
         assert_eq!(catalog.node_type_name(company.id), Some("Company"));
         assert_eq!(catalog.node_type_name(works_at.id), None);
+        assert_eq!(
+            catalog.relationship_type_name(works_at.id),
+            Some("WORKS_AT")
+        );
+        assert_eq!(catalog.relationship_type_name(company.id), None);
     }
 
     #[test]
