@@ -1,11 +1,12 @@
 # Query corpus
 
-Queries, and what each one must return. Nothing runs them yet: the oracle (M1) is the first to.
+Queries and migrations, and what each one must do. The oracle (`manjo-ref`) runs them.
 
 | Path | Content |
 | --- | --- |
 | `reference/schema.json`, `reference/data.jsonl` | The fixture of plan Appendix A3. The first data line sets the ID counters |
 | `reference/cases/<name>.manjoql` + `.json` | `q` reads and `w` writes (Appendix A3), `d` diagnostics (Appendix A4) |
+| `reference/migrations.json` | Migrations against the fixture (RFC-0003 §4, plan Appendix B3) |
 | `schemas/` | The schemas of the two reference applications (plan Appendix D1, D2) |
 | `schema-documents.json` | Schema documents that must be accepted or refused (RFC-0003) |
 
@@ -26,5 +27,9 @@ Queries, and what each one must return. Nothing runs them yet: the oracle (M1) i
 | `{"$cursor_of_run": n}` | As a parameter value: the cursor that run `n` returned |
 
 IDs are allocated in order from the counters, so new IDs are exact.
+
+## Migration cases
+
+Each case starts from the fixture. `before` is a write that changes the data first. `steps` become migration number 1, written against epoch 1; the runner adds the checksum. `expect` gives the `error`, its `step` from 0, and for data errors the `count` and `ids`; without it the migration must succeed. `after` lists queries and writes with their `rows` or `error`. `then` is a second migration, against epoch 2.
 
 `node spec/validate.mjs` checks that the files agree with each other. It does not execute queries.

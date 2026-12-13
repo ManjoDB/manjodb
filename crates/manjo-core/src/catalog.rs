@@ -7,6 +7,8 @@ use serde_json::{Map, Value as Json};
 
 use crate::parse_strict;
 
+mod apply;
+
 const DOCUMENT_BYTES: usize = 1 << 20;
 const NAME_BYTES: usize = 256;
 const TYPES: usize = 1000;
@@ -118,6 +120,8 @@ impl std::error::Error for SchemaError {}
 pub struct Catalog {
     node_types: BTreeMap<String, NodeType>,
     relationship_types: BTreeMap<String, RelationshipType>,
+    /// The last ID given out. An ID is never used twice.
+    last_id: u32,
 }
 
 impl Catalog {
@@ -215,6 +219,7 @@ impl Catalog {
                 relationship_type.properties = properties;
             }
         }
+        catalog.last_id = ids.0;
         Ok(catalog)
     }
 }
@@ -283,7 +288,7 @@ fn named<'a>(
     Ok(entries)
 }
 
-fn check_name(name: &str, at: &str) -> Result<(), SchemaError> {
+pub(crate) fn check_name(name: &str, at: &str) -> Result<(), SchemaError> {
     if name.is_empty() || name.len() > NAME_BYTES {
         return Err(error(at, "a name is 1 to 256 bytes"));
     }

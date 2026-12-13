@@ -124,6 +124,8 @@ pub struct Database {
     pub(crate) commit_seq: u64,
     /// The receipt of each committed request, with its fingerprint.
     pub(crate) receipts: BTreeMap<String, ([u8; 32], Receipt)>,
+    /// The checksum of each applied migration, in order.
+    pub(crate) migrations: Vec<String>,
 }
 
 impl Database {
@@ -136,6 +138,7 @@ impl Database {
             epoch: 1,
             commit_seq: 0,
             receipts: BTreeMap::new(),
+            migrations: Vec::new(),
         }
     }
 }
