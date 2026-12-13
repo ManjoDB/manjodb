@@ -162,3 +162,16 @@ Their results are appended to this document.
 
 **Not tested:** how release-plz raises a version after a first release, how it handles the version the crates inherit from `[workspace.package]`, and publishing. Before the first publish, the internal entries in `[workspace.dependencies]` also need a `version` beside `path`, which Cargo requires.
 
+### 8.2 Result: build time, local (2026-12-13)
+
+Windows 11, Rust projects only, median of three runs. "Plain" is format, Clippy, test, and build run one after another. "Nx" is the same work through `nx run-many`. "Cold" starts after `cargo clean`.
+
+| | Plain Cargo | Nx, cache skipped | Nx, cache on |
+| --- | --- | --- | --- |
+| Cold | 4.5 s | 7.3 s (6.0 to 9.6) | not measured |
+| Warm | 1.4 s | 4.0 s | 2.9 s |
+
+Nx adds roughly 2.5 to 3 seconds here. Even with its cache on, `build` still runs Cargo, by design. These crates are placeholders, so the figures measure tool overhead, not engine build time. **Use `cargo` for the inner loop, and repeat this measurement at M1.**
+
+CI times on Linux and Windows: **not yet measured**; the workflow has not run.
+
