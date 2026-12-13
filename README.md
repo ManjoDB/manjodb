@@ -22,9 +22,10 @@ None of these is a measured result. The plan states each one as a hypothesis, wi
 
 | Path | What it is |
 | --- | --- |
-| [`ManjoDB-Grand-Plan.md`](ManjoDB-Grand-Plan.md) | The architecture plan (revision 4.11) |
+| [`ManjoDB-Grand-Plan.md`](ManjoDB-Grand-Plan.md) | The architecture plan (revision 4.12) |
 | [`research/`](research/) | Research notes: MQL syntax, repository structure, the competitive landscape, the scaling path, and adoption strategy |
 | [`crates/`](crates/) | Rust crates (placeholders until milestone M1) |
+| [`editors/`](editors/) | VS Code, JetBrains, Zed, and Neovim plugins (placeholders) |
 | [`skills/`](skills/), [`docs/`](docs/), [`examples/`](examples/), [`bench/`](bench/) | Agent skills, documentation, reference applications, and benchmarks (placeholders) |
 | [`packages/`](packages/), [`spec/`](spec/) | TypeScript packages and language-neutral contracts |
 | [`tools/`](tools/) | The local Nx plugin for Cargo and the seam-rule check |
