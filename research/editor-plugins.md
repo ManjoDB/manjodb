@@ -16,11 +16,11 @@ Questions: which editors can ManjoDB support, what does each require, and what w
 
 | Finding | Source |
 | --- | --- |
-| Two VS Code extensions already claim the `.mql` file extension: `jf17.mql-lang` ("Matrix Query Language", language ID `mql`, about 4,300 installs) and `SublimeSecurity.message-query-language` (ID `messageQueryLanguage`, about 1,100) | [T3], their manifests |
+| 10 VS Code extensions claim the `.mql` file extension, `jf17.mql-lang` (language ID `mql`, about 4,300 installs) among them. An earlier version of this note said two: it had read only the top results of a text search | [T3], searched by file extension |
 | Searching "MQL" mostly returns MetaTrader tools, which use `.mq4`, `.mq5`, and `.mqh`, not `.mql` | [T3] |
 | GitHub's Linguist has `MQL4` and `MQL5` but nothing for `.mql` | [T5] |
 
-A shared **language ID** merges two languages' settings and grammars, so ManjoDB must not use `mql`. A shared **file extension** only makes the editor pick one, and the user can change it.
+A shared **language ID** merges two languages' settings and grammars, so ManjoDB must not use `mql`. A shared **file extension** makes the editor pick one, so users with another of those extensions could get the wrong highlighting. No extension claimed `.manjoql` or `.mjql`, and Linguist lists neither. MongoDB also calls its query language MQL.
 
 ## 3. VS Code and its forks
 
@@ -47,7 +47,7 @@ A shared **language ID** merges two languages' settings and grammars, so ManjoDB
 
 1. **One language server, `manjo lsp`**, and thin clients. No editor gets its own parser for diagnostics.
 2. **VS Code first**, published to both registries. It reaches the forks too.
-3. **Language ID `manjo-mql`.** Keep `.mql`, and decide before the first publication whether the clash is acceptable.
+3. **Language ID `manjo-mql`, files `.manjoql`** (decided 2026-12-14). Decide before the first publication whether the language keeps the name MQL.
 4. Neovim, Helix, and Zed follow from the language server plus one Tree-sitter grammar.
 5. **JetBrains last**, on demand, because of the edition limit and the separate build stack.
 6. Claim the publisher names early.

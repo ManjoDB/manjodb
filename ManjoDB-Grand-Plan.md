@@ -891,7 +891,7 @@ More examples are in Appendix A4. Making the diagnostics understandable is a goa
 
 | Tool | Built from | Status |
 | --- | --- | --- |
-| `manjo validate <file.mql>` | The same front end as the server. Returns JSON diagnostics plus the query signature, without executing (§14.5). | **v0.1** |
+| `manjo validate <file.manjoql>` | The same front end as the server. Returns JSON diagnostics plus the query signature, without executing (§14.5). | **v0.1** |
 | `explain` with clause → operator mapping | Planner (§9.6) | **v0.1** |
 | Machine-readable grammar (`spec/mql/mql.ebnf`) and tree-sitter grammar | Grammar RFC | **v0.1** (EBNF), **v0.2** (tree-sitter) |
 | Formatter (`manjo fmt`), one canonical layout | Parser with comments preserved | **v0.2** |
@@ -1480,8 +1480,8 @@ One Rust binary (§5.3).
 | Group | Commands | Status |
 | --- | --- | --- |
 | Setup | `manjo init [dir]` (data directory, database UUID, admin token file with restrictive permissions, config), `manjo serve`, `manjo status` | v0.1 |
-| Data | `manjo run <file.mql\|-> [--param k=v] [--dry-run] [--format table\|json\|jsonl]`, `manjo explain`, `manjo profile`, `manjo shell` | v0.1 |
-| Query tooling | `manjo validate <file.mql> [--schema manjo.schema.json]` → JSON diagnostics and signature | v0.1 |
+| Data | `manjo run <file.manjoql\|-> [--param k=v] [--dry-run] [--format table\|json\|jsonl]`, `manjo explain`, `manjo profile`, `manjo shell` | v0.1 |
+| Query tooling | `manjo validate <file.manjoql> [--schema manjo.schema.json]` → JSON diagnostics and signature | v0.1 |
 | Schema | `manjo schema pull\|diff\|generate\|push\|check\|observe`, `manjo migrate status\|apply` | v0.1 |
 | Paths | `manjo reach`, `manjo shortest-path` | v0.1 |
 | Import/export | `manjo import`, `manjo export` (§16, §17.4) | v0.1 |
@@ -1522,7 +1522,7 @@ The binder knows each parameter's kind and each output column's kind and nullabi
 
 | Consumer | Status |
 | --- | --- |
-| TypeScript typed query files (`manjo-codegen ts queries/*.mql` → typed functions plus runtime decoders) | v0.2 |
+| TypeScript typed query files (`manjo-codegen ts queries/*.manjoql` → typed functions plus runtime decoders) | v0.2 |
 | LSP hover | v0.2 |
 | MCP `validate_query` (§18.4) | v0.1 |
 | Studio result views | v0.2+ |
@@ -1553,7 +1553,7 @@ The facts behind this section, with sources, are in [`research/editor-plugins.md
 - **`manjo lsp`** (crate `manjo-lsp`) is the only source of diagnostics, completion, hover, and formatting. It uses the front end the server uses, so an editor and the server never disagree. No plugin parses MQL to report errors.
 - **The language server is offline.** Its input is the open documents and a schema document: `manjo.schema.json` in the workspace, or one the plugin fetched and handed over. It opens no connection and holds no credential.
 - **Connected features live in the plugin** and use the public protocol, through `@manjodb/client` in VS Code. No plugin gets a private endpoint (§13.1).
-- **Two grammars are written by hand**, a TextMate grammar for VS Code and a Tree-sitter grammar for the others. Both are tested against every `.mql` file in the corpus, so they cannot drift from `spec/mql/mql.ebnf` unnoticed. Highlighting never carries meaning (§8.14).
+- **Two grammars are written by hand**, a TextMate grammar for VS Code and a Tree-sitter grammar for the others. Both are tested against every `.manjoql` file in the corpus, so they cannot drift from `spec/mql/mql.ebnf` unnoticed. Highlighting never carries meaning (§8.14).
 
 **Stages**
 
@@ -1576,7 +1576,7 @@ E1 waits for G-PRODUCT because the syntax may still change (§8.12), and a publi
 | JetBrains | `editors/intellij` on the platform's LSP client | That client is absent from the open-source builds and Android Studio |
 | Visual Studio, Eclipse, Sublime Text, Emacs | Any LSP client can run `manjo lsp` | **Community**; not tested |
 
-**Names.** "MQL" also means MetaQuotes Language, and two VS Code extensions already claim `.mql`. The language ID is therefore `manjo-mql`, never `mql`, and the display name is "ManjoDB". The `.mql` extension stays; it is reconsidered, with the binding syntax, before the first publication (§8.15).
+**Names.** MQL files end in **`.manjoql`**. `.mql` is not used: 10 VS Code extensions already claim it, and none claimed `.manjoql` on 2026-12-14. The language ID is `manjo-mql`, never `mql`, and the display name is "ManjoDB". The language is still called MQL, a name MetaQuotes and MongoDB also use, so public material says "ManjoDB MQL". Whether to rename the language is decided before the first publication, with the binding syntax (§8.15).
 
 **The `manjo` binary.** The VS Code extension ships as platform-specific packages that include `manjo`, and a user setting can point to another one. Zed and Neovim use `manjo` from `PATH`, or download a released binary and verify its checksum. The extension and the server negotiate by capability ID, never by version number (§13.7).
 
@@ -2961,7 +2961,7 @@ Each reference application repository contains:
 
 - the schema (TypeScript plus the emitted document) and migrations;
 - fixtures, import mappings, and a sync example;
-- `.mql` files with expected rows (in the corpus);
+- `.manjoql` files with expected rows (in the corpus);
 - one backend endpoint;
 - a backup/restore runbook and a workload report.
 

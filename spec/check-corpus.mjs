@@ -62,11 +62,11 @@ export function checkCorpus(errorNames) {
   checkFixture('corpus/reference');
   const dir = 'corpus/reference/cases';
   const files = existsSync(at(dir)) ? readdirSync(at(dir)) : [];
-  const names = new Set(files.map((f) => f.replace(/\.(mql|json)$/, '')));
+  const names = new Set(files.map((f) => f.replace(/\.(manjoql|json)$/, '')));
   if (names.size === 0) fail(dir, 'there are no cases');
   for (const name of names) {
-    for (const ext of ['mql', 'json']) if (!files.includes(`${name}.${ext}`)) fail(dir, `${name}.${ext} is missing`);
-    const source = text(`${dir}/${name}.mql`);
+    for (const ext of ['manjoql', 'json']) if (!files.includes(`${name}.${ext}`)) fail(dir, `${name}.${ext} is missing`);
+    const source = text(`${dir}/${name}.manjoql`);
     const { runs } = json(`${dir}/${name}.json`);
     if (!runs?.length) fail(`${dir}/${name}.json`, 'no runs');
     runs.forEach((run, i) => {
