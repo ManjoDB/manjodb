@@ -1,0 +1,12 @@
+{
+  "name": "tools",
+  "tags": ["seam:tools"],
+  "targets": {
+    "test": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": ["{projectRoot}/**/*"],
+      "options": { "command": "node --test \"tools/**/*.test.mjs\"", "cwd": "{workspaceRoot}" }
+    }
+  }
+}
