@@ -1,8 +1,8 @@
 //! What a read returns, and the limits it runs under.
 
-use manjo_core::value_to_json;
+use manjo_core::{Value, value_to_json};
 use manjo_mql::ir::Constant;
-use serde_json::{Map, Value as Json};
+use serde_json::{Map, Value as Json, json};
 
 /// The budgets of a request (plan §9.8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +75,12 @@ pub struct Page {
     pub continuation: Continuation,
     /// Adjacency entries read.
     pub examined_edges: u64,
+    /// The most rows the page could hold.
+    pub limit: u32,
+    /// The number of the latest commit the read saw.
+    pub commit_seq: u64,
+    /// The catalog epoch it ran against.
+    pub catalog_epoch: u64,
 }
 
 impl Page {
@@ -85,6 +91,36 @@ impl Page {
             .iter()
             .map(|row| row_json(&self.columns, row))
             .collect()
+    }
+
+    /// The response body (RFC-0005 §3.1). The oracle has no snapshot to name.
+    pub fn to_json(&self) -> Json {
+        let number = |n: u64| value_to_json(&Value::Int(i64::try_from(n).unwrap_or(i64::MAX)));
+        let columns: Vec<Json> = self
+            .columns
+            .iter()
+            .map(|c| json!({"name": c.name, "kind": c.kind, "may_be_missing": c.may_be_missing}))
+            .collect();
+        let continuation = match self.continuation {
+            Continuation::Cursor => "cursor",
+            Continuation::None => "none",
+            Continuation::UnsupportedDistinct => "unsupported_distinct",
+        };
+        json!({
+            "rows": self.rows_json(),
+            "columns": columns,
+            "page": {
+                "limit": self.limit,
+                "has_more": self.has_more,
+                "cursor": self.cursor,
+                "continuation": continuation,
+            },
+            "meta": {
+                "commit_seq": number(self.commit_seq),
+                "catalog_epoch": number(self.catalog_epoch),
+                "examined_edges": number(self.examined_edges),
+            },
+        })
     }
 }
 
