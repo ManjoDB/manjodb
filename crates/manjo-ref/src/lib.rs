@@ -1,16 +1,12 @@
-//! In-memory reference evaluator, the test oracle. Placeholder until milestone M1.
+//! The reference evaluator: a database in memory, and the oracle that the engine
+//! is tested against. It favors being obviously right over being fast, and it
+//! does no I/O and uses no threads.
 
-// Declared now so the crate graph is real; delete once code uses them.
-use manjo_core as _;
-use manjo_mql as _;
+mod database;
+mod load;
+mod page;
+mod read;
 
-/// Name of this crate.
-pub const NAME: &str = "manjo-ref";
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn crate_has_its_name() {
-        assert_eq!(super::NAME, env!("CARGO_PKG_NAME"));
-    }
-}
+pub use database::Database;
+pub use load::LoadError;
+pub use page::{Column, Continuation, Limits, Page};

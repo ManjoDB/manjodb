@@ -21,11 +21,11 @@
       "maxItems": 64,
       "items": {
         "type": "object",
-        "required": ["name", "kind", "nullable"],
+        "required": ["name", "kind", "may_be_missing"],
         "properties": {
           "name": { "type": "string" },
           "kind": { "$ref": "#/$defs/kind" },
-          "nullable": { "type": "boolean" }
+          "may_be_missing": { "type": "boolean" }
         }
       }
     }
