@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "nodeTypes": {
+    "Service": {
+      "properties": {
+        "key": { "kind": "string", "unique": true },
+        "name": { "kind": "string" },
+        "tier": { "kind": "int", "optional": true }
+      }
+    },
+    "Team": {
+      "properties": { "key": { "kind": "string", "unique": true }, "name": { "kind": "string" } }
+    }
+  },
+  "relationshipTypes": {
+    "DEPENDS_ON": {
+      "endpoints": [{ "from": "Service", "to": "Service" }],
+      "properties": {
+        "environment": { "kind": "string" },
+        "source": { "kind": "string" },
+        "observed_at_ms": { "kind": "int" }
+      }
+    },
+    "OWNS": { "endpoints": [{ "from": "Team", "to": "Service" }] }
+  }
+}

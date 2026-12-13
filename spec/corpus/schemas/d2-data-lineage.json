@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "nodeTypes": {
+    "Dashboard": {
+      "properties": { "key": { "kind": "string", "unique": true }, "name": { "kind": "string" } }
+    },
+    "Dataset": { "properties": { "key": { "kind": "string", "unique": true } } },
+    "Job": {
+      "properties": { "key": { "kind": "string", "unique": true }, "name": { "kind": "string" } }
+    },
+    "Run": {
+      "properties": {
+        "key": { "kind": "string", "unique": true },
+        "status": { "kind": "string" },
+        "started_at_ms": { "kind": "int" }
+      }
+    }
+  },
+  "relationshipTypes": {
+    "EXECUTES": { "endpoints": [{ "from": "Run", "to": "Job" }] },
+    "READS": { "endpoints": [{ "from": "Job", "to": "Dataset" }] },
+    "USES": { "endpoints": [{ "from": "Dashboard", "to": "Dataset" }] },
+    "WRITES": { "endpoints": [{ "from": "Job", "to": "Dataset" }] }
+  }
+}
