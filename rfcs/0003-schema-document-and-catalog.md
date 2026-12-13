@@ -41,7 +41,7 @@ The catalog is what the engine enforces. This RFC fixes how a developer describe
 - Every `from` and `to` names a node type in the document.
 - Names are compared byte for byte.
 
-**Limits:** 1 MiB per document; names of 1 to 256 bytes with no control characters and no leading `_` (the JSON Schema counts characters, so the server also checks bytes); 1,000 node types and 1,000 relationship types; 256 properties per type; 256 endpoint pairs per relationship type.
+**Limits:** 1 MiB per document; names of 1 to 256 bytes with no control characters and no leading `_` or `$` (the JSON Schema counts characters, so the server also checks bytes); 1,000 node types and 1,000 relationship types; 256 properties per type; 256 endpoint pairs per relationship type.
 
 **Canonical form**, as written by `schema pull`: names in code-point order, endpoint pairs ordered by `from` then `to`, defaults omitted. Two documents are **equivalent** if their canonical forms are equal.
 

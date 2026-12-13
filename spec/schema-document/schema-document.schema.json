@@ -23,7 +23,7 @@
     }
   },
   "$defs": {
-    "name": { "type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[^_\\u0000-\\u001f\\u007f][^\\u0000-\\u001f\\u007f]*$" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[^_$\\u0000-\\u001f\\u007f][^\\u0000-\\u001f\\u007f]*$" },
     "kind": { "enum": ["boolean", "int", "float", "string"] },
     "undeclared": { "enum": ["reject", "allow"] },
     "nodeType": {
