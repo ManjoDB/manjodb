@@ -16,3 +16,26 @@ for (const file of readdirSync(new URL('.', import.meta.url), { recursive: true 
     process.exit(1);
   }
 }
+
+const CATEGORIES = new Set([
+  'syntax', 'binding', 'type', 'unsupported', 'auth', 'constraint', 'requirement_failed',
+  'not_found', 'conflict', 'idempotency_conflict', 'budget', 'overloaded', 'writer_busy',
+  'cancelled', 'storage', 'internal',
+]);
+const { errors } = JSON.parse(readFileSync(new URL('./errors.json', import.meta.url), 'utf8'));
+const seen = new Set();
+const fail = (message) => {
+  console.error(`spec/errors.json: ${message}`);
+  process.exit(1);
+};
+if (errors.length === 0) fail('the registry is empty');
+for (const { code, name, category, retryable } of errors) {
+  if (!/^[QCTP]\d{4}$/.test(code)) fail(`bad code ${code}`);
+  if (!/^[a-z]+(_[a-z]+)*$/.test(name)) fail(`${code}: bad name ${name}`);
+  if (!CATEGORIES.has(category)) fail(`${code}: unknown category ${category}`);
+  if (!['no', 'same_request', 'after_backoff'].includes(retryable)) fail(`${code}: bad retryable ${retryable}`);
+  for (const key of [code, name]) {
+    if (seen.has(key)) fail(`${key} is used twice`);
+    seen.add(key);
+  }
+}
