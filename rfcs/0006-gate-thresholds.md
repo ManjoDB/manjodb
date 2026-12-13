@@ -1,6 +1,6 @@
 # RFC-0006: Gate thresholds
 
-**Date:** 2026-12-13. **Status:** proposed. **Milestone:** M0.
+**Date:** 2026-12-13. **Status:** accepted 2026-12-14. **Milestone:** M0.
 **Builds on:** plan §3, §10.6, §23, §26, and Appendix C ([`ManjoDB-Grand-Plan.md`](../ManjoDB-Grand-Plan.md)).
 
 ## 1. Purpose
@@ -23,7 +23,7 @@ Proceed to M4 only if P1, P2, one of P3, and P4 all pass.
 | **P3b** Code | Non-test lines for traversal and evidence, both implementations passing the same tests | At least 30% fewer |
 | **P4** Operations | Pilot teams that would run ManjoDB as a projection, having seen the rebuild time and operations work | At least 2, of at least 3 asked |
 
-- **The pilot must include the comparison in P2c.** Plan §26 asks for it "in the formative pilot", but stage 1 in Appendix C2 has no other language. Stage 1 therefore adds it.
+- **The pilot must include the comparison in P2c.** Plan §26 asks for it "in the formative pilot", but stage 1 in Appendix C2 has no other language. Stage 1 therefore adds it (made in Appendix C2 on acceptance).
 - **These samples are small.** With about 10 people, P2 is a screen for serious problems, not a statistical result. Counts are reported, and no claim of superiority follows from passing.
 - **Failure** leads to the design changes in plan §26.
 - **Stop or narrow** if PostgreSQL passes the same tests, accepts no more invalid states, needs at most 10% more code, and fewer than 2 teams would run ManjoDB.
@@ -63,5 +63,5 @@ None yet.
 
 | Question | Settled by |
 | --- | --- |
-| Are 100 writes per second and a 30-minute import right for the D1 and D2 projections? | This review, pilots |
+| Are 100 writes per second and a 30-minute import right for the D1 and D2 projections? | Accepted as they are; pilots may show otherwise before S9 and S10 are measured |
 | Is there a PostgreSQL baseline author who is not also MQL's author? | Before P3 |
