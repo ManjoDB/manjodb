@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findViolations } from './boundaries.mjs';
+import { findConfigProblems, findViolations } from './boundaries.mjs';
 
 const rules = [{ sourceTag: 'seam:engine', onlyDependOnLibsWithTags: ['seam:engine'] }];
 const node = (seam) => ({ data: { tags: [seam] } });
@@ -24,4 +24,12 @@ test('an edge inside a seam is allowed', () => {
 test('a project that matches no rule is refused', () => {
   const orphan = { nodes: { a: node('seam:new') }, dependencies: { a: [] } };
   assert.deepEqual(findViolations(orphan, rules), ['a: no seam rule for its tags [seam:new]']);
+});
+
+test('nx.json must let Nx read TypeScript imports into the graph', () => {
+  const on = { pluginsConfig: { '@nx/js': { analyzeSourceFiles: true } } };
+  assert.deepEqual(findConfigProblems(on), []);
+  for (const off of [{}, { pluginsConfig: { '@nx/js': { analyzeSourceFiles: false } } }]) {
+    assert.match(findConfigProblems(off)[0], /analyzeSourceFiles/);
+  }
 });

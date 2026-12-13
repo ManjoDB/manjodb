@@ -43,10 +43,33 @@ test('edges come from crate dependencies', () => {
   assert.deepEqual(crateEdges(crates), [{ source: 'b', target: 'a', sourceFile: 'crates/b/Cargo.toml' }]);
 });
 
-test('lint depends on every crate, extra inputs pass through, build is uncached', () => {
+test('lint depends on every crate, build is uncached', () => {
   const extra = '{workspaceRoot}/spec/corpus/**/*';
   const crates = readCrates(metadata({ name: 'a', metadata: { nx: { tags: ['seam:engine'], inputs: [extra] } } }));
   assert.deepEqual(lintProject(crates).implicitDependencies, ['a']);
-  assert.ok(crateProject(crates[0]).targets.test.inputs.includes(extra));
   assert.equal(crateProject(crates[0]).targets.build.cache, false);
+});
+
+test("a crate's extra inputs are part of its `rust` inputs, so `^rust` carries them to dependents", () => {
+  const extra = '{workspaceRoot}/spec/corpus/**/*';
+  const [crate] = readCrates(metadata({ name: 'a', metadata: { nx: { tags: ['seam:engine'], inputs: [extra] } } }));
+  const project = crateProject(crate);
+  assert.ok(project.namedInputs.rust.includes(extra));
+  assert.deepEqual(project.targets.test.inputs, ['rust', '^rust']);
+});
+
+test('tool configuration and RUSTFLAGS are cache inputs of every Rust project', () => {
+  const crates = readCrates(metadata({ name: 'a' }));
+  for (const { namedInputs } of [crateProject(crates[0]), lintProject(crates)]) {
+    for (const file of ['.cargo/**/*', 'clippy.toml', '.clippy.toml', 'rustfmt.toml', '.rustfmt.toml']) {
+      assert.ok(namedInputs.rust.includes(`{workspaceRoot}/${file}`), file);
+    }
+    assert.ok(namedInputs.rust.some((input) => input.env === 'RUSTFLAGS'));
+  }
+});
+
+test("the plugin's own tests are a target of the project that owns its files", () => {
+  const { root, targets } = lintProject(readCrates(metadata({ name: 'a' })));
+  assert.equal(targets.test.options.command, `node --test "${root}/*.test.mjs"`);
+  assert.deepEqual(targets.test.inputs, ['{projectRoot}/**/*']);
 });

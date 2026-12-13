@@ -88,7 +88,7 @@ This replaces the `project.json` beside each crate that the research note descri
 
 - **Nx caches verdicts; Cargo caches compilation.** `build` is not cached because its binaries live in `target/`, which Nx does not restore. A cache hit would report a build that left no binary.
 - **One `target/` for build and test, one `target/clippy` for Clippy.** This replaces the research note's one directory per target.
-- **Cache inputs:** the crate's files, its dependencies' files, the root `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, and the output of `rustc -vV` (which also keeps Linux and Windows results apart).
+- **Cache inputs:** the crate's files, its dependencies' files, the root `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/`, the Clippy and rustfmt configuration files, `RUSTFLAGS`, and the output of `rustc -vV` (which also keeps Linux and Windows results apart). The plugin sets these per project, so a dependency's extra inputs are part of its dependents' keys.
 - **Files read from outside a crate** (for example `include_str!` or test fixtures in `spec/`) must be listed in the crate's `[package.metadata.nx] inputs`. Nothing detects an omission, so review has to.
 
 ### 5.4 Boundaries
@@ -98,7 +98,7 @@ This replaces the `project.json` beside each crate that the research note descri
 | Check | Sees |
 | --- | --- |
 | ESLint `@nx/enforce-module-boundaries` | TypeScript imports, at the line |
-| `tools/check-boundaries.mjs` | Every source edge in the Nx graph, Rust included |
+| `tools/check-boundaries.mjs` | Every source edge in the Nx graph, Rust included; also that `analyzeSourceFiles` is on |
 
 | Seam | May depend on |
 | --- | --- |

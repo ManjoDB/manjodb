@@ -44,7 +44,7 @@ pnpm install
 pnpm check
 ```
 
-`pnpm check` lints, tests, and builds everything, then checks the seam rules. `cargo test` works on its own.
+`pnpm check` runs every project's lint, test, and build targets, then checks the seam rules (`tools/` and `spec/` have no linter yet). `cargo test` works on its own.
 
 ## License
 
