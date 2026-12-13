@@ -2,6 +2,8 @@
 
 **Date:** 2026-11-15. **Status:** recommendation, proposes changes to plan §10.2, §13, §28. **Relates to:** `ManjoDB-Grand-Plan.md` §1.4, §2, §10, §11, §16.5, §28; `research/competitive-landscape.md`.
 
+> **Update, 2026-12-13.** Neo4j has since declared the Infinigraph Edition, property sharding included, [generally available](https://neo4j.com/blog/graph-database/infinigraph-is-generally-available/) (the post's byline and metadata give different dates, January and June 2026), so the "early access" wording below is out of date. The announcement does not say whether the shard count is still fixed. [OpenRaft](https://crates.io/crates/openraft) 0.10.2 is now a stable release (2026-11-30), so §5 is out of date about the alpha line. Its advice still holds: choose at stage S2, behind a small trait.
+
 ## 1. The question, and the short answer
 
 *"Why settle on a single-node graph database? I want to expand more."*

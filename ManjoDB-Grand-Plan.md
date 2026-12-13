@@ -4,7 +4,9 @@
 >
 > The architectural source of truth for ManjoDB: a single-node, graph-native database for applications that must answer *what is connected to what, and why*. This plan covers the product thesis, graph model, schema system, MQL, execution, storage, transactions, server protocol, SDKs, CLI, AI-native tooling, operations, testing, roadmap, and the research tracks that are deliberately *not* on the critical path.
 
-**Revision:** 4.7 — 2026-12-13. Revision 4.7 replaces the community Rust plugin for Nx with a local one and adds the repository scaffold ([RFC-0000](rfcs/0000-repository-layout.md), §5.4). Revision 4.6 (2026-11-15) records where SDKs and bindings live (§14.1; [`research/monorepo-structure.md`](research/monorepo-structure.md) §3.5). Revision 4.5 (the same day) adds `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, and `SECURITY.md` (§29). Revision 4.4 (the same day) records the license decision, Apache-2.0 (§29). Revision 4.3 (the same day) adopts Nx as the monorepo tool (§5.4). Revision 4.2 (the same day) added competitive, scaling, and adoption research, and four small architecture proposals (listed below). Revision 4.1 (2026-10-03) made three language changes:
+**Revision:** 4.8 — 2026-12-13. Revision 4.8 corrects errors and dates found by checking the plan against the repository and its sources: the sample result in §8.8 and the sample schema in §7.2, the unique-index key (§12), the `spec/` paths, `commit_seq` in write receipts, the SDK retry rule, and the repository tree (§5.4). It brings redb, PostgreSQL 19, and GQL up to date (Appendix G), and records M0 progress (§25.2).
+
+Revision 4.7 replaces the community Rust plugin for Nx with a local one and adds the repository scaffold ([RFC-0000](rfcs/0000-repository-layout.md), §5.4). Revision 4.6 (2026-11-15) records where SDKs and bindings live (§14.1; [`research/monorepo-structure.md`](research/monorepo-structure.md) §3.5). Revision 4.5 (the same day) adds `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, and `SECURITY.md` (§29). Revision 4.4 (the same day) records the license decision, Apache-2.0 (§29). Revision 4.3 (the same day) adopts Nx as the monorepo tool (§5.4). Revision 4.2 (the same day) added competitive, scaling, and adoption research, and four small architecture proposals (listed below). Revision 4.1 (2026-10-03) made three language changes:
 
 - MQL bindings are now declared name-first (`find dependency: Service`), and `as` only renames output columns.
 - Default output keys are now `<binding>_<property>`.
@@ -323,6 +325,8 @@ rfcs/                  accepted and proposed RFCs
 docs/                  documentation source (also generates llms.txt)
 research/              research notes
 brand/                 logo files
+tools/                 the local Nx plugin for Cargo and the seam-rule check
+.github/               CI workflow and CODEOWNERS
 ```
 
 The repository is one **Nx monorepo** (confirmed 2026-11-15) until a seam earns its own repo. A **seam** is a directory boundary planned in advance as a possible future repository: the engine (`crates/`), the TypeScript surface, `spec/`, `skills/`, and `docs/`. The seam rules, tooling, split triggers, and extraction playbook are in [`research/monorepo-structure.md`](research/monorepo-structure.md). In summary:
@@ -334,7 +338,7 @@ The repository is one **Nx monorepo** (confirmed 2026-11-15) until a seam earns 
 - the engine crates never split;
 - non-TypeScript SDKs start in their own repos and consume `spec/` conformance by version.
 
-Start with fewer crates if that keeps interfaces easier to change. Dependencies point one way: clients → protocol → server → engine → graph → substrate. `spec/` is the contract every implementation is tested against.
+Every folder in the tree exists; those without content yet hold a placeholder and a README. Dependencies point one way: clients → protocol → server → engine → graph → substrate. `spec/` is the contract every implementation is tested against.
 
 ## 6. Graph data model
 
@@ -420,7 +424,7 @@ Revision 3 used "schema" for several different things. Revision 4 separates them
 
 ### 7.2 Schema document (the language-neutral contract)
 
-The canonical desired-schema format is a versioned JSON document (`manjo.schema.json`), validated by a published JSON Schema (`spec/schema-document.schema.json`).
+The canonical desired-schema format is a versioned JSON document (`manjo.schema.json`), validated by a published JSON Schema (`spec/schema-document/schema-document.schema.json`).
 
 **Why JSON as the canonical form:**
 
@@ -461,7 +465,7 @@ Shape (illustrative):
         "observed_at_ms": {"kind": "int"}
       }
     },
-    "OWNS": {"endpoints": [{"from": "Team", "to": "Service"}], "parallel": "forbid"}
+    "OWNS": {"endpoints": [{"from": "Team", "to": "Service"}]}
   }
 }
 ```
@@ -707,13 +711,15 @@ A cursor is not an authorization token: every page is authorized independently.
 
 ### 8.8 Result contract
 
-The response below is for `show friend._id, friend.name, k._id as edge_id, k.since` on the Appendix A3 fixture. `as edge_id` is a custom name; every other key is a default.
+The response below is for query Q1 on the Appendix A3 fixture, with `show friend._id, friend.name, k._id as edge_id, k.since` and `take 20`. `as edge_id` is a custom name; every other key is a default.
 
 ```json
 {
   "rows": [
     {"friend_id": "2", "friend_name": "Alice", "edge_id": "7", "k_since": 2025},
-    {"friend_id": "2", "friend_name": "Alice", "edge_id": "8", "k_since": 2026}
+    {"friend_id": "2", "friend_name": "Alice", "edge_id": "8", "k_since": 2026},
+    {"friend_id": "1", "friend_name": "George", "edge_id": "10", "k_since": 2023},
+    {"friend_id": "3", "friend_name": "Bob", "edge_id": "11", "k_since": null}
   ],
   "columns": [
     {"name": "friend_id", "kind": "node_id"},
@@ -722,7 +728,7 @@ The response below is for `show friend._id, friend.name, k._id as edge_id, k.sin
     {"name": "k_since", "kind": "int", "nullable": true}
   ],
   "page": {"limit": 20, "has_more": false, "cursor": null, "continuation": "none"},
-  "meta": {"snapshot": "s-81231", "catalog_epoch": 14, "examined_edges": 4}
+  "meta": {"snapshot": "s-81231", "commit_seq": 9041, "catalog_epoch": 14, "examined_edges": 4}
 }
 ```
 
@@ -757,7 +763,7 @@ end
 | --- | --- |
 | `add x: T` | Creates a node of type `T`. `x` is bound to its new ID. |
 | `node x: T by _id = $id` / `node x: T by _id = "42"` | Binds an existing node by ID. Fails with `not_found` if absent, or `wrong_type` if the node is not of type `T`. |
-| `node x: T by k = v` | Binds an existing node by a **declared unique property** `k`. Fails with `not_found` if no node matches. Non-unique properties are rejected statically. `by _id` is the special case where `k` is the node's ID. |
+| `node x: T by k = v` | Binds an existing node by a **declared unique property** `k`. Fails with `not_found` if no node matches. Non-unique properties are rejected statically. It also fails if two nodes match, which can happen only before the deferred check inside one document (§12). `by _id` is the special case where `k` is the node's ID. |
 | `edge e: R by _id = $id` | Binds an existing edge by ID, with the same type check. |
 | `connect a through e: R to b` | Creates a new edge `a → b` of type `R`. The edge alias is required. The endpoint pair is checked against the schema. |
 | `set x.p = v, …` | Assigns non-null values. The kind is checked against the declaration. |
@@ -781,7 +787,7 @@ Two workers cannot both claim the task. The second one fails with `requirement_f
 **Write receipts.** Every write response includes:
 
 - the request ID and commit status;
-- the snapshot of the committed state;
+- the snapshot of the committed state and its `commit_seq`;
 - created, updated, and removed counts per type;
 - the IDs of created objects;
 - the `show` row, if any.
@@ -874,7 +880,7 @@ More examples are in Appendix A4. Making the diagnostics understandable is a goa
 | --- | --- | --- |
 | `manjo validate <file.mql>` | The same front end as the server. Returns JSON diagnostics plus the query signature, without executing (§14.5). | **v0.1** |
 | `explain` with clause → operator mapping | Planner (§9.6) | **v0.1** |
-| Machine-readable grammar (`spec/mql.ebnf`) and tree-sitter grammar | Grammar RFC | **v0.1** (EBNF), **v0.2** (tree-sitter) |
+| Machine-readable grammar (`spec/mql/mql.ebnf`) and tree-sitter grammar | Grammar RFC | **v0.1** (EBNF), **v0.2** (tree-sitter) |
 | Formatter (`manjo fmt`), one canonical layout | Parser with comments preserved | **v0.2** |
 | Language server (`manjo lsp`): diagnostics, schema-aware completion after `through` / `to` / `from`, hover with types and endpoint pairs | Front end plus catalog or schema document | **v0.2** |
 
@@ -1254,7 +1260,7 @@ Then:
 | Index | Built for | Key | Notes |
 | --- | --- | --- | --- |
 | Type membership | `find T` | `(type, node_id)` | Always present |
-| Unique | Business keys (D1/D2 resolve services and datasets by key) | `(index, value) → node_id` | Enforced at the deferred check within the single writer, so there is no concurrent duplicate race. Missing values do not participate. |
+| Unique | Business keys (D1/D2 resolve services and datasets by key) | `(index, value, node_id)` | Enforced at the deferred check within the single writer, so there is no concurrent duplicate race. The node ID is in the key because two nodes may hold one value until that check, for example while a document swaps two keys. Missing values do not participate. |
 | Equality | Selective non-unique lookups (for example, a run's job key) | `(index, value, node_id)` | Results come out in `NodeId` order for free |
 | Ordered/range | Timestamp windows | — | **[v0.2+]** with `order by`; needs a defined numeric/string order (§8.5) |
 | Composite | Multi-field business keys | — | **[v0.2+]** |
@@ -1427,7 +1433,7 @@ Rules:
 - Integers decode to `bigint`, or to an exact wrapper. Conversion to `number` is opt-in and range-checked. A plain JavaScript number parameter that is a safe integer is encoded as Int; Floats require `float(1)`.
 - IDs are branded `NodeId` / `EdgeId` strings.
 - Cancellation uses `AbortSignal`. One deadline covers queueing, retries, and execution.
-- Writes retry automatically on `transient` errors with the same `request_id`, within the deadline. Reads retry under the same rule. Nothing else retries automatically.
+- Writes retry automatically on `transient`, `overloaded`, and `writer_busy` errors (the last two after backoff) with the same `request_id`, within the deadline. Reads retry under the same rule. Nothing else retries automatically.
 - Typed helpers (`db.nodes.create(Service, {...})`) generate MQL plus parameters through one internal builder, with visible text, and send them through `db.write`. There is no second write path.
 - Page iterators fetch subsequent pages explicitly, and do not promise snapshot continuity across pages.
 - No lazy relationship loading, ever.
@@ -1726,9 +1732,9 @@ LLM output **never** goes directly to storage. Content returned from the databas
 
 | Artifact | Path | Consumers |
 | --- | --- | --- |
-| MQL grammar (EBNF; tree-sitter in v0.2) | `spec/mql.ebnf` | Agents, editors, external parsers |
+| MQL grammar (EBNF; tree-sitter in v0.2) | `spec/mql/mql.ebnf` | Agents, editors, external parsers |
 | Protocol (OpenAPI) plus normative rules | `spec/protocol/` | SDK generators, agents calling HTTP directly |
-| Schema document JSON Schema | `spec/schema-document.schema.json` | Agents writing schemas; DSL emitters |
+| Schema document JSON Schema | `spec/schema-document/schema-document.schema.json` | Agents writing schemas; DSL emitters |
 | Error registry (code, category, retryable, fix hint, docs URL) | `spec/errors.json` | SDKs, agents (self-correction), docs |
 | Capability registry | `spec/capabilities.json` | Clients, agents, Studio |
 | Query signature schema | `spec/signature.schema.json` | Code generators, MCP |
@@ -2152,6 +2158,8 @@ flowchart LR
 | **M6 — Reference applications** | Does the whole workflow hold together for a real developer? | D1 and D2 apps: schema, migrations, import, sync example, queries, backend endpoint, backup/restore runbook; docs; skills; llms.txt | Additional use cases | Pilot developers complete install → model → import → query → change → backup → restore unassisted |
 | **G-PREVIEW → v0.1** | Is it honest to put this in developers' hands? | Release engineering, signed artifacts, platform matrix | — | §25.3 checklist |
 
+**M0 progress (2026-12-13).** RFC-0000 and the scaffold are in review. The crate-release spike chose release-plz for crates and `nx release` for npm; only a first release was tried. Build time was measured locally, and the first CI run took 31 s on Linux and 90 s on Windows with placeholder code; plain Cargo was not timed in CI ([RFC-0000](rfcs/0000-repository-layout.md) §8). RFC-0001 to RFC-0005 and the corpus are not started.
+
 **M1 and M3 can run in parallel** after M0, because they share only the value encodings. M4 waits for both gates.
 
 ### 25.3 v0.1 developer preview: definition
@@ -2306,7 +2314,7 @@ The detailed track table follows.
 - **Open-source scope (confirmed 2026-10-03):** everything is open source, including the engine, CLI, SDKs, schema DSL, MCP adapter, skills, and Studio. No closed-source components are planned. Any revenue (hosting, support) would be a hypothesis for after 1.0, and integrity checking, backup, and restore are never withheld.
 - **Licensing: Apache-2.0 (decided 2026-11-15).** All code in the repository is licensed under the Apache License 2.0. `LICENSE` and `NOTICE` are in the repository root, and the copyright line is "The ManjoDB authors". Apache-2.0 §5 already licenses contributions under the same terms. **Still open, each a proposal in [`research/developer-adoption-strategy.md`](research/developer-adoption-strategy.md) §6:** a legal review (recommended; not yet done); whether to require a DCO sign-off; a trademark policy (Apache-2.0 §6 grants no trademark rights); a written commitment never to relicense to a source-available license and never to gate backup, restore, integrity checking, or high availability; and a neutral foundation as a later goal. The contribution terms should be settled before outside contributions are accepted. A source-available license must not be called open source. The field's trust failures (Redis, ArangoDB, Memgraph, FalkorDB) are why the license is settled early.
 - **Sustainability:** an explicit workstream with a decision at the product gate (§26). No revenue model may require gating correctness or recovery features. Options and evidence: the adoption note §7.
-- **Governance documents.** `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` (Contributor Covenant 2.1), and `SECURITY.md` (private reporting) exist as of 2026-11-15. Still to write: the RFC process (`rfcs/`), a supported-version policy (after the first release), a release checklist, an owner per subsystem (CODEOWNERS), and issue and pull request templates. The response targets in `SECURITY.md` (acknowledge within 7 days, disclose within 90) are best-effort targets for a very small team, to be revisited when there are releases.
+- **Governance documents.** `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` (Contributor Covenant 2.1), and `SECURITY.md` (private reporting) exist as of 2026-11-15. `.github/CODEOWNERS` names an owner per seam. Still to write: the RFC process (`rfcs/`), a supported-version policy (after the first release), a release checklist, and issue and pull request templates. The response targets in `SECURITY.md` (acknowledge within 7 days, disclose within 90) are best-effort targets for a very small team, to be revisited when there are releases.
 - **RFCs:** M0 starts with RFC-0000 (repository layout) and RFC-0001 to RFC-0005 (§25.2). Further RFCs:
   - RFC-0006 backup format;
   - RFC-0007 error registry;
@@ -2565,7 +2573,7 @@ The first execution succeeds. Re-running the same document with a **new** `reque
 
 ### B1. What happened
 
-PostgreSQL 19 Beta 4, announced on September 24, 2026, removed **SQL Property Graph Queries (SQL/PGQ)** from the release, together with several other features. The stated reason was reliability, and the decision to allow more review time [S1]. The reverts were committed on `master` and `REL_19_STABLE` on September 7, 2026 [S2a, S2b].
+PostgreSQL 19 Beta 4, announced on September 24, 2026, removed **SQL Property Graph Queries (SQL/PGQ)** from the release, together with several other features. The stated reason was reliability, and the decision to allow more review time [S1]. The reverts were committed on `master` and `REL_19_STABLE` on September 7, 2026 [S2a, S2b]. PostgreSQL 19.0 was released on November 19, 2026 without it [S9].
 
 The release team's assessment cited several unsettled design behaviors that could leave graphs unusable or unrestorable [S3]:
 
@@ -2948,7 +2956,7 @@ These come from D1 ("how many consumers") and D4 (ranking).
 - **Client object.** Reuses connections and is safe for concurrent use, with no hidden per-request client construction [P8].
 - **One deadline per call** covers queueing, retries, network, and server time. Cancelling local waiting is not proof that the server stopped. The SDK also calls the cancel endpoint, best effort.
 - **Retry rules:**
-  - Writes always carry a `request_id`, and are retried only on `transient` or `overloaded` errors, with the **same** `request_id`, within the deadline.
+  - Writes always carry a `request_id`, and are retried only on `transient`, `overloaded`, or `writer_busy` errors, with the **same** `request_id`, within the deadline.
   - Never retry `constraint`, `requirement_failed`, `budget`, or `auth` errors.
   - An `unknown` commit outcome is surfaced as a distinct error type.
 - **Callbacks.** No SDK reruns user callbacks automatically. There are no transaction callbacks over the network in v0.1 (§11.6).
@@ -3002,7 +3010,7 @@ An SDK is released only if it:
 
 ## Appendix G — Sources
 
-Research was last checked on **2026-10-02**. Sources establish facts about *other* systems. ManjoDB designs inferred from them are proposals, and the cited projects do not endorse them.
+Research was last checked on **2026-10-02**; the entries for redb, PostgreSQL 19, and GQL were updated on 2026-12-13. Sources establish facts about *other* systems. ManjoDB designs inferred from them are proposals, and the cited projects do not endorse them.
 
 ### PostgreSQL SQL/PGQ investigation
 
@@ -3015,6 +3023,7 @@ Research was last checked on **2026-10-02**. Sources establish facts about *othe
 - **[S6]** A. Freund, schema-locking follow-up, September 2, 2026. [Message](https://www.postgresql.org/message-id/a66radaptuoo7f2tgcvz7emqtburjixua4fom57npmfaotbnm3%40kyczczqtmrob).
 - **[S7]** GraphQL Foundation, *Queries*. [Guide](https://graphql.org/learn/queries/).
 - **[S8]** *GraphQL Specification, September 2025*. [Specification](https://spec.graphql.org/September2025/).
+- **[S9]** PostgreSQL, *Release 19* notes, November 19, 2026. They do not mention property graphs. [Release notes](https://www.postgresql.org/docs/19/release-19.html).
 
 ### Language research
 
@@ -3047,7 +3056,7 @@ Research was last checked on **2026-10-02**. Sources establish facts about *othe
 
 ### Added in revision 4
 
-- **[R1]** ISO/IEC 39075:2024, *Information technology — Database languages — GQL*, published April 2024. [IEC webstore entry](https://webstore.iec.ch/publication/94107). Used only to establish that a standard property-graph query language exists. No conformance claim.
+- **[R1]** ISO/IEC 39075:2024, *Information technology — Database languages — GQL*, published April 2024. [IEC webstore entry](https://webstore.iec.ch/publication/94107). Technical Corrigendum 1 followed on July 31, 2026 ([reseller listing](https://www.en-standard.eu/iso-iec-39075-2024-cor1-2026-information-technology-database-languages-gql-technical-corrigendum-1/)). Used only to establish that a standard property-graph query language exists. No conformance claim.
 - **[R2]** Model Context Protocol, *Key Changes* for specification revision 2026-07-28: stateless requests, removal of protocol-level sessions. [Changelog](https://modelcontextprotocol.io/specification/latest/changelog).
 - **[R3]** Model Context Protocol 2026-07-28, *Tools*: output schemas and structured content; annotations are untrusted unless the server is trusted; human-in-the-loop recommendations. [Spec](https://modelcontextprotocol.io/specification/2026-07-28/server/tools).
 - **[R4]** Model Context Protocol 2026-07-28, *Streamable HTTP*: `Origin` validation against DNS rebinding, localhost binding, authentication. [Spec](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http).
@@ -3055,7 +3064,7 @@ Research was last checked on **2026-10-02**. Sources establish facts about *othe
 - **[R6]** Agent Skills, *Specification* (`SKILL.md` with `name`/`description` frontmatter; progressive disclosure). [Spec](https://agentskills.io/specification).
 - **[R7]** Anthropic, *Donating the Model Context Protocol and establishing the Agentic AI Foundation*, December 2025. MCP, goose, and AGENTS.md are under the Linux Foundation's AAIF. [Announcement](https://www.anthropic.com/news/donating-the-model-context-protocol-and-establishing-of-the-agentic-ai-foundation); [AGENTS.md](https://agents.md).
 - **[R8]** J. Howard, *The /llms.txt file* (a proposal, not a ratified standard). [llmstxt.org](https://llmstxt.org/).
-- **[R9]** redb, crate documentation: copy-on-write B-trees, ACID, MVCC readers alongside a writer, crash-safe by default, stable file format. Version 4.3.0 as of September 2026. [docs.rs](https://docs.rs/crate/redb/latest).
+- **[R9]** redb, crate documentation: copy-on-write B-trees, ACID, MVCC readers alongside a writer, crash-safe by default, stable file format. Version 5.0.1 as of 2026-12-02; 5.0 changed how some `Option` types are encoded, and the project describes the file format as stable. [docs.rs](https://docs.rs/crate/redb/latest).
 - **[R10]** Kùzu, GitHub repository, archived October 10, 2025 with final release 0.11.3. [Repository](https://github.com/kuzudb/kuzu). Cited only for the archival status. No claim is made about the reasons.
 - **[R11]** PostgreSQL 10.7 release notes: PostgreSQL panics on fsync failure, because retrying after a failed flush can silently lose data on some operating systems (introducing `data_sync_retry`). [Release notes](https://www.postgresql.org/docs/release/10.7/).
 - **[R12]** M. Ramos et al., *When Amnesia Strikes: Understanding and Reproducing Data Loss Bugs with Fault Injection*, PVLDB 17 (2024). LazyFS simulates loss of un-fsynced data and torn writes. [Paper](https://www.vldb.org/pvldb/vol17/p3017-ramos.pdf).
