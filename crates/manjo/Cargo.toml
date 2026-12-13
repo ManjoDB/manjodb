@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 manjo-mql.workspace = true
 manjo-ref.workspace = true
+manjo-lsp.workspace = true
 
 [package.metadata.nx]
 tags = ["seam:engine", "type:app"]
