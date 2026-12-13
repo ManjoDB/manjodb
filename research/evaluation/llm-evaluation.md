@@ -35,7 +35,13 @@ No fallback model is configured, so every reply is from the model named. A refus
 
 ### Cypher scoring
 
-The check deletes all data, so it runs only against a local server, and only with `NEO4J_THROWAWAY=yes`. Set `NEO4J_URL` if it is not `http://localhost:7474`, and `NEO4J_PASSWORD`. First confirm the reference answers: `node spec/corpus/tasks/compare/compare.mjs cypher`.
+The check deletes all data, so it runs only against a local server, and only with `NEO4J_THROWAWAY=yes`. Set `NEO4J_URL` if it is not `http://localhost:7474`, and `NEO4J_PASSWORD`. A throwaway server in a container, reachable only from this machine:
+
+```sh
+docker run --rm --name manjo-neo4j-check -p 127.0.0.1:7474:7474 -e NEO4J_AUTH=none neo4j:community
+```
+
+First confirm the reference answers: `node spec/corpus/tasks/compare/compare.mjs cypher`.
 
 ## Reading the scores
 
@@ -52,7 +58,7 @@ The check deletes all data, so it runs only against a local server, and only wit
 - `Type as name` answers are converted to `name: Type` before they run, so error messages in that condition show the converted text. This biases its validator loop.
 - MQL prompts carry a tutorial and SQL and Cypher prompts do not, because models already know those languages. The difference is part of the result, not noise.
 - The feedback differs: MQL returns its validator's diagnostic, SQL returns SQLite's error.
-- The **Cypher reference answers have not been run**. Task 10b needs property existence constraints, which not every Neo4j edition has; without them it is skipped.
+- The Cypher reference answers were checked on Neo4j Community 2026.11.0 (2026-12-14), except task 10b. It needs a property existence constraint, which that edition lacks, so the check and the scoring skip it. Report MQL and SQL both with and without it.
 - Cypher answers use separate `MATCH` clauses, because one path pattern cannot use an edge twice and tasks 5 and 9a need that.
 - The tasks are few and were written by the same people as the language.
 - A validator message is not the only repair signal a real tool gives.

@@ -226,7 +226,7 @@ function neo4j() {
             for (const statement of list) await run(statement, params);
             return true;
           } catch (error) {
-            if (!/ArithmeticError|Constraint|EntityNotFound|SemanticError|StatementError/i.test(error.code ?? '')) throw error;
+            if (!/ArithmeticError|ArgumentError|Constraint|EntityNotFound|SemanticError|StatementError/i.test(error.code ?? '')) throw error;
             engine.lastError = error.message;
             return false;
           }
