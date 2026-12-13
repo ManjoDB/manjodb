@@ -103,6 +103,8 @@ manjodb/
 
 ### 3.3 Nx workspace design
 
+> **Superseded in part, 2026-12-13.** [RFC-0000](../rfcs/0000-repository-layout.md) replaces the `@monodon/rust` plugin with a local one, infers projects from `cargo metadata` instead of a `project.json` per crate, and uses one `target/` directory (plus `target/clippy`) instead of one per target. That also applies to the matching rows in §3.4 and step 2 of §6. The text below is kept as the record of the earlier design.
+
 **What Nx provides here** (from Nx's documentation, checked 2026-11-15):
 
 - A project is a directory with a `project.json`, or a `package.json` that is part of the package manager's workspaces. Tasks come from `package.json` scripts, from `project.json` targets, or from plugins that read tool configuration. Shared defaults live in `targetDefaults` in `nx.json`, and the precedence is plugin-inferred, then `targetDefaults`, then the project's own file [N1, N2].

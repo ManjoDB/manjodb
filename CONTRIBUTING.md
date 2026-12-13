@@ -1,6 +1,6 @@
 # Contributing to ManjoDB
 
-Thank you for your interest. ManjoDB is at the **design stage**: the repository holds an architecture plan, research notes, and brand files, and no code has been released. That shapes what is most useful right now.
+Thank you for your interest. ManjoDB is at the **design stage**: the repository holds an architecture plan, research notes, brand files, and a build scaffold with placeholder code. Nothing has been released. That shapes what is most useful right now.
 
 By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). For security problems, do not open an issue; follow [SECURITY.md](SECURITY.md).
 
@@ -40,7 +40,19 @@ ManjoDB is licensed under the [Apache License 2.0](LICENSE). Under Section 5 of 
 
 ## Code contributions
 
-There is no code or build system yet. The planned stack is a Rust engine and an Nx monorepo (plan §5). Code contributions will open when the repository scaffold exists (milestone M0, plan §25), and this file will then describe how to build, test, and run the checks.
+The repository is an Nx monorepo over a Cargo workspace ([RFC-0000](rfcs/0000-repository-layout.md)). The code is still placeholders; engine work starts at milestone M1 (plan §25).
+
+**Setup.** Install Node.js 26, pnpm 12, and Rust through `rustup`. On Windows, also install the Visual Studio C++ build tools. Then run `pnpm install`.
+
+| To | Run |
+| --- | --- |
+| Lint, test, and build everything, and check seam rules | `pnpm check` |
+| Run only what your change affects | `pnpm exec nx affected -t lint test build` |
+| Work on Rust alone | `cargo test`, `cargo clippy --workspace --all-targets` |
+
+**Adding a crate.** Create `crates/<name>/` with a `Cargo.toml` that sets `[package.metadata.nx] tags = ["seam:engine", "type:crate"]` (use the seam it belongs to), then run `cargo check` to update `Cargo.lock`. Nx picks it up without further configuration. If the crate reads files outside its own folder, list them in `[package.metadata.nx] inputs`, or cached results can go stale.
+
+**Seam rules** are in [`tools/boundaries.json`](tools/boundaries.json). A dependency on another seam's built output is declared with `implicitDependencies`.
 
 ## Getting help
 

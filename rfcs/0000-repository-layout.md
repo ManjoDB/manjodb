@@ -1,6 +1,6 @@
 # RFC-0000: Repository layout and the Nx scaffold
 
-**Date:** 2026-12-13. **Status:** draft, awaiting review. **Milestone:** M0 (plan §25.2).
+**Date:** 2026-12-13. **Status:** accepted 2026-12-13. **Milestone:** M0 (plan §25.2).
 **Builds on:** plan §5.4 and [`research/monorepo-structure.md`](../research/monorepo-structure.md).
 **Implementation plan:** [`0000-implementation-plan.md`](0000-implementation-plan.md).
 
