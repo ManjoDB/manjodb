@@ -8,6 +8,7 @@ function crates(workspaceRoot) {
     cwd: workspaceRoot,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
+    windowsHide: true, // Nx workers have no console; without this each call opens a window
   });
   return readCrates(JSON.parse(json));
 }
