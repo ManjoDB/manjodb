@@ -9,8 +9,14 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
 [dev-dependencies]
 proptest.workspace = true
 
 [package.metadata.nx]
 tags = ["seam:engine", "type:crate"]
+# The tests read the schema corpus, so a change there must rerun them.
+inputs = ["{workspaceRoot}/spec/corpus/**/*"]

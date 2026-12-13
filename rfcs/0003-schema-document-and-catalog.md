@@ -40,6 +40,7 @@ The catalog is what the engine enforces. This RFC fixes how a developer describe
 
 - Every `from` and `to` names a node type in the document.
 - Names are compared byte for byte.
+- A key repeated within one object is refused, not resolved by keeping one (made explicit 2026-12-14).
 
 **Limits:** 1 MiB per document; names of 1 to 256 bytes with no control characters and no leading `_` or `$` (the JSON Schema counts characters, so the server also checks bytes); 1,000 node types and 1,000 relationship types; 256 properties per type; 256 endpoint pairs per relationship type.
 

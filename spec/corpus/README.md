@@ -6,6 +6,7 @@ Queries, and what each one must return. Nothing runs them yet: the oracle (M1) i
 | --- | --- |
 | `reference/schema.json`, `reference/data.jsonl` | The fixture of plan Appendix A3. The first data line sets the ID counters |
 | `reference/cases/<name>.manjoql` + `.json` | `q` reads and `w` writes (Appendix A3), `d` diagnostics (Appendix A4) |
+| `schemas/` | The schemas of the two reference applications (plan Appendix D1, D2) |
 | `schema-documents.json` | Schema documents that must be accepted or refused (RFC-0003) |
 
 ## Case files
