@@ -8,3 +8,8 @@ node_modules/
 *.log
 .DS_Store
 Thumbs.db
+
+# Build output and Nx state
+target/
+dist/
+.nx/
