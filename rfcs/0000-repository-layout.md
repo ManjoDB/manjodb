@@ -63,11 +63,12 @@ nx.json  package.json  pnpm-workspace.yaml  tsconfig.base.json  eslint.config.mj
 Cargo.toml  Cargo.lock  rust-toolchain.toml
 crates/     manjo-core  manjo-mql  manjo-ref  manjo      seam:engine
             manjo-graph  manjo-engine  manjo-server
-            manjo-node (experiment)  xtask
+            manjo-node (experiment)  xtask  manjo-lsp
             manjo-client (proposal)                      seam:rust-client
 packages/   client  schema  embedded (experiment)        seam:typescript
 spec/       mql/ protocol/ schema-document/ corpus/
             conformance/ and the registries              seam:spec
+editors/    vscode  intellij  zed  neovim  tree-sitter-mql  seam:editors
 skills/                                                  seam:skills
 docs/                                                    seam:docs
 examples/   dependency-impact/  data-lineage/            scope:examples
@@ -77,7 +78,7 @@ tools/      nx-cargo/ (plugin), boundaries               seam:tools
 
 Every folder beyond the first four crates, `packages/client`, `spec/`, and `tools/` holds a placeholder and a README that says when its content arrives. Nothing is in `skills/`, `docs/`, `examples/`, or `bench/` to build or test, so each is a tagged Nx project with no targets.
 
-Crate dependencies from the start: `manjo-mql` → `manjo-core`; `manjo-ref` → `manjo-core`, `manjo-mql`; `manjo` → `manjo-mql`, `manjo-ref`; `manjo-graph` → `manjo-core`; `manjo-engine` → `manjo-graph`, `manjo-mql`; `manjo-server` and `manjo-node` → `manjo-engine`.
+Crate dependencies from the start: `manjo-mql` → `manjo-core`; `manjo-ref` → `manjo-core`, `manjo-mql`; `manjo` → `manjo-mql`, `manjo-ref`; `manjo-graph` → `manjo-core`; `manjo-engine` → `manjo-graph`, `manjo-mql`; `manjo-server` and `manjo-node` → `manjo-engine`; `manjo-lsp` → `manjo-core`, `manjo-mql`; `manjo` → `manjo-lsp`.
 
 ### 5.2 The Cargo plugin (`tools/nx-cargo`)
 
@@ -116,6 +117,7 @@ This replaces the `project.json` beside each crate that the research note descri
 | `seam:typescript` | typescript, spec |
 | `seam:rust-client` | rust-client, spec |
 | `seam:docs` | docs, typescript, spec |
+| `seam:editors` | editors, typescript, spec |
 | `seam:skills` | skills, spec |
 | `seam:spec` | spec |
 | `seam:tools` | tools |
