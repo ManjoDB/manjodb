@@ -2,6 +2,8 @@
 
 **Date:** 2026-11-15. **Status:** research input for the product gate (plan §26) and for positioning. **Relates to:** `ManjoDB-Grand-Plan.md` §1.5, §8.12, §23, §29; `research/scaling-path.md`; `research/developer-adoption-strategy.md`.
 
+> **Update, 2026-12-13.** Neo4j has since declared the Infinigraph Edition, property sharding included, [generally available](https://neo4j.com/blog/graph-database/infinigraph-is-generally-available/) (the post's byline and metadata give different dates, January and June 2026), so the "early access" wording below is out of date. The announcement does not say whether the shard count is still fixed.
+
 **Evidence rules.** Facts below come from the sources listed at the end, checked 2026-11-15. A figure that a vendor reports about itself is marked *vendor claim*. Where sources disagree or I could not verify something, the table says so rather than guessing. This is a landscape snapshot, not a benchmark: no competitor has been run or measured.
 
 ## 1. Summary
