@@ -150,3 +150,15 @@ A throwaway copy of this scaffold was built and run on Windows 11 on 2026-12-13,
 2. **CI time:** Nx against plain Cargo.
 
 Their results are appended to this document.
+
+### 8.1 Result: crate releases (2026-12-13)
+
+**Choice: release-plz for crates; `nx release` for npm packages.** Nothing was published.
+
+| Tried | Observed |
+| --- | --- |
+| `nx release version 0.0.1 --projects=manjo-core --dry-run` (Nx 24.1.1) | Stops: the project has no `package.json`. Nx would need a custom `VersionActions` class for Cargo, with six members to implement |
+| `release-plz update` (release-plz 0.5.0), `publish = true` on a throwaway branch | Works with no configuration. It found none of the four crates on crates.io, kept each at `0.0.0` as the first release, and wrote a `CHANGELOG.md` per crate. No `Cargo.toml` changed |
+
+**Not tested:** how release-plz raises a version after a first release, how it handles the version the crates inherit from `[workspace.package]`, and publishing. Before the first publish, the internal entries in `[workspace.dependencies]` also need a `version` beside `path`, which Cargo requires.
+
