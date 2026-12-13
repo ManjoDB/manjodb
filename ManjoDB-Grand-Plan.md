@@ -4,7 +4,9 @@
 >
 > The architectural source of truth for ManjoDB: a single-node, graph-native database for applications that must answer *what is connected to what, and why*. This plan covers the product thesis, graph model, schema system, MQL, execution, storage, transactions, server protocol, SDKs, CLI, AI-native tooling, operations, testing, roadmap, and the research tracks that are deliberately *not* on the critical path.
 
-**Revision:** 4.10 — 2026-12-13. Revision 4.10 applies what RFC-0003 and RFC-0004 settled: request IDs are UUIDv7 and expire (§11.5), and a schema change invalidates page cursors (§8.7).
+**Revision:** 4.11 — 2026-12-13. Revision 4.11 applies what RFC-0005 settled: schema names may not start with `$` either (§6.5).
+
+Revision 4.10, 2026-12-13, Revision 4.10 applies what RFC-0003 and RFC-0004 settled: request IDs are UUIDv7 and expire (§11.5), and a schema change invalidates page cursors (§8.7).
 
 Revision 4.9, 2026-12-13, Revision 4.9 applies what RFC-0002 settled: default output keys can collide, quoted names need `as`, the `removed_object` failure, and budget outcomes in differential tests.
 
@@ -401,7 +403,7 @@ The following read-only names are available in queries:
 - **On nodes:** `_id`, `_type`.
 - **On edges:** `_id`, `_type`, `_from`, `_to`.
 
-User property names may not start with `_`. Metadata can be read, but not written with `set` or `clear`.
+Schema names, property names included, may not start with `_` or `$`; `$` marks value tags on the wire (§13.4). Metadata can be read, but not written with `set` or `clear`.
 
 ### 6.6 Deletion semantics
 
