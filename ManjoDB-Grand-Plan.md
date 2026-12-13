@@ -4,7 +4,9 @@
 >
 > The architectural source of truth for ManjoDB: a single-node, graph-native database for applications that must answer *what is connected to what, and why*. This plan covers the product thesis, graph model, schema system, MQL, execution, storage, transactions, server protocol, SDKs, CLI, AI-native tooling, operations, testing, roadmap, and the research tracks that are deliberately *not* on the critical path.
 
-**Revision:** 4.9 — 2026-12-13. Revision 4.9 applies what RFC-0002 settled: default output keys can collide, quoted names need `as`, the `removed_object` failure, and budget outcomes in differential tests.
+**Revision:** 4.10 — 2026-12-13. Revision 4.10 applies what RFC-0003 and RFC-0004 settled: request IDs are UUIDv7 and expire (§11.5), and a schema change invalidates page cursors (§8.7).
+
+Revision 4.9, 2026-12-13, Revision 4.9 applies what RFC-0002 settled: default output keys can collide, quoted names need `as`, the `removed_object` failure, and budget outcomes in differential tests.
 
 Revision 4.8, 2026-12-13, Revision 4.8 corrects errors and dates found by checking the plan against the repository and its sources: the sample result in §8.8 and the sample schema in §7.2, the unique-index key (§12), the `spec/` paths, `commit_seq` in write receipts, the SDK retry rule, and the repository tree (§5.4). It brings redb, PostgreSQL 19, and GQL up to date (Appendix G), and records M0 progress (§25.2).
 
@@ -698,7 +700,7 @@ Every matching edge produces its own binding record. Parallel edges produce sepa
 
 `take n after $cursor` resumes after the last binding tuple of the previous page. The cursor is opaque. It is bound to:
 
-- the database UUID;
+- the database UUID and the catalog epoch, so any schema change invalidates it;
 - the language profile;
 - the fingerprint of the normalized query text without its `after` clause;
 - the parameter values other than the cursor itself.
@@ -1229,7 +1231,7 @@ Dry runs serve the CLI (`--dry-run`), `profile`, Studio, and the MCP preview flo
 
 **v0.1 design.**
 
-- Every write carries a client-generated `request_id`, a 128-bit random value. SDKs generate it automatically.
+- Every write carries a client-generated `request_id`, a UUIDv7. SDKs generate it automatically. Its timestamp dates the request: the server refuses, without executing, a write whose ID is older than the retention window or more than 5 minutes ahead of its clock. A late retry can therefore never run twice.
 - On commit, the engine writes `R/{request_id}` → {fingerprint of the query and parameters, principal, receipt} **in the same transaction** as the changes.
 
 Then:
@@ -1241,6 +1243,7 @@ Then:
   - `committed` with the receipt;
   - `not_committed`, only when the request ID is not in flight and is within the retention window. Before answering, the server commits a **fence** record for that ID through the writer queue. A delayed copy of the original request that arrives afterwards is therefore rejected with `idempotency_conflict` and cannot commit. This makes the answer authoritative, including after a restart;
   - `unknown`, outside the retention window.
+  - `pending`, while the write is still queued or running when the lookup's deadline passes.
 - **Retention:** proposed 24 hours (configurable). Expired receipts are pruned in bounded batches. Applications that retry later than the retention window must reconcile against their own data.
 
 **Consequences.**
