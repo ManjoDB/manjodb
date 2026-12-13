@@ -1,0 +1,5 @@
+{
+  "runs": [
+    {"params": {}, "expect": {"error": "property_not_unique", "line": 2}}
+  ]
+}

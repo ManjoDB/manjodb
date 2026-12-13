@@ -1,0 +1,4 @@
+find person: User
+follow person through k: KNOWS to friend: User
+follow k through KNOWS to other: User
+show other.name

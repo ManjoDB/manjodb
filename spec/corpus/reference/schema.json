@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "nodeTypes": {
+    "Company": { "properties": { "name": { "kind": "string" } } },
+    "User": { "properties": { "age": { "kind": "int", "optional": true }, "name": { "kind": "string" } } }
+  },
+  "relationshipTypes": {
+    "KNOWS": {
+      "endpoints": [{ "from": "User", "to": "User" }],
+      "properties": { "since": { "kind": "int", "optional": true } }
+    },
+    "WORKS_AT": {
+      "endpoints": [{ "from": "User", "to": "Company" }],
+      "properties": { "role": { "kind": "string" } }
+    }
+  }
+}

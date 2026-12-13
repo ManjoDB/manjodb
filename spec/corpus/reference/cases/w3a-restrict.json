@@ -1,0 +1,5 @@
+{
+  "runs": [
+    {"params": {"id": "1"}, "expect": {"error": "has_incident_edges", "unchanged": true}}
+  ]
+}

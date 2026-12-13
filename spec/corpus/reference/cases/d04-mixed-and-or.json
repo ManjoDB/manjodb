@@ -1,0 +1,5 @@
+{
+  "runs": [
+    {"params": {}, "expect": {"error": "mixed_and_or", "line": 2}}
+  ]
+}

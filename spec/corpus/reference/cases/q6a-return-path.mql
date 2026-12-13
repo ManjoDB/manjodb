@@ -1,0 +1,6 @@
+find person: User
+where person._id = $id
+follow person through KNOWS to friend: User
+follow friend through KNOWS to reached: User
+where reached._id = person._id
+show friend._id, friend.name

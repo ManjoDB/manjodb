@@ -1,0 +1,5 @@
+{
+  "runs": [
+    {"params": {"alice_id": "4"}, "expect": {"error": "wrong_type", "unchanged": true}}
+  ]
+}

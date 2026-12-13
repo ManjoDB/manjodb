@@ -118,7 +118,7 @@ Within `/v1/`, responses may gain fields, which clients ignore, and requests may
 ## 7. Test plan
 
 - `spec/validate.mjs` checks the registry's shape and that codes and names are unique.
-- T6 adds value vectors to `spec/conformance/`: each accepted and rejected form in §2.
+- Value vectors in [`spec/conformance/values.json`](../spec/conformance/values.json): accepted and rejected forms of §2.
 - For M5: every registry code is produced by some conformance test.
 
 ## 8. Changes elsewhere (made 2026-12-13)

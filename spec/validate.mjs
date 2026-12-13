@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
+import { checkCorpus } from './check-corpus.mjs';
 
 const version = readFileSync(new URL('./VERSION', import.meta.url), 'utf8').trim();
 if (!/^\d+\.\d+\.\d+$/.test(version)) {
@@ -39,3 +40,5 @@ for (const { code, name, category, retryable } of errors) {
     seen.add(key);
   }
 }
+
+checkCorpus(new Set(errors.map((e) => e.name)));

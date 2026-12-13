@@ -1,0 +1,12 @@
+{"next_node_id": 5, "next_edge_id": 14}
+{"node": "1", "type": "User", "properties": {"name": "George", "age": 30}}
+{"node": "2", "type": "User", "properties": {"name": "Alice", "age": 25}}
+{"node": "3", "type": "User", "properties": {"name": "Bob"}}
+{"node": "4", "type": "Company", "properties": {"name": "Manjo"}}
+{"edge": "7", "type": "KNOWS", "from": "1", "to": "2", "properties": {"since": 2025}}
+{"edge": "8", "type": "KNOWS", "from": "1", "to": "2", "properties": {"since": 2026}}
+{"edge": "9", "type": "KNOWS", "from": "2", "to": "1", "properties": {"since": 2024}}
+{"edge": "10", "type": "KNOWS", "from": "1", "to": "1", "properties": {"since": 2023}}
+{"edge": "11", "type": "KNOWS", "from": "1", "to": "3"}
+{"edge": "12", "type": "WORKS_AT", "from": "1", "to": "4", "properties": {"role": "developer"}}
+{"edge": "13", "type": "WORKS_AT", "from": "2", "to": "4", "properties": {"role": "designer"}}

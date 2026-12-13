@@ -1,0 +1,19 @@
+{
+  "cases": [
+    {"name": "minimal", "valid": true, "document": {"format": 1}},
+    {"name": "unique and index on a node", "valid": true, "document": {"format": 1, "nodeTypes": {"T": {"properties": {"k": {"kind": "string", "unique": true, "index": true}}}}}},
+    {"name": "relationship with a property", "valid": true, "document": {"format": 1, "nodeTypes": {"T": {"properties": {"k": {"kind": "string"}}}}, "relationshipTypes": {"R": {"endpoints": [{"from": "T", "to": "T"}], "properties": {"p": {"kind": "int", "optional": true}}}}}},
+    {"name": "unknown kind", "valid": false, "document": {"format": 1, "nodeTypes": {"T": {"properties": {"k": {"kind": "date"}}}}}},
+    {"name": "missing kind", "valid": false, "document": {"format": 1, "nodeTypes": {"T": {"properties": {"k": {}}}}}},
+    {"name": "unknown key", "valid": false, "document": {"format": 1, "nodeTypes": {"T": {"properties": {"k": {"kind": "string"}}}}, "relationshipTypes": {"R": {"endpoints": [{"from": "T", "to": "T"}]}}, "extra": 1}},
+    {"name": "wrong format", "valid": false, "document": {"format": 2}},
+    {"name": "underscore type", "valid": false, "document": {"format": 1, "nodeTypes": {"_T": {}}}},
+    {"name": "dollar property", "valid": false, "document": {"format": 1, "nodeTypes": {"T": {"properties": {"$int": {"kind": "int"}}}}}},
+    {"name": "control character", "valid": false, "document": {"format": 1, "nodeTypes": {"a\nb": {}}}},
+    {"name": "no endpoints", "valid": false, "document": {"format": 1, "nodeTypes": {"T": {"properties": {"k": {"kind": "string"}}}}, "relationshipTypes": {"R": {"endpoints": []}}}},
+    {"name": "repeated endpoint pair", "valid": false, "document": {"format": 1, "nodeTypes": {"T": {"properties": {"k": {"kind": "string"}}}}, "relationshipTypes": {"R": {"endpoints": [{"from": "T", "to": "T"}, {"from": "T", "to": "T"}]}}}},
+    {"name": "unique on a relationship", "valid": false, "document": {"format": 1, "nodeTypes": {"T": {"properties": {"k": {"kind": "string"}}}}, "relationshipTypes": {"R": {"endpoints": [{"from": "T", "to": "T"}], "properties": {"p": {"kind": "int", "unique": true}}}}}},
+    {"name": "unique without index", "valid": false, "document": {"format": 1, "nodeTypes": {"T": {"properties": {"k": {"kind": "int", "unique": true, "index": false}}}}}},
+    {"name": "bad undeclared", "valid": false, "document": {"format": 1, "nodeTypes": {"T": {"undeclared": "ignore"}}}}
+  ]
+}

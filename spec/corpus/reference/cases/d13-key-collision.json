@@ -1,0 +1,5 @@
+{
+  "runs": [
+    {"params": {}, "expect": {"error": "duplicate_output_key", "line": 2}}
+  ]
+}

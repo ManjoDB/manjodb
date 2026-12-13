@@ -1,0 +1,32 @@
+{
+  "accept": [
+    {"json": "true", "kind": "boolean", "value": "true"},
+    {"json": "\"a\"", "kind": "string", "value": "a"},
+    {"json": "0", "kind": "int", "value": "0"},
+    {"json": "-9007199254740991", "kind": "int", "value": "-9007199254740991"},
+    {"json": "{\"$int\": \"5\"}", "kind": "int", "value": "5"},
+    {"json": "{\"$int\": \"9223372036854775807\"}", "kind": "int", "value": "9223372036854775807"},
+    {"json": "{\"$int\": \"-9223372036854775808\"}", "kind": "int", "value": "-9223372036854775808"},
+    {"json": "{\"$float\": \"1.0\"}", "kind": "float", "value": "1.0"},
+    {"json": "{\"$float\": \"1e+21\"}", "kind": "float", "value": "1e+21"},
+    {"json": "{\"$float\": \"-0.0\"}", "kind": "float", "value": "0.0"},
+    {"json": "{\"$float\": \"2\"}", "kind": "float", "value": "2.0"}
+  ],
+  "reject": [
+    {"json": "null", "error": "invalid_value"},
+    {"json": "1.0", "error": "invalid_value"},
+    {"json": "1e3", "error": "invalid_value"},
+    {"json": "9007199254740992", "error": "invalid_value"},
+    {"json": "[1]", "error": "invalid_value"},
+    {"json": "{}", "error": "invalid_value"},
+    {"json": "{\"a\": 1}", "error": "invalid_value"},
+    {"json": "{\"$int\": 5}", "error": "invalid_value"},
+    {"json": "{\"$int\": \"05\"}", "error": "invalid_value"},
+    {"json": "{\"$int\": \"-\"}", "error": "invalid_value"},
+    {"json": "{\"$int\": \"9223372036854775808\"}", "error": "invalid_value"},
+    {"json": "{\"$float\": 1.0}", "error": "invalid_value"},
+    {"json": "{\"$float\": \"NaN\"}", "error": "invalid_value"},
+    {"json": "{\"$float\": \"Infinity\"}", "error": "invalid_value"},
+    {"json": "{\"$int\": \"1\", \"x\": 2}", "error": "invalid_value"}
+  ]
+}

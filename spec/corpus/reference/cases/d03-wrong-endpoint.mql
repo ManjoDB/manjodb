@@ -1,0 +1,3 @@
+find company: Company
+follow company through WORKS_AT to person: User
+show person.name

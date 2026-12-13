@@ -1,0 +1,3 @@
+write
+  add p: User
+  set p.name = "x"

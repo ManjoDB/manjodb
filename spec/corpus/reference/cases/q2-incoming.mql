@@ -1,0 +1,4 @@
+find person: User
+where person._id = $id
+follow person through k: KNOWS from other: User
+show other._id, other.name, k._id, k.since

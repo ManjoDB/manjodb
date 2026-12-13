@@ -1,0 +1,3 @@
+find p: User
+where p.age > 1 and p.age < 9 or p.age is missing
+show p.name

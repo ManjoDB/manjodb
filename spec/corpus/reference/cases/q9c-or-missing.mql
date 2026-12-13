@@ -1,0 +1,3 @@
+find person: User
+where person.age <= 26 or person.age is missing
+show person._id, person.name

@@ -1,0 +1,5 @@
+{
+  "runs": [
+    {"params": {}, "expect": {"error": "missing_end", "line": 1}}
+  ]
+}

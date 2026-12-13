@@ -1,0 +1,5 @@
+{
+  "runs": [
+    {"params": {}, "expect": {"error": "wrong_binding_kind", "line": 3}}
+  ]
+}

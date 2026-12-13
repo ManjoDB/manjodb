@@ -1,0 +1,5 @@
+{
+  "runs": [
+    {"params": {"alice_id": "2"}, "expect": {"rows": [{"dana_id": "5", "k_id": "14"}], "counts": {"nodes": {"User": {"created": 1, "updated": 0, "removed": 0}}, "edges": {"KNOWS": {"created": 1, "updated": 0, "removed": 0}}}}}
+  ]
+}

@@ -1,0 +1,5 @@
+{
+  "runs": [
+    {"params": {}, "expect": {"error": "unsupported_capability", "line": 3}}
+  ]
+}

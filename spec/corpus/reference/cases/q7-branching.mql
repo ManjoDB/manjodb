@@ -1,0 +1,5 @@
+find person: User
+where person._id = $id
+follow person through w: WORKS_AT to company: Company
+follow person through k: KNOWS to friend: User
+show w._id, k._id, friend._id
