@@ -1,4 +1,9 @@
 // Pure rule check over the Nx project graph. Covers Rust edges, which ESLint cannot see.
+export function findConfigProblems(nxJson) {
+  if (nxJson.pluginsConfig?.['@nx/js']?.analyzeSourceFiles === true) return [];
+  return ['nx.json: set pluginsConfig["@nx/js"].analyzeSourceFiles to true, or TypeScript imports are missing from the graph'];
+}
+
 export function findViolations(graph, constraints) {
   const violations = [];
   for (const [source, edges] of Object.entries(graph.dependencies)) {

@@ -4,17 +4,6 @@
     "./tools/nx-cargo/plugin.mjs"
   ],
   "defaultBase": "main",
-  "namedInputs": {
-    "rust": [
-      "{projectRoot}/**/*",
-      "{workspaceRoot}/Cargo.toml",
-      "{workspaceRoot}/Cargo.lock",
-      "{workspaceRoot}/rust-toolchain.toml",
-      {
-        "runtime": "rustc -vV"
-      }
-    ]
-  },
   "pluginsConfig": {
     "@nx/js": {
       "analyzeSourceFiles": true

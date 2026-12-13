@@ -17,8 +17,23 @@ export function readCrates(metadata) {
   });
 }
 
-function cached(command, inputs) {
-  return { executor: 'nx:run-commands', cache: true, inputs: ['rust', '^rust', ...inputs], options: { command, cwd: '{workspaceRoot}' } };
+// What every Rust verdict depends on. Set per project, not in nx.json, so that a
+// crate's extra inputs travel to its dependents through `^rust`.
+function namedInputs(extra = []) {
+  const workspaceFiles = ['Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.cargo/**/*', 'clippy.toml', '.clippy.toml', 'rustfmt.toml', '.rustfmt.toml'];
+  return {
+    rust: [
+      '{projectRoot}/**/*',
+      ...workspaceFiles.map((file) => `{workspaceRoot}/${file}`),
+      { runtime: 'rustc -vV' },
+      { env: 'RUSTFLAGS' },
+      ...extra,
+    ],
+  };
+}
+
+function cached(command, inputs = ['rust', '^rust']) {
+  return { executor: 'nx:run-commands', cache: true, inputs, options: { command, cwd: '{workspaceRoot}' } };
 }
 
 export function crateProject(crate) {
@@ -26,8 +41,9 @@ export function crateProject(crate) {
     name: crate.name,
     root: crate.dir,
     tags: crate.tags,
+    namedInputs: namedInputs(crate.inputs),
     targets: {
-      test: cached(`cargo test --locked -p ${crate.name}`, crate.inputs),
+      test: cached(`cargo test --locked -p ${crate.name}`),
       // Not cached: the binaries live in Cargo's target/, which Nx does not restore.
       build: { executor: 'nx:run-commands', cache: false, options: { command: `cargo build --locked -p ${crate.name}`, cwd: '{workspaceRoot}' } },
     },
@@ -37,18 +53,23 @@ export function crateProject(crate) {
 // Format and Clippy run once for the whole workspace, so they get one project of their own.
 export const LINT_PROJECT = 'cargo-workspace';
 
+const LINT_ROOT = 'tools/nx-cargo';
+
 export function lintProject(crates) {
   return {
     name: LINT_PROJECT,
     // Must be a folder with files of its own: rooted at crates/, Nx's hasher reports "project not found".
-    root: 'tools/nx-cargo',
+    root: LINT_ROOT,
     tags: ['seam:engine', 'type:workspace'],
     implicitDependencies: crates.map((c) => c.name),
+    namedInputs: namedInputs(),
     targets: {
+      // This folder's files belong to this project, so their tests must run here.
+      test: cached(`node --test "${LINT_ROOT}/*.test.mjs"`, ['{projectRoot}/**/*']),
       lint: {
         executor: 'nx:run-commands',
         cache: true,
-        inputs: ['rust', '^rust', ...crates.flatMap((c) => c.inputs)],
+        inputs: ['rust', '^rust'],
         options: {
           commands: [
             'cargo fmt --all --check',
