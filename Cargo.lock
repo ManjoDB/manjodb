@@ -11,8 +11,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "manjo-client"
+version = "0.0.0"
+
+[[package]]
 name = "manjo-core"
 version = "0.0.0"
+
+[[package]]
+name = "manjo-engine"
+version = "0.0.0"
+dependencies = [
+ "manjo-graph",
+ "manjo-mql",
+]
+
+[[package]]
+name = "manjo-graph"
+version = "0.0.0"
+dependencies = [
+ "manjo-core",
+]
 
 [[package]]
 name = "manjo-mql"
@@ -22,9 +41,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "manjo-node"
+version = "0.0.0"
+dependencies = [
+ "manjo-engine",
+]
+
+[[package]]
 name = "manjo-ref"
 version = "0.0.0"
 dependencies = [
  "manjo-core",
  "manjo-mql",
 ]
+
+[[package]]
+name = "manjo-server"
+version = "0.0.0"
+dependencies = [
+ "manjo-engine",
+]
+
+[[package]]
+name = "xtask"
+version = "0.0.0"

@@ -1,0 +1,50 @@
+{
+  "name": "@manjodb/schema",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint src",
+    "test": "node --test \"src/**/*.test.ts\"",
+    "build": "tsc -p tsconfig.lib.json"
+  },
+  "nx": {
+    "tags": [
+      "seam:typescript",
+      "type:lib"
+    ],
+    "targets": {
+      "lint": {
+        "cache": true,
+        "inputs": [
+          "default",
+          "^default",
+          "{workspaceRoot}/eslint.config.mjs",
+          "{workspaceRoot}/tools/boundaries.json"
+        ]
+      },
+      "test": {
+        "cache": true,
+        "inputs": [
+          "default",
+          "^default"
+        ]
+      },
+      "build": {
+        "cache": true,
+        "inputs": [
+          "default",
+          "^default",
+          "{workspaceRoot}/tsconfig.base.json"
+        ],
+        "outputs": [
+          "{projectRoot}/dist"
+        ]
+      }
+    }
+  }
+}

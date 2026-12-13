@@ -1,0 +1,5 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Query signature",
+  "$comment": "Placeholder until milestone M1: it accepts any value."
+}

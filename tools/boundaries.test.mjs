@@ -33,3 +33,12 @@ test('nx.json must let Nx read TypeScript imports into the graph', () => {
     assert.match(findConfigProblems(off)[0], /analyzeSourceFiles/);
   }
 });
+
+test('a rule with "*" may depend on any seam', () => {
+  const any = [{ sourceTag: 'scope:bench', onlyDependOnLibsWithTags: ['*'] }, ...rules];
+  const bench = {
+    nodes: { a: node('scope:bench'), b: node('seam:engine') },
+    dependencies: { a: [{ target: 'b', type: 'static' }] },
+  };
+  assert.deepEqual(findViolations(bench, any), []);
+});

@@ -21,7 +21,8 @@ export function findViolations(graph, constraints) {
       const target = graph.nodes[edge.target];
       if (!target) continue;
       for (const rule of rules) {
-        if (!(target.data.tags ?? []).some((tag) => rule.onlyDependOnLibsWithTags.includes(tag))) {
+        const allowed = rule.onlyDependOnLibsWithTags;
+        if (!allowed.includes('*') && !(target.data.tags ?? []).some((tag) => allowed.includes(tag))) {
           violations.push(`${source} (${rule.sourceTag}) must not depend on ${edge.target}`);
         }
       }

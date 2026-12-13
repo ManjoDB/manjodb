@@ -1,6 +1,11 @@
 [
   { "sourceTag": "seam:engine", "onlyDependOnLibsWithTags": ["seam:engine", "seam:spec"] },
   { "sourceTag": "seam:typescript", "onlyDependOnLibsWithTags": ["seam:typescript", "seam:spec"] },
+  { "sourceTag": "seam:rust-client", "onlyDependOnLibsWithTags": ["seam:rust-client", "seam:spec"] },
+  { "sourceTag": "seam:docs", "onlyDependOnLibsWithTags": ["seam:docs", "seam:typescript", "seam:spec"] },
+  { "sourceTag": "seam:skills", "onlyDependOnLibsWithTags": ["seam:skills", "seam:spec"] },
   { "sourceTag": "seam:spec", "onlyDependOnLibsWithTags": ["seam:spec"] },
-  { "sourceTag": "seam:tools", "onlyDependOnLibsWithTags": ["seam:tools"] }
+  { "sourceTag": "seam:tools", "onlyDependOnLibsWithTags": ["seam:tools"] },
+  { "sourceTag": "scope:examples", "onlyDependOnLibsWithTags": ["*"] },
+  { "sourceTag": "scope:bench", "onlyDependOnLibsWithTags": ["*"] }
 ]

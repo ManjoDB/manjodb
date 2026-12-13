@@ -1,4 +1,6 @@
 packages:
   - packages/*
+  - docs
+  - examples/*
 allowBuilds:
   nx: true
