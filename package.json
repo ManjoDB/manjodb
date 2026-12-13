@@ -4,12 +4,15 @@
   "type": "module",
   "license": "Apache-2.0",
   "packageManager": "pnpm@12.23.0",
-  "engines": { "node": ">=26" },
+  "engines": {
+    "node": ">=26"
+  },
   "scripts": {
     "boundaries": "node tools/check-boundaries.mjs",
     "check": "nx run-many -t lint test build && node tools/check-boundaries.mjs"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
     "@nx/devkit": "24.1.1",
     "@nx/eslint-plugin": "24.1.1",
     "@types/node": "26.6.12",

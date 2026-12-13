@@ -4,28 +4,38 @@ Plan §18.7 and Appendix C4. **Nothing has been run.** No model has been called 
 
 ## What is ready
 
-- The task set and tutorial in [`spec/corpus/tasks/`](../../spec/corpus/tasks/).
-- A tool that writes the prompts and scores answers by running them on `manjo-ref`. It calls no model.
-
-```sh
-cargo run -p manjo-ref --example eval -- prompts target/eval/prompts
-cargo run -p manjo-ref --example eval -- score target/eval/responses
-```
+- The task set and tutorial in [`spec/corpus/tasks/`](../../spec/corpus/tasks/), and the SQL and Cypher versions in [`compare/`](../../spec/corpus/tasks/compare/).
+- A runner, [`run-models.mjs`](run-models.mjs), that sends the prompts, saves the replies, feeds errors back up to twice, and scores. It has been tested with stand-ins only.
 
 ## Conditions
 
-| Condition | Prompts | Binding syntax |
+| Set | Conditions | Prompts |
 | --- | --- | --- |
-| `colon-zero`, `colon-few` | Tutorial; tutorial with examples | `name: Type` |
-| `as-zero`, `as-few` | The same, converted | `Type as name` |
+| `mql` | `colon-zero`, `colon-few` | Tutorial; tutorial with examples. Bindings are `name: Type` |
+| `mql` | `as-zero`, `as-few` | The same, with `Type as name` |
+| `compare` | `sql`, `cypher` | Schema and task, with no tutorial |
 
 ## Running it
 
-1. Choose current models from at least three vendors. Record each exact model ID, the date, and the settings (temperature, token limit).
-2. For each model and condition, send each prompt in a new conversation, with no tools and no other context. Save the whole reply as `responses/<model>/<condition>/<task>.txt`.
-3. Score. For each task that is wrong and has `feedback`, send that text back in the same conversation and save the reply as `<task>.2.txt`, then `<task>.3.txt`. Score again.
-4. Repeat the whole run at least three times; one sample per task says little.
-5. Publish the prompts, raw replies, scores, model IDs, and dates.
+1. Choose current models from at least three vendors.
+2. Set the keys for the vendors you use: `ANTHROPIC_API_KEY` (or sign in with `ant auth login`), `OPENAI_API_KEY`, `GEMINI_API_KEY`.
+3. See what would be sent. Without `--yes`, nothing is:
+
+```sh
+node research/evaluation/run-models.mjs --set mql --model anthropic:<id> --model openai:<id> --model google:<id>
+```
+
+4. Check the vendors' prices, then add `--yes`. For three models and three runs, `mql` is 576 requests before feedback and at most 1,728; `compare` is 288 and at most 864. Run one model with `--runs 1` first.
+5. Repeat with `--set compare`. Scoring Cypher needs a throwaway Neo4j (see below).
+6. Publish the prompts, raw replies, scores, model IDs, and dates. Each reply has a `.meta.json` beside it with the model that answered, why it stopped, and its token counts.
+
+Everything goes to `target/eval/`, which Git ignores; copy what you publish. A run that stops can be started again, and sends only what is missing.
+
+No fallback model is configured, so every reply is from the model named. A refusal is saved with its stop reason and scores as wrong; report how many there were.
+
+### Cypher scoring
+
+The check deletes all data, so it runs only against a local server, and only with `NEO4J_THROWAWAY=yes`. Set `NEO4J_URL` if it is not `http://localhost:7474`, and `NEO4J_PASSWORD`. First confirm the reference answers: `node spec/corpus/tasks/compare/compare.mjs cypher`.
 
 ## Reading the scores
 
@@ -40,7 +50,10 @@ cargo run -p manjo-ref --example eval -- score target/eval/responses
 ## Limits to state in the report
 
 - `Type as name` answers are converted to `name: Type` before they run, so error messages in that condition show the converted text. This biases its validator loop.
-- The Cypher/GQL and recursive SQL conditions are **not prepared**. They need matched tasks, fixtures on those engines, and reference solutions that someone has run there. Without them the report cannot compare languages.
+- MQL prompts carry a tutorial and SQL and Cypher prompts do not, because models already know those languages. The difference is part of the result, not noise.
+- The feedback differs: MQL returns its validator's diagnostic, SQL returns SQLite's error.
+- The **Cypher reference answers have not been run**. Task 10b needs property existence constraints, which not every Neo4j edition has; without them it is skipped.
+- Cypher answers use separate `MATCH` clauses, because one path pattern cannot use an edge twice and tasks 5 and 9a need that.
 - The tasks are few and were written by the same people as the language.
 - A validator message is not the only repair signal a real tool gives.
 
