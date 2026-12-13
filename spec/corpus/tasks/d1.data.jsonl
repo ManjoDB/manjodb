@@ -1,0 +1,14 @@
+{"next_node_id": 7, "next_edge_id": 8}
+{"node": "1", "type": "Service", "properties": {"key": "identity", "name": "Identity", "tier": 1}}
+{"node": "2", "type": "Service", "properties": {"key": "checkout", "name": "Checkout", "tier": 1}}
+{"node": "3", "type": "Service", "properties": {"key": "billing", "name": "Billing", "tier": 2}}
+{"node": "4", "type": "Service", "properties": {"key": "portal", "name": "Portal"}}
+{"node": "5", "type": "Team", "properties": {"key": "payments", "name": "Payments"}}
+{"node": "6", "type": "Team", "properties": {"key": "platform", "name": "Platform"}}
+{"edge": "1", "type": "DEPENDS_ON", "from": "2", "to": "1", "properties": {"environment": "prod", "source": "manifest", "observed_at_ms": 1000}}
+{"edge": "2", "type": "DEPENDS_ON", "from": "2", "to": "1", "properties": {"environment": "prod", "source": "tracing", "observed_at_ms": 2000}}
+{"edge": "3", "type": "DEPENDS_ON", "from": "3", "to": "1", "properties": {"environment": "prod", "source": "manifest", "observed_at_ms": 1000}}
+{"edge": "4", "type": "DEPENDS_ON", "from": "4", "to": "2", "properties": {"environment": "prod", "source": "tracing", "observed_at_ms": 2000}}
+{"edge": "5", "type": "OWNS", "from": "5", "to": "2"}
+{"edge": "6", "type": "OWNS", "from": "5", "to": "3"}
+{"edge": "7", "type": "OWNS", "from": "6", "to": "1"}

@@ -1,0 +1,430 @@
+{
+  "$comment": "The task set of plan Appendix C3, for people and models. See README.md.",
+  "tasks": [
+    {
+      "id": "t01",
+      "title": "Predict a simple lookup",
+      "kind": "predict",
+      "fixture": "reference",
+      "prompt": "Give the rows this query returns.",
+      "checks": [
+        {
+          "params": {},
+          "expect": [
+            [
+              "2",
+              25
+            ]
+          ]
+        }
+      ],
+      "reference": "find p: User\nwhere p.name = \"Alice\"\nshow p._id, p.age"
+    },
+    {
+      "id": "t02",
+      "title": "Lookup with a parameter",
+      "kind": "write_query",
+      "fixture": "reference",
+      "prompt": "Return the ID and name of every user older than the parameter `min_age`. Columns: user ID, name.",
+      "checks": [
+        {
+          "params": {
+            "min_age": 26
+          },
+          "expect": [
+            [
+              "1",
+              "George"
+            ]
+          ]
+        }
+      ],
+      "reference": "find p: User\nwhere p.age > $min_age\nshow p._id, p.name"
+    },
+    {
+      "id": "t03",
+      "title": "Outgoing relationship",
+      "kind": "write_query",
+      "fixture": "reference",
+      "prompt": "The parameter `id` is a user's ID. For each time that user records knowing someone, return that person's name and the year it started (`since`).",
+      "checks": [
+        {
+          "params": {
+            "id": "1"
+          },
+          "expect": [
+            [
+              "Alice",
+              2025
+            ],
+            [
+              "Alice",
+              2026
+            ],
+            [
+              "George",
+              2023
+            ],
+            [
+              "Bob",
+              null
+            ]
+          ]
+        }
+      ],
+      "reference": "find person: User\nwhere person._id = $id\nfollow person through k: KNOWS to friend: User\nshow friend.name, k.since"
+    },
+    {
+      "id": "t04",
+      "title": "Incoming relationship",
+      "kind": "write_query",
+      "fixture": "reference",
+      "prompt": "The parameter `id` is a user's ID. For each record of someone knowing that user, return the name of the one who knows them and the year (`since`).",
+      "checks": [
+        {
+          "params": {
+            "id": "1"
+          },
+          "expect": [
+            [
+              "Alice",
+              2024
+            ],
+            [
+              "George",
+              2023
+            ]
+          ]
+        }
+      ],
+      "reference": "find person: User\nwhere person._id = $id\nfollow person through k: KNOWS from other: User\nshow other.name, k.since"
+    },
+    {
+      "id": "t05",
+      "title": "Two hops and repeated names",
+      "kind": "predict",
+      "fixture": "reference",
+      "prompt": "Give the rows this query returns, with every repeat.",
+      "checks": [
+        {
+          "params": {
+            "id": "1"
+          },
+          "expect": [
+            [
+              "Alice",
+              "George"
+            ],
+            [
+              "Alice",
+              "George"
+            ],
+            [
+              "George",
+              "Alice"
+            ],
+            [
+              "George",
+              "Alice"
+            ],
+            [
+              "George",
+              "George"
+            ],
+            [
+              "George",
+              "Bob"
+            ]
+          ]
+        }
+      ],
+      "reference": "find person: User\nwhere person._id = $id\nfollow person through KNOWS to friend: User\nfollow friend through KNOWS to reached: User\nshow friend.name, reached.name"
+    },
+    {
+      "id": "t06",
+      "title": "Missing values and not",
+      "kind": "predict",
+      "fixture": "reference",
+      "prompt": "Give the rows this query returns.",
+      "checks": [
+        {
+          "params": {
+            "id": "1"
+          },
+          "expect": [
+            [
+              "George",
+              2023
+            ]
+          ]
+        }
+      ],
+      "reference": "find person: User\nwhere person._id = $id\nfollow person through k: KNOWS to friend: User\nwhere not (k.since >= 2025)\nshow friend.name, k.since"
+    },
+    {
+      "id": "t07",
+      "title": "A limit on the whole result",
+      "kind": "predict",
+      "fixture": "reference",
+      "prompt": "Give the rows this query returns. Note what `take 2` limits.",
+      "checks": [
+        {
+          "params": {},
+          "expect": [
+            [
+              "George",
+              "Alice"
+            ],
+            [
+              "George",
+              "Alice"
+            ]
+          ]
+        }
+      ],
+      "reference": "find p: User\nfollow p through KNOWS to f: User\nshow p.name, f.name\ntake 2"
+    },
+    {
+      "id": "t08",
+      "title": "Add a branch",
+      "kind": "write_query",
+      "fixture": "reference",
+      "prompt": "Change this query so that each row also has the name of the company the starting user works at. Columns: friend's name, year, company name.",
+      "checks": [
+        {
+          "params": {
+            "id": "1"
+          },
+          "expect": [
+            [
+              "Alice",
+              2025,
+              "Manjo"
+            ],
+            [
+              "Alice",
+              2026,
+              "Manjo"
+            ],
+            [
+              "George",
+              2023,
+              "Manjo"
+            ],
+            [
+              "Bob",
+              null,
+              "Manjo"
+            ]
+          ]
+        }
+      ],
+      "reference": "find person: User\nwhere person._id = $id\nfollow person through w: WORKS_AT to company: Company\nfollow person through k: KNOWS to friend: User\nshow friend.name, k.since, company.name",
+      "given": "find person: User\nwhere person._id = $id\nfollow person through k: KNOWS to friend: User\nshow friend.name, k.since"
+    },
+    {
+      "id": "t09a",
+      "title": "Repair an alias error",
+      "kind": "write_query",
+      "fixture": "reference",
+      "prompt": "This query is meant to return the names of the people known by the people that user `id` knows, one column. Repair it.",
+      "checks": [
+        {
+          "params": {
+            "id": "1"
+          },
+          "expect": [
+            [
+              "George"
+            ],
+            [
+              "George"
+            ],
+            [
+              "Alice"
+            ],
+            [
+              "Alice"
+            ],
+            [
+              "George"
+            ],
+            [
+              "Bob"
+            ]
+          ]
+        }
+      ],
+      "reference": "find person: User\nwhere person._id = $id\nfollow person through k: KNOWS to friend: User\nfollow friend through KNOWS to other: User\nshow other.name",
+      "given": "find person: User\nwhere person._id = $id\nfollow person through k: KNOWS to friend: User\nfollow k through KNOWS to other: User\nshow other.name"
+    },
+    {
+      "id": "t09b",
+      "title": "Repair a direction error",
+      "kind": "write_query",
+      "fixture": "reference",
+      "prompt": "This query is meant to return the names of the employees of the company that user `id` works at. One column. Repair it.",
+      "checks": [
+        {
+          "params": {
+            "id": "1"
+          },
+          "expect": [
+            [
+              "George"
+            ],
+            [
+              "Alice"
+            ]
+          ]
+        }
+      ],
+      "reference": "find person: User\nwhere person._id = $id\nfollow person through WORKS_AT to company: Company\nfollow company through WORKS_AT from colleague: User\nshow colleague.name",
+      "given": "find person: User\nwhere person._id = $id\nfollow person through WORKS_AT to company: Company\nfollow company through WORKS_AT to colleague: User\nshow colleague.name"
+    },
+    {
+      "id": "t09c",
+      "title": "Repair a grouping error",
+      "kind": "write_query",
+      "fixture": "reference",
+      "prompt": "This query is meant to return the names of users who are older than 26, or younger than 26 and called Alice. One column. Repair it.",
+      "checks": [
+        {
+          "params": {},
+          "expect": [
+            [
+              "George"
+            ],
+            [
+              "Alice"
+            ]
+          ]
+        }
+      ],
+      "reference": "find p: User\nwhere p.age > 26 or (p.age < 26 and p.name = \"Alice\")\nshow p.name",
+      "given": "find p: User\nwhere p.age > 26 or p.age < 26 and p.name = \"Alice\"\nshow p.name"
+    },
+    {
+      "id": "t10a",
+      "title": "Create and link",
+      "kind": "write",
+      "fixture": "reference",
+      "prompt": "Create a user named Dana and record that Dana knows the user whose ID is the parameter `alice_id`.",
+      "checks": [
+        {
+          "params": {
+            "alice_id": "2"
+          }
+        },
+        {
+          "params": {
+            "alice_id": "4"
+          }
+        }
+      ],
+      "reference": "write\n  add dana: User\n  set dana.name = \"Dana\"\n  node alice: User by _id = $alice_id\n  connect dana through k: KNOWS to alice\nend"
+    },
+    {
+      "id": "t10b",
+      "title": "Predict a rollback",
+      "kind": "predict",
+      "fixture": "reference",
+      "prompt": "This document is run with `alice_id` = \"2\". Then the query below runs. Give the query's rows.",
+      "checks": [
+        {
+          "params": {
+            "alice_id": "2"
+          },
+          "expect": [
+            [
+              "1"
+            ],
+            [
+              "2"
+            ],
+            [
+              "3"
+            ]
+          ]
+        }
+      ],
+      "reference": "write\n  add dana: User\n  node alice: User by _id = $alice_id\n  connect dana through k: KNOWS to alice\nend",
+      "then": "find p: User\nshow p._id"
+    },
+    {
+      "id": "t11",
+      "title": "Compare and set",
+      "kind": "write",
+      "fixture": "reference",
+      "prompt": "Set the age of the user whose ID is the parameter `id` to 31, but only if it is 30 now. If it is not, the whole request must fail.",
+      "checks": [
+        {
+          "params": {
+            "id": "1"
+          }
+        },
+        {
+          "params": {
+            "id": "2"
+          }
+        }
+      ],
+      "reference": "write\n  node u: User by _id = $id\n  require u.age = 30\n  set u.age = 31\nend"
+    },
+    {
+      "id": "t12",
+      "title": "Consumers of a service",
+      "kind": "write_query",
+      "fixture": "d1",
+      "prompt": "`DEPENDS_ON` points from a service to the service it depends on. For the service whose key is the parameter `service_key`, list each recorded dependency on it by a service that has an owning team. Columns: consumer's name, owner's name, the dependency's ID.",
+      "checks": [
+        {
+          "params": {
+            "service_key": "identity"
+          },
+          "expect": [
+            [
+              "Checkout",
+              "Payments",
+              "1"
+            ],
+            [
+              "Checkout",
+              "Payments",
+              "2"
+            ],
+            [
+              "Billing",
+              "Payments",
+              "3"
+            ]
+          ]
+        }
+      ],
+      "reference": "find dependency: Service\nwhere dependency.key = $service_key\nfollow dependency through link: DEPENDS_ON from consumer: Service\nfollow consumer through OWNS from owner: Team\nshow consumer.name, owner.name, link._id"
+    },
+    {
+      "id": "t13",
+      "title": "Two stages downstream",
+      "kind": "write_query",
+      "fixture": "d2",
+      "prompt": "For the dataset whose key is the parameter `dataset_key`, follow the data two stages downstream: a job that reads it and the dataset that job writes, then a job that reads that and the dataset it writes. Columns: first job's name, first dataset's key, second job's name, second dataset's key.",
+      "checks": [
+        {
+          "params": {
+            "dataset_key": "raw_orders"
+          },
+          "expect": [
+            [
+              "Clean orders",
+              "clean_orders",
+              "Aggregate revenue",
+              "revenue_mart"
+            ]
+          ]
+        }
+      ],
+      "reference": "find source: Dataset\nwhere source.key = $dataset_key\nfollow source through READS from first: Job\nfollow first through WRITES to middle: Dataset\nfollow middle through READS from second: Job\nfollow second through WRITES to last: Dataset\nshow first.name, middle.key, second.name, last.key"
+    }
+  ]
+}

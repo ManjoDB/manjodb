@@ -7,6 +7,7 @@ Queries and migrations, and what each one must do. The oracle (`manjo-ref`) runs
 | `reference/schema.json`, `reference/data.jsonl` | The fixture of plan Appendix A3. The first data line sets the ID counters |
 | `reference/cases/<name>.manjoql` + `.json` | `q` reads and `w` writes (Appendix A3), `d` diagnostics (Appendix A4) |
 | `reference/migrations.json` | Migrations against the fixture (RFC-0003 §4, plan Appendix B3) |
+| `tasks/` | The task set for the language studies (plan Appendix C3) |
 | `schemas/` | The schemas of the two reference applications (plan Appendix D1, D2) |
 | `schema-documents.json` | Schema documents that must be accepted or refused (RFC-0003) |
 

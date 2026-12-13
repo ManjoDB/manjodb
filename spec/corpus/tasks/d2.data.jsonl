@@ -1,0 +1,14 @@
+{"next_node_id": 8, "next_edge_id": 7}
+{"node": "1", "type": "Dataset", "properties": {"key": "raw_orders"}}
+{"node": "2", "type": "Dataset", "properties": {"key": "clean_orders"}}
+{"node": "3", "type": "Dataset", "properties": {"key": "revenue_mart"}}
+{"node": "4", "type": "Job", "properties": {"key": "clean", "name": "Clean orders"}}
+{"node": "5", "type": "Job", "properties": {"key": "aggregate", "name": "Aggregate revenue"}}
+{"node": "6", "type": "Job", "properties": {"key": "audit", "name": "Audit orders"}}
+{"node": "7", "type": "Dashboard", "properties": {"key": "revenue", "name": "Revenue"}}
+{"edge": "1", "type": "READS", "from": "4", "to": "1"}
+{"edge": "2", "type": "WRITES", "from": "4", "to": "2"}
+{"edge": "3", "type": "READS", "from": "5", "to": "2"}
+{"edge": "4", "type": "WRITES", "from": "5", "to": "3"}
+{"edge": "5", "type": "READS", "from": "6", "to": "2"}
+{"edge": "6", "type": "USES", "from": "7", "to": "3"}
