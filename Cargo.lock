@@ -225,6 +225,8 @@ name = "manjo-mql"
 version = "0.0.0"
 dependencies = [
  "manjo-core",
+ "proptest",
+ "serde_json",
 ]
 
 [[package]]
