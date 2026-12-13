@@ -1,0 +1,6 @@
+[
+  { "sourceTag": "seam:engine", "onlyDependOnLibsWithTags": ["seam:engine", "seam:spec"] },
+  { "sourceTag": "seam:typescript", "onlyDependOnLibsWithTags": ["seam:typescript", "seam:spec"] },
+  { "sourceTag": "seam:spec", "onlyDependOnLibsWithTags": ["seam:spec"] },
+  { "sourceTag": "seam:tools", "onlyDependOnLibsWithTags": ["seam:tools"] }
+]
