@@ -23,7 +23,7 @@ RFC-0005 (values and errors) ─► corpus
 - [x] **T5. RFC-0005: protocol v1, values and errors first.** Drafted: [`0005-protocol-v1-values-errors.md`](0005-protocol-v1-values-errors.md). Covers §13.4 and §13.6: value tags, error shape, `spec/errors.json` entries. Endpoints can wait for M5. Accepted 2026-12-13.
 - [x] **T6. Corpus seed** in `spec/corpus/`: the A3 schema and data as JSONL; queries Q1–Q9 and W1–W3 as `.manjoql` files with expected rows worked out by hand; extend `spec/validate.mjs` to check that each query has an expected file and each row only uses its query's columns. The check is written first and must fail on a planted mistake. Done 2026-12-13.
 
-- [ ] **T7. Gate thresholds** (§26). Drafted: [`0006-gate-thresholds.md`](0006-gate-thresholds.md). Done when accepted, before any pilot or experiment data is collected.
+- [x] **T7. Gate thresholds** (§26). Drafted: [`0006-gate-thresholds.md`](0006-gate-thresholds.md). Accepted 2026-12-14, before any pilot or experiment data was collected.
 
 ## Done
 
