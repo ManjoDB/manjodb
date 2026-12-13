@@ -1,0 +1,2 @@
+find User as p
+show p.name

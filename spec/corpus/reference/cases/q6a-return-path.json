@@ -1,0 +1,5 @@
+{
+  "runs": [
+    {"params": {"id": "1"}, "expect": {"rows": [{"friend_id": "2", "friend_name": "Alice"}, {"friend_id": "2", "friend_name": "Alice"}, {"friend_id": "1", "friend_name": "George"}], "has_more": false}}
+  ]
+}

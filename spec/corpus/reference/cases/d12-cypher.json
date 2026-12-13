@@ -1,0 +1,5 @@
+{
+  "runs": [
+    {"params": {}, "expect": {"error": "cypher_syntax", "line": 2}}
+  ]
+}

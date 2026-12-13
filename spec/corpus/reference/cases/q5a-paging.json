@@ -1,0 +1,6 @@
+{
+  "runs": [
+    {"params": {"id": "1"}, "expect": {"rows": [{"friend_id": "2", "friend_name": "Alice", "k_id": "7", "k_since": 2025}, {"friend_id": "2", "friend_name": "Alice", "k_id": "8", "k_since": 2026}], "has_more": true}},
+    {"mql": "find person: User\nwhere person._id = $id\nfollow person through k: KNOWS to friend: User\nshow friend._id, friend.name, k._id, k.since\ntake 2 after $cursor", "params": {"id": "1", "cursor": {"$cursor_of_run": 1}}, "expect": {"rows": [{"friend_id": "1", "friend_name": "George", "k_id": "10", "k_since": 2023}, {"friend_id": "3", "friend_name": "Bob", "k_id": "11", "k_since": null}], "has_more": false}}
+  ]
+}

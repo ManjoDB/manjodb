@@ -1,0 +1,4 @@
+write
+  node p: User by name = "George"
+  set p.age = 1
+end

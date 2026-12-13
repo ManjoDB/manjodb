@@ -1,0 +1,5 @@
+{
+  "runs": [
+    {"params": {}, "expect": {"error": "endpoint_not_allowed", "line": 2}}
+  ]
+}

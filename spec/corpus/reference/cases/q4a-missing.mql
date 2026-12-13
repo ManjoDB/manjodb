@@ -1,0 +1,5 @@
+find person: User
+where person._id = $id
+follow person through k: KNOWS to friend: User
+where k.since is missing
+show friend._id, friend.name, k._id, k.since

@@ -1,0 +1,5 @@
+{
+  "runs": [
+    {"params": {"name": null}, "expect": {"error": "null_parameter"}}
+  ]
+}

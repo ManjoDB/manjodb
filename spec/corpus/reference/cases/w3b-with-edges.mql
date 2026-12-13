@@ -1,0 +1,4 @@
+write
+  node george: User by _id = $id
+  remove node george with edges
+end

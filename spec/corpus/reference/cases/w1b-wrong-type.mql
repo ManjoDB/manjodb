@@ -1,0 +1,7 @@
+write
+  add dana: User
+  set dana.name = "Dana"
+  node alice: User by _id = $alice_id
+  connect dana through k: KNOWS to alice
+  show dana._id, k._id
+end

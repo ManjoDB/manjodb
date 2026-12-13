@@ -1,0 +1,5 @@
+{
+  "runs": [
+    {"params": {}, "expect": {"error": "type_first_binding", "line": 1}}
+  ]
+}

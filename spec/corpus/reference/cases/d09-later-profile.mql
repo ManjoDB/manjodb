@@ -1,0 +1,3 @@
+find p: User
+show p.name
+order by p.name

@@ -1,0 +1,2 @@
+find p: User
+show p.name as x, p.age as x

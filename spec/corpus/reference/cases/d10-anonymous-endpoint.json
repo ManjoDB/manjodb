@@ -1,0 +1,5 @@
+{
+  "runs": [
+    {"params": {}, "expect": {"error": "anonymous_endpoint", "line": 2}}
+  ]
+}

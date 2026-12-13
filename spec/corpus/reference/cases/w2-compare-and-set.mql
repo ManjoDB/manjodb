@@ -1,0 +1,5 @@
+write
+  node u: User by _id = $id
+  require u.age = 30
+  set u.age = 31
+end

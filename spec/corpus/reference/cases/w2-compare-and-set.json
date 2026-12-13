@@ -1,0 +1,7 @@
+{
+  "runs": [
+    {"request": "first", "params": {"id": "1"}, "expect": {"rows": [], "counts": {"nodes": {"User": {"created": 0, "updated": 1, "removed": 0}}}}},
+    {"request": "second", "params": {"id": "1"}, "expect": {"error": "requirement_failed", "unchanged": true}},
+    {"request": "first", "params": {"id": "1"}, "expect": {"replayed": true, "unchanged": true}}
+  ]
+}

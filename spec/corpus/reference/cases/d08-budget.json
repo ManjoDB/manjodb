@@ -1,0 +1,5 @@
+{
+  "runs": [
+    {"params": {"id": "1"}, "expect": {"error": "budget_exceeded"}, "limits": {"examined_edges": 2}}
+  ]
+}

@@ -1,0 +1,5 @@
+{
+  "runs": [
+    {"params": {}, "expect": {"rows": [{"person_id": "1", "person_name": "George"}], "has_more": false}}
+  ]
+}
