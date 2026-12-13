@@ -167,7 +167,7 @@ The fingerprint scheme byte and the record version bytes allow change. Receipts 
 | --- | --- |
 | Plan §11.5 | Request IDs are UUIDv7; expired IDs are refused; `GET` can answer `pending` |
 | RFC-0001 §6.1 | Add `receipt_floor`, a `u64` millisecond time |
-| RFC-0002 §13 | Its `commit_seq` question is answered by §4 |
+| RFC-0002 §14 | Its `commit_seq` question is answered by §4 |
 
 ## 15. Open questions
 
