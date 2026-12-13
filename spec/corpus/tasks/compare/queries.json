@@ -1,0 +1,198 @@
+{
+  "t01": {
+    "sql": {
+      "reference": "select id, age from users where name = 'Alice'"
+    },
+    "cypher": {
+      "reference": "MATCH (p:User) WHERE p.name = \"Alice\" RETURN p.id, p.age"
+    }
+  },
+  "t02": {
+    "sql": {
+      "reference": "select id, name from users where age > :min_age"
+    },
+    "cypher": {
+      "reference": "MATCH (p:User) WHERE p.age > $min_age RETURN p.id, p.name"
+    }
+  },
+  "t03": {
+    "sql": {
+      "reference": "select f.name, k.since from knows k join users f on f.id = k.to_id where k.from_id = :id"
+    },
+    "cypher": {
+      "reference": "MATCH (p:User {id: $id})-[k:KNOWS]->(f:User) RETURN f.name, k.since"
+    }
+  },
+  "t04": {
+    "sql": {
+      "reference": "select o.name, k.since from knows k join users o on o.id = k.from_id where k.to_id = :id"
+    },
+    "cypher": {
+      "reference": "MATCH (p:User {id: $id})<-[k:KNOWS]-(o:User) RETURN o.name, k.since"
+    }
+  },
+  "t05": {
+    "sql": {
+      "reference": "select f.name, r.name from knows k1 join users f on f.id = k1.to_id join knows k2 on k2.from_id = f.id join users r on r.id = k2.to_id where k1.from_id = :id"
+    },
+    "cypher": {
+      "reference": "MATCH (p:User {id: $id})-[:KNOWS]->(f:User) MATCH (f)-[:KNOWS]->(r:User) RETURN f.name, r.name"
+    }
+  },
+  "t06": {
+    "sql": {
+      "reference": "select f.name, k.since from knows k join users f on f.id = k.to_id where k.from_id = :id and not (k.since >= 2025)"
+    },
+    "cypher": {
+      "reference": "MATCH (p:User {id: $id})-[k:KNOWS]->(f:User) WHERE NOT (k.since >= 2025) RETURN f.name, k.since"
+    }
+  },
+  "t07": {
+    "sql": {
+      "reference": "select p.name, f.name from knows k join users p on p.id = k.from_id join users f on f.id = k.to_id order by k.id limit 2"
+    },
+    "cypher": {
+      "reference": "MATCH (p:User)-[k:KNOWS]->(f:User) RETURN p.name, f.name ORDER BY k.id LIMIT 2"
+    }
+  },
+  "t08": {
+    "sql": {
+      "reference": "select f.name, k.since, c.name from works_at w join companies c on c.id = w.to_id join knows k on k.from_id = w.from_id join users f on f.id = k.to_id where w.from_id = :id",
+      "given": "select f.name, k.since from knows k join users f on f.id = k.to_id where k.from_id = :id"
+    },
+    "cypher": {
+      "reference": "MATCH (p:User {id: $id})-[:WORKS_AT]->(c:Company) MATCH (p)-[k:KNOWS]->(f:User) RETURN f.name, k.since, c.name",
+      "given": "MATCH (p:User {id: $id})-[k:KNOWS]->(f:User) RETURN f.name, k.since"
+    }
+  },
+  "t09a": {
+    "sql": {
+      "reference": "select r.name from knows k1 join users f on f.id = k1.to_id join knows k2 on k2.from_id = f.id join users r on r.id = k2.to_id where k1.from_id = :id",
+      "given": "select r.name from knows k1 join users f on f.id = k1.to_id join knows k2 on k2.from_id = k1.id join users r on r.id = k2.to_id where k1.from_id = :id"
+    },
+    "cypher": {
+      "reference": "MATCH (p:User {id: $id})-[:KNOWS]->(f:User) MATCH (f)-[:KNOWS]->(r:User) RETURN r.name",
+      "given": "MATCH (p:User {id: $id})-[k:KNOWS]->(f:User) MATCH (k)-[:KNOWS]->(r:User) RETURN r.name"
+    }
+  },
+  "t09b": {
+    "sql": {
+      "reference": "select u.name from works_at mine join works_at theirs on theirs.to_id = mine.to_id join users u on u.id = theirs.from_id where mine.from_id = :id",
+      "given": "select u.name from works_at mine join works_at theirs on theirs.to_id = mine.from_id join users u on u.id = theirs.from_id where mine.from_id = :id"
+    },
+    "cypher": {
+      "reference": "MATCH (p:User {id: $id})-[:WORKS_AT]->(c:Company) MATCH (c)<-[:WORKS_AT]-(u:User) RETURN u.name",
+      "given": "MATCH (p:User {id: $id})-[:WORKS_AT]->(c:Company) MATCH (c)-[:WORKS_AT]->(u:User) RETURN u.name"
+    }
+  },
+  "t09c": {
+    "sql": {
+      "reference": "select name from users where age > 26 or (age < 26 and name = 'Alice')",
+      "given": "select name from users where (age > 26 or age < 26) and name = 'Alice'"
+    },
+    "cypher": {
+      "reference": "MATCH (p:User) WHERE p.age > 26 OR (p.age < 26 AND p.name = \"Alice\") RETURN p.name",
+      "given": "MATCH (p:User) WHERE (p.age > 26 OR p.age < 26) AND p.name = \"Alice\" RETURN p.name"
+    }
+  },
+  "t10a": {
+    "sql": {
+      "reference": [
+        "insert into users (name) values ('Dana')",
+        "insert into knows (from_id, to_id) values (last_insert_rowid(), :alice_id)"
+      ],
+      "succeeds": [
+        true,
+        false
+      ],
+      "after": {
+        "query": "select u.name from users d join knows k on k.from_id = d.id join users u on u.id = k.to_id where d.name = 'Dana'",
+        "rows": [
+          [
+            "Alice"
+          ]
+        ]
+      }
+    },
+    "cypher": {
+      "reference": "OPTIONAL MATCH (alice:User {id: $alice_id}) CREATE (dana:User {name: \"Dana\"}) CREATE (dana)-[:KNOWS]->(alice)",
+      "succeeds": [
+        true,
+        false
+      ],
+      "after": {
+        "query": "MATCH (:User {name: \"Dana\"})-[:KNOWS]->(u:User) RETURN u.name",
+        "rows": [
+          [
+            "Alice"
+          ]
+        ]
+      }
+    }
+  },
+  "t10b": {
+    "sql": {
+      "reference": [
+        "insert into users (age) values (null)",
+        "insert into knows (from_id, to_id) values (last_insert_rowid(), :alice_id)"
+      ],
+      "then": "select id from users"
+    },
+    "cypher": {
+      "reference": "OPTIONAL MATCH (alice:User {id: $alice_id}) CREATE (dana:User) CREATE (dana)-[:KNOWS]->(alice)",
+      "then": "MATCH (p:User) RETURN p.id",
+      "needs": "property existence constraints"
+    }
+  },
+  "t11": {
+    "sql": {
+      "reference": [
+        "update users set age = 31 where id = :id and age = 30",
+        "insert into require_true (ok) values (changes() = 1)"
+      ],
+      "succeeds": [
+        true,
+        false
+      ],
+      "after": {
+        "query": "select age from users where id = 1",
+        "rows": [
+          [
+            31
+          ]
+        ]
+      }
+    },
+    "cypher": {
+      "reference": "MATCH (u:User {id: $id}) SET u.age = CASE WHEN u.age = 30 THEN 31 ELSE 1 / 0 END",
+      "succeeds": [
+        true,
+        false
+      ],
+      "after": {
+        "query": "MATCH (u:User {id: 1}) RETURN u.age",
+        "rows": [
+          [
+            31
+          ]
+        ]
+      }
+    }
+  },
+  "t12": {
+    "sql": {
+      "reference": "select c.name, t.name, d.id from services s join depends_on d on d.to_id = s.id join services c on c.id = d.from_id join owns o on o.to_id = c.id join teams t on t.id = o.from_id where s.key = :service_key"
+    },
+    "cypher": {
+      "reference": "MATCH (s:Service {key: $service_key})<-[d:DEPENDS_ON]-(c:Service) MATCH (c)<-[:OWNS]-(t:Team) RETURN c.name, t.name, d.id"
+    }
+  },
+  "t13": {
+    "sql": {
+      "reference": "select a.name, m.key, b.name, l.key from datasets s join reads r1 on r1.to_id = s.id join jobs a on a.id = r1.from_id join writes w1 on w1.from_id = a.id join datasets m on m.id = w1.to_id join reads r2 on r2.to_id = m.id join jobs b on b.id = r2.from_id join writes w2 on w2.from_id = b.id join datasets l on l.id = w2.to_id where s.key = :dataset_key"
+    },
+    "cypher": {
+      "reference": "MATCH (s:Dataset {key: $dataset_key})<-[:READS]-(a:Job) MATCH (a)-[:WRITES]->(m:Dataset) MATCH (m)<-[:READS]-(b:Job) MATCH (b)-[:WRITES]->(l:Dataset) RETURN a.name, m.key, b.name, l.key"
+    }
+  }
+}

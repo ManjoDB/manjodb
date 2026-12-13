@@ -11,4 +11,4 @@ Each task is test-first and ends with `pnpm check` passing. A task that finds a 
 - [x] **T5. Read evaluator** (M1.5) in `manjo-ref`. Done when the corpus reads pass.
 - [x] **T6. Write evaluator** (M1.6). Done when the corpus writes, and the migration cases that need no disk, pass.
 - [x] **T7. Tooling** (M1.7): fixture loader, `manjo validate`, `manjo run --fixture`. Done when one command runs a query on sample data.
-- [ ] **T8. Evaluation** (M1.8): the formative study and the LLM evaluation. Needs participants, so only the owner can finish it. The task set, study protocol, and model-evaluation tool are ready (`research/evaluation/`, `spec/corpus/tasks/`). Neither study has been run, and the Cypher/SQL comparison conditions are not written.
+- [ ] **T8. Evaluation** (M1.8): the formative study and the LLM evaluation. Needs participants, so only the owner can finish it. The task set, study protocol, and model-evaluation tool are ready (`research/evaluation/`, `spec/corpus/tasks/`). Neither study has been run. SQL comparison tasks are checked on SQLite; the Cypher ones have not been run.

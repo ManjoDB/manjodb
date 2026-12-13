@@ -47,7 +47,27 @@ Block A: t01, t03, t05, t07, t09a, t10a, t11, t12. Block B: t02, t04, t06, t08, 
 cargo run -p manjo-ref --example eval -- convert answer.manjoql converted.manjoql
 ```
 
-The comparison with Cypher/GQL and recursive SQL (gate P2c) is **not prepared**: it needs matched tasks on those engines.
+## Comparison with SQL and Cypher (gate P2c)
+
+A second session, at least a week after the first, with the same people. Each does one block in MQL (`name: Type`) and the other in the one of SQL or Cypher they say they know better.
+
+| Participant | First | Second |
+| --- | --- | --- |
+| 1, 5, 9 | MQL, block A | SQL or Cypher, block B |
+| 2, 6, 10 | SQL or Cypher, block A | MQL, block B |
+| 3, 7, 11 | MQL, block B | SQL or Cypher, block A |
+| 4, 8, 12 | SQL or Cypher, block B | MQL, block A |
+
+The tasks, data, and answers for the other two languages are in [`spec/corpus/tasks/compare/`](../../spec/corpus/tasks/compare/). Participants load the files written by:
+
+```sh
+node spec/corpus/tasks/compare/compare.mjs fixtures target/eval/fixtures
+```
+
+The answers are SQLite's dialect. Participants who know another one should be told so, and given its reference for the functions they miss. No task needs recursion, so this compares joins, not recursive queries.
+
+Have the invitation and consent form in [study-consent.md](study-consent.md) checked first, and record each task as one row of [study-recording.csv](study-recording.csv).
+
 
 ## Record for each task
 
