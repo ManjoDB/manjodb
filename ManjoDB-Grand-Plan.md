@@ -4,7 +4,9 @@
 >
 > The architectural source of truth for ManjoDB: a single-node, graph-native database for applications that must answer *what is connected to what, and why*. This plan covers the product thesis, graph model, schema system, MQL, execution, storage, transactions, server protocol, SDKs, CLI, AI-native tooling, operations, testing, roadmap, and the research tracks that are deliberately *not* on the critical path.
 
-**Revision:** 4.8 — 2026-12-13. Revision 4.8 corrects errors and dates found by checking the plan against the repository and its sources: the sample result in §8.8 and the sample schema in §7.2, the unique-index key (§12), the `spec/` paths, `commit_seq` in write receipts, the SDK retry rule, and the repository tree (§5.4). It brings redb, PostgreSQL 19, and GQL up to date (Appendix G), and records M0 progress (§25.2).
+**Revision:** 4.9 — 2026-12-13. Revision 4.9 applies what RFC-0002 settled: default output keys can collide, quoted names need `as`, the `removed_object` failure, and budget outcomes in differential tests.
+
+Revision 4.8, 2026-12-13, Revision 4.8 corrects errors and dates found by checking the plan against the repository and its sources: the sample result in §8.8 and the sample schema in §7.2, the unique-index key (§12), the `spec/` paths, `commit_seq` in write receipts, the SDK retry rule, and the repository tree (§5.4). It brings redb, PostgreSQL 19, and GQL up to date (Appendix G), and records M0 progress (§25.2).
 
 Revision 4.7 replaces the community Rust plugin for Nx with a local one and adds the repository scaffold ([RFC-0000](rfcs/0000-repository-layout.md), §5.4). Revision 4.6 (2026-11-15) records where SDKs and bindings live (§14.1; [`research/monorepo-structure.md`](research/monorepo-structure.md) §3.5). Revision 4.5 (the same day) adds `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, and `SECURITY.md` (§29). Revision 4.4 (the same day) records the license decision, Apache-2.0 (§29). Revision 4.3 (the same day) adopts Nx as the monorepo tool (§5.4). Revision 4.2 (the same day) added competitive, scaling, and adoption research, and four small architecture proposals (listed below). Revision 4.1 (2026-10-03) made three language changes:
 
@@ -734,8 +736,8 @@ The response below is for query Q1 on the Appendix A3 fixture, with `show friend
 
 - **Rows are flat records.**
 - **Default output keys.** The default key is `<binding>_<property>`. Metadata drops its leading underscore: `friend._id` becomes `friend_id`, and `k._type` becomes `k_type`.
-  - Binding names are unique, so default keys never collide across bindings. Every default key is also a valid identifier in the SDK languages, which matters for code generation (§14.5).
-  - **Rare collision:** a user property literally named `id` projected alongside `_id` on the same binding. That is a binding error that suggests `as`.
+  - Every output key is a valid identifier, which matters for code generation (§14.5). A quoted property name that is not an identifier therefore needs `as`.
+  - **Collisions:** two fields can give one key, for example a property named `id` next to `_id`, or `a_b.c` next to `a.b_c`. That is a binding error that suggests `as`.
 - **`as` renames a column.** `show friend.name as name` gives a custom key, which must also be unique.
 - **Keys do not depend on context.** Adding a binding to a query never renames existing columns.
 - **`columns` comes from the query signature** (§14.5). It states each column's kind and whether it can be missing.
@@ -769,7 +771,7 @@ end
 | `set x.p = v, …` | Assigns non-null values. The kind is checked against the declaration. |
 | `clear x.p, …` | Removes properties. Clearing a missing property is a no-op. Clearing a required property fails at the deferred check. |
 | `require P` | Evaluates `P` against the transaction's current state, including earlier steps. If it is not true, the whole document aborts with a typed `requirement_failed` conflict that names the statement. |
-| `remove edge e` / `remove node x [with edges]` | Deletes. A removed alias cannot be used later. |
+| `remove edge e` / `remove node x [with edges]` | Deletes. A removed alias cannot be used later. Using another alias of a removed object fails with `removed_object`. |
 | `show …` | Optional and last. Projects one row from the surviving bindings. |
 
 **`require` replaces revision 3's separate guarded-update design.** Compare-and-set is an ordinary predicate checked in the same transaction as the update:
@@ -989,7 +991,7 @@ Every optimization is checked against the reference evaluator, in randomized dif
 - **default order and keyset positions**: anything that reorders must re-sort before `Limit`;
 - **three-valued filter results**: for example, `not` cannot be pushed through a comparison in a way that would turn unknown into true;
 - **the position of filters relative to optional expansion** (v0.2): a local `when` predicate is not the same as a later `where` (Appendix E1);
-- **the all-or-nothing budget behavior.**
+- **the all-or-nothing budget behavior.** Whether a request exceeds a budget may differ, because implementations stop at different points; differential tests compare results only when both succeed.
 
 ### 9.6 `explain` and `profile`
 
@@ -2340,6 +2342,8 @@ The detailed track table follows.
 ## Appendix A — MQL v0.1 reference
 
 ### A1. Grammar (`mql.v0_1`)
+
+The normative grammar is [`spec/mql/mql.ebnf`](spec/mql/mql.ebnf), which adds signed numbers and the token rules to the summary below.
 
 ```ebnf
 Document     = Read | Write ;

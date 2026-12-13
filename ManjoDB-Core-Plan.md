@@ -1,6 +1,6 @@
 # ManjoDB core: the grand implementation plan
 
-**Status:** proposed, 2026-12-13. **Spec:** [`ManjoDB-Grand-Plan.md`](ManjoDB-Grand-Plan.md) (revision 4.8); section numbers below (§) refer to it. **Informed by:** every note in [`research/`](research/).
+**Status:** proposed, 2026-12-13. **Spec:** [`ManjoDB-Grand-Plan.md`](ManjoDB-Grand-Plan.md) (revision 4.9); section numbers below (§) refer to it. **Informed by:** every note in [`research/`](research/).
 
 This plan says in what order the core gets built, what proves each step, and where it can change course. It does not restate the semantics: the spec owns them. It is not a task list either: each stage gets its own task-level plan when it starts (see [Plans to write](#10-plans-to-write)).
 
