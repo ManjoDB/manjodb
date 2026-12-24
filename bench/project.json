@@ -1,6 +1,18 @@
 {
   "name": "bench",
-  "tags": [
-    "scope:bench"
-  ]
+  "tags": ["scope:bench"],
+  "implicitDependencies": ["manjo", "spec"],
+  "targets": {
+    "test": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": [
+        "{projectRoot}/**/*",
+        "{workspaceRoot}/spec/corpus/schemas/*",
+        "{workspaceRoot}/crates/**/*",
+        "{workspaceRoot}/Cargo.lock"
+      ],
+      "options": { "command": "node --test \"bench/**/*.test.mjs\"", "cwd": "{workspaceRoot}" }
+    }
+  }
 }
