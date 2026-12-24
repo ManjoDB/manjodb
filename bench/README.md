@@ -1,5 +1,8 @@
 # bench
 
-The benchmark harness and the PostgreSQL baselines (plan §23).
+The datasets, the benchmark harness, and the PostgreSQL baselines (plan §23).
 
-**Status:** placeholder. Content arrives in milestone M2.
+| Path | Status |
+| --- | --- |
+| [`datasets/`](datasets/) | Generators for the two reference applications |
+| Harness and baselines | Not started. They wait for the [reference tasks](../research/product-proof/reference-tasks.md) to be frozen |

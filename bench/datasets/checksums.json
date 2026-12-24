@@ -1,0 +1,12 @@
+{
+  "d1": {
+    "adversarial": "dbd7c2b234b76dcda877849851733b52370aaa20f3025060eb97dccfdcdb602c",
+    "medium": "ff082e49618c434a7e40f8d6480a85ce8a8058d448d14ac5cd82e069c1e81c10",
+    "small": "e25df82d523ef18e3cfe1f40ec06f06c2ae1bf611042aa28ef17981caccaacc3"
+  },
+  "d2": {
+    "adversarial": "9a0b108384fa2773d94e096a279f1f26475b6d3516d786251babfda1e49bd804",
+    "medium": "2ebcc5d79b6bcaacbb5bb97580f443b85f72a2dce56e07b445ad01b80b263ece",
+    "small": "a0e2633554b0b823dd1c4eb98c88ec26b52c79e502dfe3f723ed93a56fe15504"
+  }
+}

@@ -45,7 +45,8 @@ Write your own `.manjoql` file and run it the same way. A `write … end` block 
 | [`research/`](research/) | Research notes: MQL syntax, repository structure, the competitive landscape, the scaling path, and adoption strategy |
 | [`crates/`](crates/) | Rust crates: the query language and the in-memory reference evaluator; the engine crates are placeholders |
 | [`editors/`](editors/) | VS Code, JetBrains, Zed, and Neovim plugins (placeholders) |
-| [`skills/`](skills/), [`docs/`](docs/), [`examples/`](examples/), [`bench/`](bench/) | Agent skills, documentation, reference applications, and benchmarks (placeholders) |
+| [`skills/`](skills/), [`docs/`](docs/), [`examples/`](examples/) | Agent skills, documentation, and reference applications (placeholders) |
+| [`bench/`](bench/) | Dataset generators for the reference applications; the benchmarks come later |
 | [`packages/`](packages/), [`spec/`](spec/) | TypeScript packages and language-neutral contracts |
 | [`tools/`](tools/) | The local Nx plugin for Cargo and the seam-rule check |
 | [`rfcs/`](rfcs/) | Design proposals, starting with the repository layout |
