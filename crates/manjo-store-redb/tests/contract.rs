@@ -8,7 +8,9 @@ use manjo_store_redb::Redb;
 
 /// A path in a folder of its own, where nothing exists yet.
 fn fresh(name: &str) -> PathBuf {
-    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    // The tests of every crate share this folder, and run at the same time.
+    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    let folder = folder.join(env!("CARGO_PKG_NAME")).join(name);
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).unwrap();
     folder.join("data.redb")
