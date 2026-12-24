@@ -23,3 +23,10 @@ sha2 = "0.11"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+
+# The fault tests spend their time inside redb, which is many times slower
+# without optimization. Its own checks stay on.
+[profile.dev.package.redb]
+opt-level = 2
+debug-assertions = true
+overflow-checks = true
