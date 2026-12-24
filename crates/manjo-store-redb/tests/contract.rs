@@ -79,3 +79,25 @@ fn another_program_is_kept_out() {
     let let_in = other();
     assert!(let_in.contains("opened: true"), "{let_in}");
 }
+
+#[test]
+fn a_store_that_was_never_finished_does_not_get_in_the_way() {
+    // redb marks a file as its own last. A crash before that leaves one like this,
+    // which redb refuses for ever.
+    let path = fresh("unfinished");
+    let unfinished = path.with_extension("redb.new");
+    std::fs::write(&unfinished, vec![0; 73_728]).unwrap();
+    let store = Redb::open(&path).unwrap();
+    store.write(|write| write.put(b"a", b"1")).unwrap();
+    assert!(!unfinished.exists());
+    drop(store);
+    assert!(
+        Redb::open(&path)
+            .unwrap()
+            .read()
+            .unwrap()
+            .get(b"a")
+            .unwrap()
+            .is_some()
+    );
+}

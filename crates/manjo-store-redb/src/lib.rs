@@ -1,6 +1,8 @@
 //! The store of `manjo-graph` on redb, in one file.
 
-use std::path::Path;
+use std::fs::{File, TryLockError};
+use std::io;
+use std::path::{Path, PathBuf};
 
 use manjo_graph::store::{Error, Read, Result, Store, Write, check_key};
 use redb::{
@@ -121,7 +123,9 @@ impl Redb {
     /// [`Error::Io`] if the file cannot be used, is open elsewhere, or is not a
     /// redb file, and [`Error::Corrupt`] if it is damaged and that was noticed.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        Self::new(Database::create(path))
+        let path = path.as_ref();
+        make(path)?;
+        Self::new(Database::open(path))
     }
 
     /// Opens the store in storage of the caller's own, so that tests can make
@@ -135,10 +139,7 @@ impl Redb {
     }
 
     fn new(opened: std::result::Result<Database, DatabaseError>) -> Result<Self> {
-        let database = opened.map_err(|error| match error {
-            DatabaseError::Storage(error) => storage(error),
-            other => Error::Io(other.to_string()),
-        })?;
+        let database = opened.map_err(database_error)?;
         let store = Self { database };
         // A reader cannot open a table that no writer has made.
         let snapshot = store.database.begin_read().map_err(transaction)?;
@@ -149,6 +150,52 @@ impl Redb {
         }
         Ok(store)
     }
+}
+
+/// Makes the file if there is none, whole or not at all.
+///
+/// redb marks a file as its own last, so a crash while it makes one leaves a
+/// file that it then refuses for ever. So the file is made under another name,
+/// and gets its own only when it is complete.
+fn make(path: &Path) -> Result {
+    let io = |error: io::Error| Error::Io(error.to_string());
+    if path.try_exists().map_err(io)? {
+        return Ok(());
+    }
+    let beside = |ending: &str| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(ending);
+        PathBuf::from(name)
+    };
+    // One program at a time. The lock file stays: removing it could let two in.
+    let mut options = File::options();
+    let lock = options.create(true).truncate(false).write(true);
+    let lock = lock.open(beside(".lock")).map_err(io)?;
+    lock.try_lock().map_err(|error| match error {
+        TryLockError::WouldBlock => Error::Io("the store is already open".to_owned()),
+        TryLockError::Error(error) => io(error),
+    })?;
+    // Another program may have made it since.
+    if path.try_exists().map_err(io)? {
+        return Ok(());
+    }
+    let new = beside(".new");
+    // What an earlier crash left.
+    File::create(&new).map_err(io)?;
+    let database = Redb::new(Database::create(&new))?.database;
+    database.close().map_err(database_error)?;
+    std::fs::rename(&new, path).map_err(io)?;
+    flush_folder(path).map_err(io)
+}
+
+/// Makes a new name in the folder survive a power cut. Windows has no call for
+/// it, and its file systems keep a journal of names.
+fn flush_folder(path: &Path) -> io::Result<()> {
+    if cfg!(unix) {
+        let folder = path.parent().filter(|p| !p.as_os_str().is_empty());
+        File::open(folder.unwrap_or(Path::new(".")))?.sync_all()?;
+    }
+    Ok(())
 }
 
 impl Store for Redb {
@@ -178,10 +225,17 @@ impl Store for Redb {
 
 fn storage(error: StorageError) -> Error {
     match error {
-        StorageError::Io(io) if io.kind() == std::io::ErrorKind::StorageFull => Error::Full,
+        StorageError::Io(io) if io.kind() == io::ErrorKind::StorageFull => Error::Full,
         StorageError::PreviousIo => Error::Reopen,
         StorageError::Corrupted(what) => Error::Corrupt(what),
         StorageError::ValueTooLarge(_) => Error::Size(error.to_string()),
+        other => Error::Io(other.to_string()),
+    }
+}
+
+fn database_error(error: DatabaseError) -> Error {
+    match error {
+        DatabaseError::Storage(error) => storage(error),
         other => Error::Io(other.to_string()),
     }
 }
