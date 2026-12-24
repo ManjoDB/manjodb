@@ -490,6 +490,19 @@ name = "manjo-graph"
 version = "0.0.0"
 dependencies = [
  "manjo-core",
+ "proptest",
+]
+
+[[package]]
+name = "manjo-lab"
+version = "0.0.0"
+dependencies = [
+ "manjo-core",
+ "manjo-graph",
+ "manjo-ref",
+ "manjo-store-lmdb",
+ "manjo-store-redb",
+ "serde_json",
 ]
 
 [[package]]

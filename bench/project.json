@@ -1,7 +1,7 @@
 {
   "name": "bench",
   "tags": ["scope:bench"],
-  "implicitDependencies": ["manjo", "spec"],
+  "implicitDependencies": ["manjo", "manjo-lab", "spec"],
   "targets": {
     "test": {
       "executor": "nx:run-commands",
