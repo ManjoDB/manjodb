@@ -9,6 +9,7 @@
       "inputs": [
         "{projectRoot}/**/*",
         "{workspaceRoot}/spec/corpus/schemas/*",
+        "{workspaceRoot}/research/product-proof/reference-tasks.md",
         "{workspaceRoot}/crates/**/*",
         "{workspaceRoot}/Cargo.lock"
       ],
