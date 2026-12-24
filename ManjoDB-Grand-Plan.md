@@ -4,7 +4,9 @@
 >
 > The architectural source of truth for ManjoDB: a single-node, graph-native database for applications that must answer *what is connected to what, and why*. This plan covers the product thesis, graph model, schema system, MQL, execution, storage, transactions, server protocol, SDKs, CLI, AI-native tooling, operations, testing, roadmap, and the research tracks that are deliberately *not* on the critical path.
 
-**Revision:** 4.14 — 2026-12-24. Revision 4.14 applies [RFC-0007](rfcs/0007-paths.md), paths: repeating patterns with an optional last step, a result for each position, returned properties, and a depth limit of 32 (§9.7, §9.8).
+**Revision:** 4.15 — 2026-12-24. Revision 4.15 records that the project is for now an experiment, not a product: the durable engine no longer waits for the product gate, which moves to before v0.1, and an agent experiment follows the engine (§25.2, §26).
+
+Revision 4.14, 2026-12-24, applies [RFC-0007](rfcs/0007-paths.md), paths: repeating patterns with an optional last step, a result for each position, returned properties, and a depth limit of 32 (§9.7, §9.8).
 
 Revision 4.13, 2026-12-24, adds task 14, a deletion, to the task set (Appendix C3), because gate P2b counts misread directions in a task that deletes and no task did. It also moves the role-sequence traversal, which lineage needs, from v0.3 into v0.1 (§9.7, Appendix D2).
 
@@ -2211,13 +2213,15 @@ flowchart LR
   M0["M0 Spec cleanup + fixtures"] --> M1["M1 Language prototype + reference evaluator"]
   M1 --> M2["M2 Workload & product proof"]
   M1 --> M3["M3 Storage experiments"]
-  M2 --> G1{"Gate G-PRODUCT"}
   M3 --> G2{"Gate G-STORAGE"}
-  G1 --> M4["M4 Durable single-node engine"]
-  G2 --> M4
+  G2 --> M4["M4 Durable single-node engine"]
+  M4 --> AX["Agent experiment, with a small read-only connection"]
+  M2 --> AX
   M4 --> M5["M5 Server, protocol, TS client, CLI, schema tooling, MCP read"]
   M5 --> M6["M6 Reference apps end-to-end + docs + skills"]
+  AX --> G1{"Gate G-PRODUCT"}
   M6 --> G3{"Gate G-PREVIEW"}
+  G1 --> G3
   G3 --> V01["v0.1 developer preview"]
   V01 --> V02["v0.2 … v0.x"]
   V02 --> G4{"Gate G-1.0"}
@@ -2238,7 +2242,17 @@ flowchart LR
 
 **M0 progress (2026-12-13).** RFC-0000 and the scaffold are in review. The crate-release spike chose release-plz for crates and `nx release` for npm; only a first release was tried. Build time was measured locally, and the first CI run took 31 s on Linux and 90 s on Windows with placeholder code; plain Cargo was not timed in CI ([RFC-0000](rfcs/0000-repository-layout.md) §8). RFC-0001 to RFC-0005 and the corpus are not started.
 
-**M1 and M3 can run in parallel** after M0, because they share only the value encodings. M4 waits for both gates.
+**M1 and M3 can run in parallel** after M0, because they share only the value encodings. M4 waits for **G-STORAGE** only.
+
+**Order of work (decided 2026-12-24).** The owner's aim for now is to learn whether a graph database helps, especially AI agents and automation. That does not need evidence of demand, so the order is:
+
+1. finish the reference task queries (M2);
+2. storage experiments (M3) and G-STORAGE;
+3. the durable engine (M4);
+4. a small read-only connection for AI agents, taken from M5;
+5. **the agent experiment:** agents answer the same questions with ManjoDB and with PostgreSQL, compared on right answers, mistakes, and cost. Its plan and pass mark are written after M4 and before the first run.
+
+The rest of M2 (PostgreSQL baseline, SQL compiler spike) can be done at any point before the agent experiment, which needs the baseline. The studies with people, and the interviews and pilots, are postponed, not cancelled.
 
 ### 25.3 v0.1 developer preview: definition
 
@@ -2282,9 +2296,11 @@ flowchart LR
 
 The thresholds are fixed in [RFC-0006](rfcs/0006-gate-thresholds.md), accepted before any data was collected. The lists below summarize them; where they differ, the RFC applies. They are not predictions.
 
-### G-PRODUCT (after M1–M2)
+### G-PRODUCT (before v0.1)
 
-**Proceed to M4** only if all of the following hold:
+**Postponed on 2026-12-24, not passed.** This gate used to stand before M4. M4 may now start without it, and **there is no evidence of demand**. The known risk is that the most expensive work comes before knowing whether anyone would use it. The thresholds are unchanged, and the gate must be decided before a preview is offered to others.
+
+**Offer v0.1 to others** only if all of the following hold:
 
 1. **H1.** At least 90% of the D1/D2 reference tasks are expressible in v0.1 MQL plus the path API, without client-side traversal loops.
 2. **H2.** In the formative pilot:
@@ -2319,7 +2335,7 @@ The thresholds are fixed in [RFC-0006](rfcs/0006-gate-thresholds.md), accepted b
 
 ### G-PREVIEW
 
-The §25.3 checklist applies in full. Language polish never relaxes durability or integrity gates.
+G-PRODUCT must have passed. The §25.3 checklist applies in full. Language polish never relaxes durability or integrity gates.
 
 ## 27. Team and maintenance realism
 
