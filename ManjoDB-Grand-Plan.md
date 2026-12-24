@@ -4,7 +4,9 @@
 >
 > The architectural source of truth for ManjoDB: a single-node, graph-native database for applications that must answer *what is connected to what, and why*. This plan covers the product thesis, graph model, schema system, MQL, execution, storage, transactions, server protocol, SDKs, CLI, AI-native tooling, operations, testing, roadmap, and the research tracks that are deliberately *not* on the critical path.
 
-**Revision:** 4.13 — 2026-12-24. Revision 4.13 adds task 14, a deletion, to the task set (Appendix C3), because gate P2b counts misread directions in a task that deletes and no task did. It also moves the role-sequence traversal, which lineage needs, from v0.3 into v0.1 (§9.7, Appendix D2).
+**Revision:** 4.14 — 2026-12-24. Revision 4.14 applies [RFC-0007](rfcs/0007-paths.md), paths: repeating patterns with an optional last step, a result for each position, returned properties, and a depth limit of 32 (§9.7, §9.8).
+
+Revision 4.13, 2026-12-24, adds task 14, a deletion, to the task set (Appendix C3), because gate P2b counts misread directions in a task that deletes and no task did. It also moves the role-sequence traversal, which lineage needs, from v0.3 into v0.1 (§9.7, Appendix D2).
 
 Revision 4.12, 2026-12-14, adds the plan for the official VS Code extension and other editor plugins (§14.7), with the `manjo-lsp` crate and the `editors/` folder ([research note](research/editor-plugins.md)).
 
@@ -1029,21 +1031,24 @@ Every optimization is checked against the reference evaluator, in randomized dif
 
 Paths are typed protocol operations (§13.3), not MQL syntax, until a path-clause RFC exists.
 
+[RFC-0007](rfcs/0007-paths.md) defines both operations; this is a summary.
+
 **`reach`**
 
-- **Input:** start node (by ID, or by type plus a unique property); direction (`out` | `in`); allowed relationship types; maximum depth; maximum result nodes; budget.
-- **Output:** each reachable node **once**, with its minimum hop depth and one **witness path** (an ordered list of node and edge IDs).
-- **Determinism.** Traversal is BFS. At each node, edges are visited in ascending `EdgeId` order, so the witness path is reproducible on an unchanged database.
-- The start node is excluded unless `include_start` is set. Cycles terminate through the visited set. Parallel edges do not duplicate endpoints.
+- **Input:** start node (by ID, or by type plus a unique property); one or more steps, each a direction (`out` | `in`) and relationship types, repeated in order; an optional `finish` step; maximum depth; maximum results; properties to return.
+- **Output:** each reachable node **once for each position in the pattern**, with its minimum hop depth and one **witness path** (an ordered list of node and edge IDs). With one step, that is once. `complete` says whether the depth limit stopped the search.
+- **Determinism.** Of several shortest paths, the witness is the one whose edge IDs come first. A breadth-first search that visits edges in ascending `EdgeId` order finds it.
+- The start node is excluded unless `include_start` is set. Cycles terminate through the visited set. Parallel edges do not duplicate results.
 
 **`shortest_path`**
 
 - **Input:** the same as `reach`, plus a target.
-- **Output:** one minimum-hop path chosen by the same deterministic tie-break, or `no_path_within_depth`. That result does not mean the nodes are disconnected. A zero-hop path is returned when start equals target.
+- **Output:** one minimum-hop path chosen by the same deterministic tie-break, or `no_path_within_depth`. That result does not mean the nodes are disconnected. A zero-hop path is returned when start equals target, unless `min_depth: 1` asks for a way back to the start.
 
 **Rules for both operations.**
 
-- The hops follow either one filter (the same direction and relationship types at every hop) or a **role sequence**: a short list of (direction, relationship types) that repeats, such as `in READS`, then `out WRITES`. Lineage needs the second (Appendix D2). It was moved from v0.3 into v0.1 on 2026-12-24. An RFC settles its semantics before it is built: whether a node is visited once or once for each position in the sequence, where a path may end, and how a last hop of another type (Dashboard USES Dataset) is given. Regular path expressions in general stay **[v0.2+]**.
+- A list of several steps follows a pattern, such as `in READS`, then `out WRITES`, which lineage needs (Appendix D2). Regular path expressions in general, and conditions on the edges of a path, stay **[v0.2+]**.
+- A step that the schema can never match is an error, so that a reversed direction does not look like an empty answer.
 - Exceeding any budget is an error. It is never a truncated list or a false `no_path`.
 - Both operations run on one read snapshot and return its identifier.
 
@@ -1067,7 +1072,7 @@ These are proposed defaults to be tuned during M3–M5. They are policy, not per
 | AST, predicate depth, query size, parameter size | Bounded (defined in RFC-0002) |
 | Writer wait | 5 s (fail with `writer_busy`) |
 | Write document | 10,000 changed objects. Incident edges count toward `with edges`. Execution capped at 5 s. |
-| Path operations | Maximum depth 16 and maximum result nodes 10,000, plus edge and time budgets |
+| Path operations | Maximum depth 32 and maximum results 10,000, plus edge and time budgets |
 
 Other rules:
 
@@ -2858,7 +2863,7 @@ show job1.name, mid.key, job2.name, output.key
 take 100
 ```
 
-**Any depth.** Lineage of arbitrary depth alternates roles (dataset ←READS job →WRITES dataset …). A `reach` with one filter for every hop cannot express that, so an application would run staged queries: a client-side loop, which H1 counts against MQL. The role-sequence form of `reach` (§9.7) is in v0.1 for this reason.
+**Any depth.** Lineage of arbitrary depth alternates roles (dataset ←READS job →WRITES dataset …). A `reach` with one filter for every hop cannot express that, so an application would run staged queries: a client-side loop, which H1 counts against MQL. A pattern of two steps (§9.7) expresses it, and is in v0.1 for this reason.
 
 **Acceptance.**
 

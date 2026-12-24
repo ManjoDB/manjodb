@@ -1,6 +1,6 @@
 # ManjoDB core: the grand implementation plan
 
-**Status:** proposed, 2026-12-13. **Spec:** [`ManjoDB-Grand-Plan.md`](ManjoDB-Grand-Plan.md) (revision 4.13); section numbers below (§) refer to it. **Informed by:** every note in [`research/`](research/).
+**Status:** proposed, 2026-12-13. **Spec:** [`ManjoDB-Grand-Plan.md`](ManjoDB-Grand-Plan.md) (revision 4.14); section numbers below (§) refer to it. **Informed by:** every note in [`research/`](research/).
 
 This plan says in what order the core gets built, what proves each step, and where it can change course. It does not restate the semantics: the spec owns them. It is not a task list either: each stage gets its own task-level plan when it starts (see [Plans to write](#10-plans-to-write)).
 
@@ -120,7 +120,7 @@ M1 and M3 run side by side: they share only the value encodings. M4 waits for bo
 
 | Work package | Delivers |
 | --- | --- |
-| **M2.1** Paths | `reach` and `shortest_path` on the oracle (§9.7), including role sequences for lineage, after an RFC settles their semantics |
+| **M2.1** Paths | `reach` and `shortest_path` on the oracle (§9.7), as [RFC-0007](rfcs/0007-paths.md) defines them |
 | **M2.2** Workload data | Seeded generators and D1/D2 datasets at small and medium scale |
 | **M2.3** Baselines | Tuned PostgreSQL (§23). Apache AGE and a Cypher/GQL engine for the language comparison; ArcadeDB as a second graph baseline (competitive note §6) |
 | **M2.4** The alternative | The "MQL compiled to recursive SQL" spike (§1.5) |
