@@ -1,0 +1,21 @@
+[package]
+name = "manjo-lab"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+manjo-core.workspace = true
+manjo-graph.workspace = true
+manjo-ref.workspace = true
+manjo-store-lmdb = { path = "../manjo-store-lmdb" }
+manjo-store-redb = { path = "../manjo-store-redb" }
+serde_json.workspace = true
+
+[package.metadata.nx]
+tags = ["seam:engine", "type:app"]
