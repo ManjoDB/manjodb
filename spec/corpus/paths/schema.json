@@ -1,0 +1,96 @@
+{
+  "format": 1,
+  "nodeTypes": {
+    "Material": {
+      "properties": {
+        "name": {
+          "kind": "string",
+          "unique": true
+        }
+      }
+    },
+    "Order": {
+      "properties": {
+        "key": {
+          "kind": "string",
+          "unique": true
+        }
+      }
+    },
+    "Person": {
+      "properties": {
+        "name": {
+          "kind": "string",
+          "unique": true
+        },
+        "age": {
+          "kind": "int",
+          "optional": true
+        }
+      }
+    },
+    "Process": {
+      "properties": {
+        "name": {
+          "kind": "string"
+        }
+      }
+    }
+  },
+  "relationshipTypes": {
+    "CONSUMES": {
+      "endpoints": [
+        {
+          "from": "Process",
+          "to": "Material"
+        }
+      ]
+    },
+    "MENTORS": {
+      "endpoints": [
+        {
+          "from": "Person",
+          "to": "Person"
+        }
+      ]
+    },
+    "NEEDS": {
+      "endpoints": [
+        {
+          "from": "Order",
+          "to": "Material"
+        }
+      ],
+      "properties": {
+        "quantity": {
+          "kind": "int",
+          "optional": true
+        }
+      }
+    },
+    "PRODUCES": {
+      "endpoints": [
+        {
+          "from": "Process",
+          "to": "Material"
+        }
+      ]
+    },
+    "REPORTS_TO": {
+      "endpoints": [
+        {
+          "from": "Person",
+          "to": "Person"
+        }
+      ]
+    },
+    "RUNS": {
+      "endpoints": [
+        {
+          "from": "Person",
+          "to": "Process"
+        }
+      ]
+    }
+  }
+}

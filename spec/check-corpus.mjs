@@ -58,8 +58,26 @@ function columnsOf(mql) {
   });
 }
 
+function checkPaths(errorNames) {
+  checkFixture('corpus/paths');
+  const { cases } = json('corpus/paths/cases.json');
+  const names = new Set();
+  for (const { name, fixture, operation, expect } of cases) {
+    const where = `corpus/paths/cases.json "${name}"`;
+    if (names.has(name)) fail(where, 'the name is used twice');
+    names.add(name);
+    if (!['paths', 'reference'].includes(fixture)) fail(where, `no fixture ${fixture}`);
+    if (!['reach', 'shortest_path'].includes(operation)) fail(where, `no operation ${operation}`);
+    if ('error' in expect) {
+      if (!errorNames.has(expect.error)) fail(where, `unknown error ${expect.error}`);
+    } else if (!((operation === 'reach' ? 'results' : 'path') in expect)) fail(where, 'expects nothing');
+  }
+  console.log(`paths ${cases.length} cases`);
+}
+
 export function checkCorpus(errorNames) {
   checkFixture('corpus/reference');
+  checkPaths(errorNames);
   const dir = 'corpus/reference/cases';
   const files = existsSync(at(dir)) ? readdirSync(at(dir)) : [];
   const names = new Set(files.map((f) => f.replace(/\.(manjoql|json)$/, '')));

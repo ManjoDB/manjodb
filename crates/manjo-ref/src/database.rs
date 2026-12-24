@@ -102,6 +102,22 @@ impl Data {
         }
     }
 
+    /// The edges of one type at one end of a node, with the node across each.
+    pub(crate) fn neighbors(
+        &self,
+        node: NodeId,
+        end: End,
+        type_id: CatalogId,
+    ) -> impl Iterator<Item = (EdgeId, NodeId)> + '_ {
+        let first = EdgeId::new(1).zip(NodeId::new(1));
+        first
+            .map(|(edge, other)| self.adjacency.range((node, end, type_id, edge, other)..))
+            .into_iter()
+            .flatten()
+            .take_while(move |entry| (entry.0, entry.1, entry.2) == (node, end, type_id))
+            .map(|entry| (entry.3, entry.4))
+    }
+
     /// The edges at either end of a node.
     pub(crate) fn incident(&self, node: NodeId) -> BTreeSet<EdgeId> {
         self.adjacency

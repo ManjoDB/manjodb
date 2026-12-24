@@ -207,3 +207,103 @@ fn migrate_generate_writes_a_file_with_its_checksum() {
     assert_eq!(file["steps"].as_array().unwrap().len(), 3);
     assert_eq!(manjo(&args).status.code(), Some(2), "a name is needed");
 }
+
+/// A path command on the fixture of RFC-0007.
+fn paths(command: &str, args: &[&str]) -> Output {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/corpus/paths");
+    let mut all = vec![command, "--fixture", fixture.to_str().unwrap()];
+    all.extend(args);
+    manjo(&all)
+}
+
+#[test]
+fn reach_prints_what_was_found_and_how() {
+    let made = ["--step", "in:CONSUMES", "--step", "out:PRODUCES"];
+    let mut args = vec!["--start", "Material.name=ore", "--max-depth", "4"];
+    args.extend(made);
+    args.extend(["--finish", "in:NEEDS", "--show", "Material.name"]);
+    let output = paths("reach", &args);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(
+        text(&output.stdout),
+        "depth  node  type      position  shown       path edges\n\
+         -----  ----  --------  --------  ----------  ----------\n\
+         1      4     Process   1                     1\n\
+         1      5     Process   1                     2\n\
+         1      9     Order     finish                10\n\
+         2      2     Material  2         name=steel  1, 4\n\
+         3      6     Process   1                     1, 4, 5\n\
+         4      3     Material  2         name=wire   1, 4, 5, 6\n\
+         \n\
+         6 results\n\
+         The search stopped at --max-depth 4; there may be more.\n"
+    );
+}
+
+#[test]
+fn reach_takes_the_short_form_and_gives_json() {
+    let args = [
+        "--start",
+        "10",
+        "--direction",
+        "out",
+        "--types",
+        "MENTORS,REPORTS_TO",
+    ];
+    let mut args = args.to_vec();
+    args.extend(["--max-depth", "5", "--json"]);
+    let output = paths("reach", &args);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let body: Json = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(body["results"].as_array().unwrap().len(), 2);
+    assert_eq!(body["complete"], json!(true));
+}
+
+#[test]
+fn shortest_path_prints_the_way_or_says_there_is_none() {
+    let steps = ["--step", "in:CONSUMES", "--step", "out:PRODUCES"];
+    let run = |more: &[&str]| paths("shortest-path", &[&steps[..], more].concat());
+    let there = run(&[
+        "--start",
+        "1",
+        "--target",
+        "Material.name=wire",
+        "--max-depth",
+        "8",
+    ]);
+    assert_eq!(
+        text(&there.stdout),
+        "hop  edge  type      node  type\n\
+         ---  ----  --------  ----  --------\n\
+         0                    1     Material\n\
+         1    1     CONSUMES  4     Process\n\
+         2    4     PRODUCES  2     Material\n\
+         3    5     CONSUMES  6     Process\n\
+         4    6     PRODUCES  3     Material\n\
+         \n\
+         4 hops\n"
+    );
+    let short = run(&["--start", "1", "--target", "3", "--max-depth", "2"]);
+    assert!(short.status.success());
+    assert_eq!(
+        text(&short.stdout),
+        "No path within 2 hops. A longer one may exist.\n"
+    );
+    let never = run(&["--start", "1", "--target", "10", "--max-depth", "9"]);
+    assert_eq!(text(&never.stdout), "No path, however long.\n");
+}
+
+#[test]
+fn a_refused_path_request_says_why() {
+    let args = ["--start", "1", "--step", "out:CONSUMES", "--max-depth", "2"];
+    let output = paths("reach", &args);
+    assert_eq!(output.status.code(), Some(1));
+    let message = text(&output.stderr);
+    assert!(message.contains("MANJO-Q2011"), "{message}");
+    let unfinished = paths("reach", &["--start", "1"]);
+    assert_eq!(
+        unfinished.status.code(),
+        Some(2),
+        "steps and a depth are needed"
+    );
+}

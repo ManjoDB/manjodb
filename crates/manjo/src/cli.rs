@@ -30,11 +30,20 @@ usage:
       --number <n> --epoch <current epoch>
       Write those steps as a migration file.
 
+  manjo reach --fixture <directory> --start <node> --step <in|out>:<TYPE>... --max-depth <n>
+      [--finish <in|out>:<TYPE>] [--ends-at 1,finish] [--show Type.property]
+      [--max-nodes <n>] [--include-start] [--json]
+      List everything that can be reached. Steps repeat in order. A node is an
+      ID or Type.key=value. One step can be --direction <in|out> --types <TYPE>.
+
+  manjo shortest-path ... --target <node> [--min-depth 1]
+      Show one shortest path. --min-depth 1 finds a way back to the start.
+
   manjo --version | --help
 ";
 
 /// How long a read may take (plan §9.8).
-const READ_DEADLINE: Duration = Duration::from_secs(10);
+pub(crate) const READ_DEADLINE: Duration = Duration::from_secs(10);
 /// The request ID of a write on a fixture, which is loaded anew each time.
 const REQUEST: &str = "00000000-0000-7000-8000-000000000000";
 
@@ -46,7 +55,7 @@ pub(crate) enum Failure {
     Failed(String),
 }
 
-fn failed(message: impl std::fmt::Display) -> Failure {
+pub(crate) fn failed(message: impl std::fmt::Display) -> Failure {
     Failure::Failed(message.to_string())
 }
 
@@ -60,6 +69,8 @@ pub(crate) fn run(arguments: &[String]) -> Result<String, Failure> {
         "--help" => Ok(USAGE.to_owned()),
         "validate" => validate(&Options::parse(rest, &["--schema"])?),
         "run" => execute(&Options::parse(rest, &["--fixture", "--param", "--json"])?),
+        "reach" => crate::paths::run(rest, false),
+        "shortest-path" => crate::paths::run(rest, true),
         "schema" => match rest.split_first() {
             Some((word, rest)) if word == "diff" => diff(&Options::parse(rest, &["--from"])?),
             _ => Err(Failure::Usage(
@@ -146,11 +157,11 @@ impl Options {
     }
 }
 
-fn read(path: &Path) -> Result<String, Failure> {
+pub(crate) fn read(path: &Path) -> Result<String, Failure> {
     std::fs::read_to_string(path).map_err(|e| failed(format!("{}: {e}", path.display())))
 }
 
-fn catalog(path: &Path) -> Result<Catalog, Failure> {
+pub(crate) fn catalog(path: &Path) -> Result<Catalog, Failure> {
     Catalog::from_schema_document(&read(path)?)
         .map_err(|e| failed(format!("{}: {e}", path.display())))
 }
@@ -348,7 +359,7 @@ fn cell(value: &Option<Constant>) -> String {
     printable(text)
 }
 
-fn printable(text: &str) -> String {
+pub(crate) fn printable(text: &str) -> String {
     text.chars()
         .flat_map(|c| {
             let escaped = c.is_control().then(|| c.escape_default());
@@ -358,12 +369,19 @@ fn printable(text: &str) -> String {
         .collect()
 }
 
-fn table(columns: &[Column], rows: &[Vec<Option<Constant>>]) -> String {
+fn records(columns: &[Column], rows: &[Vec<Option<Constant>>]) -> String {
     let header: Vec<String> = columns.iter().map(|c| printable(&c.name)).collect();
+    let header: Vec<&str> = header.iter().map(String::as_str).collect();
     let rows: Vec<Vec<String>> = rows
         .iter()
         .map(|row| row.iter().map(cell).collect())
         .collect();
+    table(&header, &rows)
+}
+
+/// Cells in columns as wide as they need.
+pub(crate) fn table(header: &[&str], rows: &[Vec<String>]) -> String {
+    let header: Vec<String> = header.iter().map(|&name| name.to_owned()).collect();
     let widths: Vec<usize> = header
         .iter()
         .enumerate()
@@ -382,14 +400,14 @@ fn table(columns: &[Column], rows: &[Vec<Option<Constant>>]) -> String {
     };
     let rule: Vec<String> = widths.iter().map(|width| "-".repeat(*width)).collect();
     let mut out = line(&header) + &line(&rule);
-    for row in &rows {
+    for row in rows {
         out += &line(row);
     }
     out
 }
 
 fn print_page(page: &Page) -> String {
-    let mut out = table(&page.columns, &page.rows);
+    let mut out = records(&page.columns, &page.rows);
     let count = page.rows.len();
     let plural = if count == 1 { "" } else { "s" };
     let _ = write!(out, "\n{count} row{plural}\n");
@@ -410,7 +428,7 @@ fn print_page(page: &Page) -> String {
 fn print_receipt(receipt: &Receipt) -> String {
     let mut out = String::new();
     if let Some(row) = &receipt.row {
-        out += &table(&receipt.columns, std::slice::from_ref(row));
+        out += &records(&receipt.columns, std::slice::from_ref(row));
         out.push('\n');
     }
     for (name, counts) in receipt.nodes.iter().chain(&receipt.edges) {

@@ -1,0 +1,27 @@
+{"next_node_id": 13, "next_edge_id": 15}
+{"node": "1", "type": "Material", "properties": {"name": "ore"}}
+{"node": "2", "type": "Material", "properties": {"name": "steel"}}
+{"node": "3", "type": "Material", "properties": {"name": "wire"}}
+{"node": "4", "type": "Process", "properties": {"name": "smelt"}}
+{"node": "5", "type": "Process", "properties": {"name": "melt"}}
+{"node": "6", "type": "Process", "properties": {"name": "draw"}}
+{"node": "7", "type": "Process", "properties": {"name": "recycle"}}
+{"node": "8", "type": "Order", "properties": {"key": "A"}}
+{"node": "9", "type": "Order", "properties": {"key": "B"}}
+{"node": "10", "type": "Person", "properties": {"name": "Ann", "age": 50}}
+{"node": "11", "type": "Person", "properties": {"name": "Ben"}}
+{"node": "12", "type": "Person", "properties": {"name": "Cy"}}
+{"edge": "1", "type": "CONSUMES", "from": "4", "to": "1"}
+{"edge": "2", "type": "CONSUMES", "from": "5", "to": "1"}
+{"edge": "3", "type": "PRODUCES", "from": "5", "to": "2"}
+{"edge": "4", "type": "PRODUCES", "from": "4", "to": "2"}
+{"edge": "5", "type": "CONSUMES", "from": "6", "to": "2"}
+{"edge": "6", "type": "PRODUCES", "from": "6", "to": "3"}
+{"edge": "7", "type": "CONSUMES", "from": "7", "to": "3"}
+{"edge": "8", "type": "PRODUCES", "from": "7", "to": "2"}
+{"edge": "9", "type": "NEEDS", "from": "8", "to": "3", "properties": {"quantity": 20}}
+{"edge": "10", "type": "NEEDS", "from": "9", "to": "1"}
+{"edge": "11", "type": "MENTORS", "from": "10", "to": "11"}
+{"edge": "12", "type": "MENTORS", "from": "10", "to": "12"}
+{"edge": "13", "type": "REPORTS_TO", "from": "12", "to": "11"}
+{"edge": "14", "type": "RUNS", "from": "11", "to": "4"}

@@ -15,4 +15,5 @@ mod parser;
 pub use bind::{bind, compile};
 pub use diagnostic::{Code, Diagnostic, Span, position};
 pub use fingerprint::{fingerprint, request_fingerprint};
+pub use params::exact_float;
 pub use parser::parse;
