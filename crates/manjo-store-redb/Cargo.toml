@@ -1,0 +1,20 @@
+[package]
+name = "manjo-store-redb"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+manjo-graph.workspace = true
+redb = "5.0.1"
+
+[dev-dependencies]
+manjo-graph = { workspace = true, features = ["contract"] }
+
+[package.metadata.nx]
+tags = ["seam:engine", "type:crate"]

@@ -14,3 +14,7 @@ manjo-core.workspace = true
 
 [package.metadata.nx]
 tags = ["seam:engine", "type:crate"]
+
+[features]
+# The tests every store must pass, for the crates that implement one.
+contract = []
