@@ -181,11 +181,7 @@ impl Query<'_> {
                         let Some(Element::Node(node)) = record[*from] else {
                             continue;
                         };
-                        let entries =
-                            self.data.adjacency.iter().filter(|entry| {
-                                (entry.0, entry.1, entry.2) == (node, end, type_id)
-                            });
-                        for &(.., edge_id, neighbor) in entries {
+                        for (edge_id, neighbor) in self.data.neighbors(node, end, type_id) {
                             limits.in_time(*span)?;
                             examined += 1;
                             if examined > limits.examined_edges {
