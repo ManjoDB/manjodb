@@ -1,6 +1,6 @@
 # ManjoDB core: the grand implementation plan
 
-**Status:** proposed, 2026-12-13. **Spec:** [`ManjoDB-Grand-Plan.md`](ManjoDB-Grand-Plan.md) (revision 4.14); section numbers below (§) refer to it. **Informed by:** every note in [`research/`](research/).
+**Status:** proposed, 2026-12-13. **Spec:** [`ManjoDB-Grand-Plan.md`](ManjoDB-Grand-Plan.md) (revision 4.15); section numbers below (§) refer to it. **Informed by:** every note in [`research/`](research/).
 
 This plan says in what order the core gets built, what proves each step, and where it can change course. It does not restate the semantics: the spec owns them. It is not a task list either: each stage gets its own task-level plan when it starts (see [Plans to write](#10-plans-to-write)).
 
@@ -68,14 +68,15 @@ flowchart LR
   M0["M0 Contracts"] --> M1["M1 Language + oracle"]
   M0 --> M3["M3 Storage experiments"]
   M1 --> M2["M2 Product proof"]
-  M2 --> GP{"G-PRODUCT"}
   M3 --> GS{"G-STORAGE"}
-  GP --> M4["M4 Durable engine"]
-  GS --> M4
+  GS --> M4["M4 Durable engine"]
   M4 --> CD{"Core done"}
+  CD --> AX["Agent experiment"]
+  M2 --> AX
+  AX --> GP{"G-PRODUCT, before v0.1"}
 ```
 
-M1 and M3 run side by side: they share only the value encodings. M4 waits for both gates.
+M1 and M3 run side by side: they share only the value encodings. M4 waits for G-STORAGE only. Since 2026-12-24 it no longer waits for G-PRODUCT: the project is for now an experiment, and evidence of demand is postponed (spec §25.2, §26).
 
 ### M0 — Contracts
 
@@ -126,7 +127,7 @@ M1 and M3 run side by side: they share only the value encodings. M4 waits for bo
 | **M2.4** The alternative | The "MQL compiled to recursive SQL" spike (§1.5) |
 | **M2.5** People | Interviews and pilots with 3–5 teams that own such data: license trust, running one more process, high availability, embedded use (experiment A3) |
 
-M2.5 is the one part that code cannot do. Start recruiting during M1.
+M2.5 is the one part that code cannot do. It was postponed on 2026-12-24, and G-PRODUCT cannot pass without it.
 
 ### M3 — Storage experiments
 
@@ -199,7 +200,7 @@ The full thresholds are in §26. They are proposals to fix in M0, **before** any
 
 | Gate | Proceed if | If not |
 | --- | --- | --- |
-| **G-PRODUCT** (after M2) | The reference tasks are expressible; people and models are not materially worse with MQL than with the alternatives; fewer invalid states or less code than PostgreSQL; two pilot teams would run it | MQL fails → redesign or adopt a GQL subset. Extra process refused → embedded first. PostgreSQL matches and nobody will run it → **stop or narrow** |
+| **G-PRODUCT** (before v0.1; no longer blocks M4) | The reference tasks are expressible; people and models are not materially worse with MQL than with the alternatives; fewer invalid states or less code than PostgreSQL; two pilot teams would run it | MQL fails → redesign or adopt a GQL subset. Extra process refused → embedded first. PostgreSQL matches and nobody will run it → **stop or narrow** |
 | **G-STORAGE** (after M3) | Crash and power-loss suites pass; latency and write cost acceptable; hubs cost in proportion to edges read | Switch substrate or layout |
 | **Core done** (after M4) | I1–I12 tested; crash, power-loss, and lifecycle suites green; backup → restore → equivalence green; every supported platform in CI | No server work until green |
 
@@ -223,7 +224,7 @@ One product question belongs to G-PRODUCT: the adoption note proposes the **embe
 2. Write RFC-0001 and RFC-0002, including the four issues in M0. Everything else waits on these two.
 3. Turn the A3 fixture and its hand-computed results into `spec/corpus/`.
 4. Plan M1 task by task, and start on values and comparisons.
-5. Begin looking for pilot teams. Their lead time is longer than any code here.
+5. Look for pilot teams when the project is meant for others (postponed 2026-12-24). Their lead time is longer than any code here.
 
 ## 10. Plans to write
 
@@ -236,5 +237,6 @@ One task-level plan per row, written when the stage starts, so it can use what t
 | P3 | M1.5–M1.8 oracle and evaluation | P2 done |
 | P4 | M3 storage experiments | RFC-0001 and 0004 accepted |
 | P5 | M2 product proof | M1 oracle passes the corpus |
-| P6 | M4 waves 4a–4d | Both gates passed |
+| P6 | M4 waves 4a–4d | G-STORAGE passed |
 | P7 | M4 waves 4e–4i | 4d answers its first query |
+| P8 | The agent experiment, with its pass mark | Core done, before the first run |

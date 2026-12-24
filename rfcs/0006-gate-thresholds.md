@@ -7,9 +7,9 @@
 
 The plan requires the pass and fail lines to be written before the data exists, so that results cannot move them. **Every number here is a judgment, not a measurement.** After the related data collection starts, a number does not change; before that, a change is dated and given a reason in §5.
 
-## 2. G-PRODUCT (after M1 and M2)
+## 2. G-PRODUCT (before v0.1)
 
-Proceed to M4 only if P1, P2, one of P3, and P4 all pass.
+Offer v0.1 to others only if P1, P2, one of P3, and P4 all pass. Until 2026-12-24 this gate stood before M4 (§5).
 
 | ID | Measure | Passes when |
 | --- | --- | --- |
@@ -60,6 +60,7 @@ The checklist of plan §25.3, with no extra numbers.
 - **2026-12-24, before any data was collected.** P2d did not say which MQL prompts count. It is the `colon-zero` condition: the `name: Type` syntax and the tutorial, with no worked examples. The other conditions are reported and do not decide the gate. Fixing it now keeps the best result from being chosen afterwards.
 - **2026-12-24, before any query was written.** For P1, a task may combine a fixed number of results in the application, such as counting rows or subtracting one list from another. Such tasks pass, and are reported separately ([reference tasks](../research/product-proof/reference-tasks.md)). The threshold is unchanged.
 - **2026-12-24, before any query was written.** The reference tasks (P1) and the invalid states (P3a) are frozen. For P1, answers are checked on the adversarial and small datasets now, and at medium scale on the engine (M4); fetching one result in pages counts as one request.
+- **2026-12-24, before any gate result.** G-PRODUCT no longer stands before M4; it stands before v0.1. The owner's aim for now is an experiment, which does not need the evidence of demand in P4 or the studies in P2. The gate is **postponed, not passed**, and no threshold changed. G-STORAGE still stands before M4.
 
 ## 6. Open questions
 
