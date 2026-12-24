@@ -231,7 +231,7 @@ function main(argv) {
   if (expected && expected !== checksum) throw new Error(`this is not the recorded dataset ${expected}`);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     main(process.argv.slice(2));
   } catch (error) {
