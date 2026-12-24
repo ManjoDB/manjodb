@@ -39,7 +39,7 @@ Each participant uses `name: Type` for one block and `Type as name` for the othe
 | 3, 7, 11 | `name: Type`, block B | `Type as name`, block A |
 | 4, 8, 12 | `Type as name`, block B | `name: Type`, block A |
 
-Block A: t01, t03, t05, t07, t09a, t10a, t11, t12. Block B: t02, t04, t06, t08, t09b, t09c, t10b, t13.
+Block A: t01, t03, t05, t07, t09a, t10a, t11, t12, t14a. Block B: t02, t04, t06, t08, t09b, t09c, t10b, t13, t14b.
 
 `manjo run` accepts only `name: Type`. For the other block, convert the participant's file before running it, and tell them that error messages show the adopted form:
 
@@ -78,6 +78,7 @@ Have the invitation and consent form in [study-consent.md](study-consent.md) che
 | Time | minutes |
 | Attempts | number of runs |
 | Error type | vocabulary; graph concept; direction; multiplicity; missing values; binding name against output name; `as` read as a cast; Cypher-shaped; other |
+| Direction misread | yes / no. In t14a and t14b this decides gate P2b: nobody may misread a direction in a task that deletes, in the last round. Ask "who knows whom?" if the answer does not show it |
 | Accessibility blocker | description, kept apart from syntax preference |
 | Error messages | seen, and whether they led to the fix |
 

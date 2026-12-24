@@ -60,7 +60,7 @@ mod tests {
     #[test]
     fn every_reference_solution_gives_what_the_task_records() {
         let tasks = all().unwrap();
-        assert_eq!(tasks.len(), 16, "13 tasks, with 9 and 10 in parts");
+        assert_eq!(tasks.len(), 18, "14 tasks, with 9, 10, and 14 in parts");
         for task in &tasks {
             let answer = if task.kind == "predict" {
                 serde_json::Value::from(task.checks[0].expect.clone().unwrap()).to_string()
@@ -111,6 +111,16 @@ mod tests {
             broken.error.as_deref().map(|e| &e[..11]),
             Some("MANJO-Q1004")
         );
+    }
+
+    #[test]
+    fn a_direction_misread_before_a_deletion_is_caught() {
+        let reference = task("t14a").reference;
+        let found = verdict("t14a", &reference.replace(" to ", " from "));
+        assert!(!found.correct && found.direction_differs);
+        // The rows someone gives who reads `from` as `to`.
+        let misread = r#"[["Alice"],["Alice"],["George"],["Bob"]]"#;
+        assert!(!verdict("t14b", misread).correct);
     }
 
     #[test]
