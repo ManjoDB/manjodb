@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Path requests and responses",
+  "$comment": "RFC-0007. Rules that need the database schema or the data, and the positions `ends_at` may name, are checked by the server. Clients ignore response fields they do not know.",
+  "$ref": "#/$defs/reach_request",
+  "$defs": {
+    "reach_request": {
+      "type": "object",
+      "required": ["start", "steps", "max_depth"],
+      "additionalProperties": false,
+      "properties": {
+        "start": { "$ref": "#/$defs/place" },
+        "steps": { "$ref": "#/$defs/steps" },
+        "finish": { "$ref": "#/$defs/step" },
+        "ends_at": { "$ref": "#/$defs/ends_at" },
+        "max_depth": { "$ref": "#/$defs/max_depth" },
+        "show": { "$ref": "#/$defs/show" },
+        "max_nodes": { "type": "integer", "minimum": 1, "maximum": 10000, "default": 10000 },
+        "include_start": { "type": "boolean", "default": false }
+      }
+    },
+    "shortest_request": {
+      "type": "object",
+      "required": ["start", "target", "steps", "max_depth"],
+      "additionalProperties": false,
+      "properties": {
+        "start": { "$ref": "#/$defs/place" },
+        "target": { "$ref": "#/$defs/place" },
+        "steps": { "$ref": "#/$defs/steps" },
+        "finish": { "$ref": "#/$defs/step" },
+        "ends_at": { "$ref": "#/$defs/ends_at" },
+        "max_depth": { "$ref": "#/$defs/max_depth" },
+        "show": { "$ref": "#/$defs/show" },
+        "min_depth": { "enum": [0, 1], "default": 0 }
+      }
+    },
+    "reach_response": {
+      "type": "object",
+      "required": ["results", "complete", "objects", "meta"],
+      "properties": {
+        "results": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "type": "object",
+            "required": ["node", "depth", "position", "path"],
+            "properties": {
+              "node": { "$ref": "#/$defs/id" },
+              "depth": { "type": "integer", "minimum": 0, "maximum": 32 },
+              "position": { "$ref": "#/$defs/position" },
+              "path": { "$ref": "#/$defs/path" }
+            }
+          }
+        },
+        "complete": { "type": "boolean" },
+        "objects": { "$ref": "#/$defs/objects" },
+        "meta": { "type": "object" }
+      }
+    },
+    "shortest_response": {
+      "type": "object",
+      "required": ["outcome", "position", "path", "objects", "meta"],
+      "properties": {
+        "outcome": { "enum": ["found", "no_path_within_depth"] },
+        "position": { "anyOf": [{ "$ref": "#/$defs/position" }, { "type": "null" }] },
+        "path": { "anyOf": [{ "$ref": "#/$defs/path" }, { "type": "null" }] },
+        "complete": { "type": "boolean" },
+        "objects": { "$ref": "#/$defs/objects" },
+        "meta": { "type": "object" }
+      }
+    },
+    "id": { "type": "string", "pattern": "^[1-9][0-9]*$" },
+    "place": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["id"],
+          "additionalProperties": false,
+          "properties": { "id": { "$ref": "#/$defs/id" } }
+        },
+        {
+          "type": "object",
+          "required": ["type", "key", "value"],
+          "additionalProperties": false,
+          "properties": { "type": { "type": "string" }, "key": { "type": "string" }, "value": { "$ref": "#/$defs/value" } }
+        }
+      ]
+    },
+    "value": {
+      "oneOf": [
+        { "type": ["string", "boolean", "integer"] },
+        {
+          "type": "object",
+          "required": ["$int"],
+          "additionalProperties": false,
+          "properties": { "$int": { "type": "string" } }
+        },
+        {
+          "type": "object",
+          "required": ["$float"],
+          "additionalProperties": false,
+          "properties": { "$float": { "type": "string" } }
+        }
+      ]
+    },
+    "steps": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "$ref": "#/$defs/step" } },
+    "step": {
+      "type": "object",
+      "required": ["direction", "types"],
+      "additionalProperties": false,
+      "properties": {
+        "direction": { "enum": ["in", "out"] },
+        "types": { "type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true, "items": { "type": "string" } }
+      }
+    },
+    "ends_at": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 9,
+      "uniqueItems": true,
+      "items": { "oneOf": [{ "type": "integer", "minimum": 1, "maximum": 8 }, { "const": "finish" }] }
+    },
+    "position": { "oneOf": [{ "type": "integer", "minimum": 0, "maximum": 8 }, { "const": "finish" }] },
+    "max_depth": { "type": "integer", "minimum": 1, "maximum": 32 },
+    "show": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "nodes": { "$ref": "#/$defs/shown" }, "edges": { "$ref": "#/$defs/shown" } }
+    },
+    "shown": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 64,
+        "uniqueItems": true,
+        "items": { "type": "string" }
+      }
+    },
+    "path": {
+      "type": "object",
+      "required": ["nodes", "edges"],
+      "properties": {
+        "nodes": { "type": "array", "minItems": 1, "maxItems": 33, "items": { "$ref": "#/$defs/id" } },
+        "edges": { "type": "array", "maxItems": 32, "items": { "$ref": "#/$defs/id" } }
+      }
+    },
+    "objects": {
+      "type": "object",
+      "required": ["nodes", "edges"],
+      "properties": { "nodes": { "$ref": "#/$defs/described" }, "edges": { "$ref": "#/$defs/described" } }
+    },
+    "described": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["type", "properties"],
+        "properties": { "type": { "type": "string" }, "properties": { "type": "object" } }
+      }
+    }
+  }
+}

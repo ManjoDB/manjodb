@@ -35,13 +35,13 @@ follow person through k: KNOWS to friend: User
 show friend._id, friend.name, k._id, k.since
 ```
 
-Write your own `.manjoql` file and run it the same way. A `write … end` block reports what it would change and leaves the files alone. `cargo run -p manjo -- --help` lists the commands, which also compare two schemas (`schema diff`) and write a migration from the difference (`migrate generate`). This evaluator is the reference that the engine will be tested against; it is not built for speed or for keeping data.
+Write your own `.manjoql` file and run it the same way. A `write … end` block reports what it would change and leaves the files alone. `manjo reach` and `manjo shortest-path` follow relationships any number of steps ([RFC-0007](rfcs/0007-paths.md)). `cargo run -p manjo -- --help` lists the commands, which also compare two schemas (`schema diff`) and write a migration from the difference (`migrate generate`). This evaluator is the reference that the engine will be tested against; it is not built for speed or for keeping data.
 
 ## What is in this repository
 
 | Path | What it is |
 | --- | --- |
-| [`ManjoDB-Grand-Plan.md`](ManjoDB-Grand-Plan.md) | The architecture plan (revision 4.13) |
+| [`ManjoDB-Grand-Plan.md`](ManjoDB-Grand-Plan.md) | The architecture plan (revision 4.14) |
 | [`research/`](research/) | Research notes: MQL syntax, repository structure, the competitive landscape, the scaling path, and adoption strategy |
 | [`crates/`](crates/) | Rust crates: the query language and the in-memory reference evaluator; the engine crates are placeholders |
 | [`editors/`](editors/) | VS Code, JetBrains, Zed, and Neovim plugins (placeholders) |

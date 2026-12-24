@@ -1,6 +1,7 @@
 //! The `manjo` binary.
 
 mod cli;
+mod paths;
 
 use std::io::Write as _;
 use std::process::ExitCode;

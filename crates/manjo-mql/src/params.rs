@@ -109,7 +109,7 @@ fn error(code: Code, span: Span, message: impl Into<String>) -> Diagnostic {
 }
 
 /// The float equal to an integer, if there is one.
-pub(crate) fn exact_float(int: i64) -> Option<Float> {
+pub fn exact_float(int: i64) -> Option<Float> {
     let float = int as f64;
     // `i128` holds 2^63, which `i64::MAX` rounds up to.
     Float::new(float).filter(|_| float as i128 == i128::from(int))

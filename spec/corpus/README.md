@@ -7,6 +7,7 @@ Queries and migrations, and what each one must do. The oracle (`manjo-ref`) runs
 | `reference/schema.json`, `reference/data.jsonl` | The fixture of plan Appendix A3. The first data line sets the ID counters |
 | `reference/cases/<name>.manjoql` + `.json` | `q` reads and `w` writes (Appendix A3), `d` diagnostics (Appendix A4) |
 | `reference/migrations.json` | Migrations against the fixture (RFC-0003 §4, plan Appendix B3) |
+| `paths/` | A second fixture, and what `reach` and `shortest_path` must return (RFC-0007) |
 | `tasks/` | The task set for the language studies (plan Appendix C3) |
 | `schemas/` | The schemas of the two reference applications (plan Appendix D1, D2) |
 | `schema-documents.json` | Schema documents that must be accepted or refused (RFC-0003) |
@@ -32,5 +33,9 @@ IDs are allocated in order from the counters, so new IDs are exact.
 ## Migration cases
 
 Each case starts from the fixture. `before` is a write that changes the data first. `steps` become migration number 1, written against epoch 1; the runner adds the checksum. `expect` gives the `error`, its `step` from 0, and for data errors the `count` and `ids`; without it the migration must succeed. `after` lists queries and writes with their `rows` or `error`. `then` is a second migration, against epoch 2.
+
+## Path cases
+
+`paths/cases.json`. Each case names a `fixture` (`paths` or `reference`), an `operation`, and a `request`. `expect` holds the `error`, or for `reach` the `results` as `[depth, node, position, [witness edges]]`, or for `shortest_path` the `path` as `[position, [edges]]`, or `null`. `complete` is given with either. `limits` sets budgets.
 
 `node spec/validate.mjs` checks that the files agree with each other. It does not execute queries.
