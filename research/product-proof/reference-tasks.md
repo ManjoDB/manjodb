@@ -1,6 +1,6 @@
 # Reference tasks for gate P1
 
-**Status: draft, 2026-12-24. Not frozen.** It is frozen when the owner accepts it, before anyone writes a query for it in any language. After that, a task is not added, dropped, or reworded.
+**Status: frozen 2026-12-24**, accepted by the owner before anyone wrote a query for it in any language. A task is not added, dropped, or reworded.
 
 Gate P1 ([RFC-0006](../../rfcs/0006-gate-thresholds.md) §2) passes when at least 90% of these tasks can be written in v0.1 MQL plus the path API, with no client-side traversal loop. With 27 tasks, that is 25: **two may fail.**
 
@@ -51,8 +51,8 @@ The schemas are [`d1-dependency-impact.json`](../../spec/corpus/schemas/d1-depen
 
 A task counts as expressible when:
 
-1. every answer is right on the small, medium, and adversarial datasets, compared with the PostgreSQL version;
-2. the number of requests is fixed: it does not depend on the data or on the distance;
+1. every answer is right on the [adversarial and small datasets](../../bench/datasets/README.md), compared with the PostgreSQL version. The medium ones are too large for the in-memory evaluator, so they are checked on the engine (M4);
+2. the number of requests is fixed: it does not depend on the data or on the distance. Fetching one result page by page counts as one request;
 3. no request is built from the rows of an earlier one, except to pass one ID or key.
 
 Combining fixed results in the application (subtracting one list from another, counting rows, taking the largest) is allowed, but recorded as **expressible with client work** and reported beside the total. Fetching a whole type to do so is recorded too.
@@ -62,8 +62,11 @@ Combining fixed results in the application (subtracting one list from another, c
 - Client work is allowed under the rule above, and reported separately. This is recorded in RFC-0006 §5. Plan hypothesis H1 is stricter; the RFC applies where they differ.
 - The role-sequence traversal that lineage needs moves into v0.1 (plan §9.7).
 
-## Before freezing
+- Right answers at medium scale are checked on the engine, not in M2.
+- Paging is one request. This was written down when the list was frozen, because a query returns at most 1,000 rows at a time.
 
-Show the list to the teams interviewed in M2.5: are these the questions they would ask? Their answer is worth more than any review here.
+## Still worth doing
 
-**Bias.** The author of this draft had read the MQL specification and knows some of what it lacks. The questions were taken from plan Appendix D and from what each application needs in its described workflow, and tasks were kept where MQL was expected to struggle. A reader who does not know MQL should review it.
+Show the list to the teams interviewed in M2.5: are these the questions they would ask? The list was frozen without that. If they would not ask them, record it with the result.
+
+**Bias.** The author of this list had read the MQL specification and knows some of what it lacks. The questions were taken from plan Appendix D and from what each application needs in its described workflow, and tasks were kept where MQL was expected to struggle. No reader who does not know MQL reviewed it before it was frozen.

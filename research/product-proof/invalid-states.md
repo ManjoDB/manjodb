@@ -1,6 +1,6 @@
 # Invalid states for gate P3a
 
-**Status: draft, 2026-12-24. Not frozen.** It is frozen when the owner accepts it, before either reference application is built.
+**Status: frozen 2026-12-24**, accepted by the owner before either reference application was built.
 
 Gate P3a ([RFC-0006](../../rfcs/0006-gate-thresholds.md) §2) passes when ManjoDB accepts **none** of these states and PostgreSQL accepts **at least 2**. P3 as a whole also passes on P3b, at least 30% less code.
 
@@ -45,4 +45,4 @@ I-14, I-15, and I-20 to I-22 stay. They are ordinary application rules: allowed 
 
 **So ManjoDB v0.1 cannot pass P3a as its schema stands.** P3 then depends on P3b, at least 30% less code, unless the schema is extended before the gate.
 
-**Bias.** The author of this draft had read ManjoDB's rules. Someone who knows PostgreSQL well should add states to it before it is frozen.
+**Bias.** The author of this list had read ManjoDB's rules. Nobody who knows PostgreSQL well added states to it before it was frozen.
