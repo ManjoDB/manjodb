@@ -39,14 +39,10 @@ Gate P3a ([RFC-0006](../../rfcs/0006-gate-thresholds.md) §2) passes when ManjoD
 | I-22 | A run with a status outside the agreed set | D2 |
 | I-23 | A schema change that leaves existing records breaking the new rules | Both |
 
-## Decision for the owner
+## Decided on 2026-12-24
 
-**Do I-14, I-15, and I-20 to I-22 stay?** They are ordinary application rules: allowed values, no self-reference, and "exactly one". The v0.1 schema document ([RFC-0003](../../rfcs/0003-schema-document-and-catalog.md) §2) has no way to state them, while PostgreSQL does it with a `CHECK` or a `NOT NULL` foreign key. **With any of them on the list, ManjoDB v0.1 cannot pass P3a.**
+I-14, I-15, and I-20 to I-22 stay. They are ordinary application rules: allowed values, no self-reference, and "exactly one". The v0.1 schema document ([RFC-0003](../../rfcs/0003-schema-document-and-catalog.md) §2) has no way to state them, while PostgreSQL does it with a `CHECK` or a `NOT NULL` foreign key. A list without them would only measure what ManjoDB already does.
 
-They are kept in this draft because an application would need them, and a list that left them out would only measure what ManjoDB already does. The choices are:
-
-1. **Keep them** and accept that v0.1 has to pass P3 on P3b, less code.
-2. **Keep them and extend the schema** (allowed values, and at most or exactly one edge of a type) before the gate, which is new design work.
-3. **Leave them out**, and publish that they were left out and why.
+**So ManjoDB v0.1 cannot pass P3a as its schema stands.** P3 then depends on P3b, at least 30% less code, unless the schema is extended before the gate.
 
 **Bias.** The author of this draft had read ManjoDB's rules. Someone who knows PostgreSQL well should add states to it before it is frozen.

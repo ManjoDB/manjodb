@@ -57,9 +57,13 @@ A task counts as expressible when:
 
 Combining fixed results in the application (subtracting one list from another, counting rows, taking the largest) is allowed, but recorded as **expressible with client work** and reported beside the total. Fetching a whole type to do so is recorded too.
 
-## Decisions for the owner
+## Decided on 2026-12-24
 
-1. **Is client work allowed?** RFC-0006 rules out only a "client-side traversal loop". Plan hypothesis H1 is stricter: it also counts "multiple round trips that a recursive CTE expresses in one query". The rule above follows the RFC, which applies where they differ.
-2. **Are these the questions a team would ask?** The interviews (M2.5) are the best check. Showing teams the list before freezing it is worth more than any review here.
+- Client work is allowed under the rule above, and reported separately. This is recorded in RFC-0006 §5. Plan hypothesis H1 is stricter; the RFC applies where they differ.
+- The role-sequence traversal that lineage needs moves into v0.1 (plan §9.7).
+
+## Before freezing
+
+Show the list to the teams interviewed in M2.5: are these the questions they would ask? Their answer is worth more than any review here.
 
 **Bias.** The author of this draft had read the MQL specification and knows some of what it lacks. The questions were taken from plan Appendix D and from what each application needs in its described workflow, and tasks were kept where MQL was expected to struggle. A reader who does not know MQL should review it.

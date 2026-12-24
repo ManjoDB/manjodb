@@ -4,7 +4,7 @@
 >
 > The architectural source of truth for ManjoDB: a single-node, graph-native database for applications that must answer *what is connected to what, and why*. This plan covers the product thesis, graph model, schema system, MQL, execution, storage, transactions, server protocol, SDKs, CLI, AI-native tooling, operations, testing, roadmap, and the research tracks that are deliberately *not* on the critical path.
 
-**Revision:** 4.13 — 2026-12-24. Revision 4.13 adds task 14, a deletion, to the task set (Appendix C3), because gate P2b counts misread directions in a task that deletes and no task did.
+**Revision:** 4.13 — 2026-12-24. Revision 4.13 adds task 14, a deletion, to the task set (Appendix C3), because gate P2b counts misread directions in a task that deletes and no task did. It also moves the role-sequence traversal, which lineage needs, from v0.3 into v0.1 (§9.7, Appendix D2).
 
 Revision 4.12, 2026-12-14, adds the plan for the official VS Code extension and other editor plugins (§14.7), with the `manjo-lsp` crate and the `editors/` folder ([research note](research/editor-plugins.md)).
 
@@ -1043,7 +1043,7 @@ Paths are typed protocol operations (§13.3), not MQL syntax, until a path-claus
 
 **Rules for both operations.**
 
-- The relationship-type filter is the same at every hop. Lineage requires alternating roles (Job READS Dataset, Job WRITES Dataset), which this cannot express. Appendix D2 uses a staged query, and a typed role-sequence traversal is **[v0.2+]**.
+- The hops follow either one filter (the same direction and relationship types at every hop) or a **role sequence**: a short list of (direction, relationship types) that repeats, such as `in READS`, then `out WRITES`. Lineage needs the second (Appendix D2). It was moved from v0.3 into v0.1 on 2026-12-24. An RFC settles its semantics before it is built: whether a node is visited once or once for each position in the sequence, where a path may end, and how a last hop of another type (Dashboard USES Dataset) is given. Regular path expressions in general stay **[v0.2+]**.
 - Exceeding any budget is an error. It is never a truncated list or a false `no_path`.
 - Both operations run on one read snapshot and return its identifier.
 
@@ -2267,7 +2267,7 @@ flowchart LR
 | Release | Theme | Candidates (each needs its own gate) |
 | --- | --- | --- |
 | v0.2 | Language and tooling | Optional follow with local `when` (Appendix E1), `order by` with distinct continuation (E2), `count`/grouping (E3, after RFC), `manjo fmt`, `manjo lsp`, editor support stages E2 and E3 (§14.7: language server in VS Code, Neovim, Helix, Zed; connected VS Code features), TypeScript query codegen, MCP write/admin profiles, Python client, upsert/merge import mode, `parallel: forbid` |
-| v0.3 | Workflow depth | Studio alpha, JetBrains plugin (§14.7, if pilots ask), typed role-sequence traversals for lineage, batch reads, group commit (if measured), OpenTelemetry traces, sync helper library |
+| v0.3 | Workflow depth | Studio alpha, JetBrains plugin (§14.7, if pilots ask), batch reads, group commit (if measured), OpenTelemetry traces, sync helper library |
 | v0.4+ | Hardening | Platform coverage, performance work driven by profiles, change-feed design, a second official SDK if maintained, operational runbooks |
 | **1.0** | Stable single node | Frozen `mql.v1` and protocol v1; in-place format upgrade; published compatibility matrix; full fault-model evidence; security review; verified backup and restore across supported versions |
 
@@ -2635,7 +2635,7 @@ The first execution succeeds. Re-running the same document with a **new** `reque
 | Capability | `mql.v0_1` | Later |
 | --- | --- | --- |
 | `find`, `where`, three-valued predicates, parameters | Yes | List parameters (`in`) |
-| `follow … to/from`, named edges, branches | Yes | Either-direction; endpoint reuse; role-sequence traversals |
+| `follow … to/from`, named edges, branches | Yes | Either-direction; endpoint reuse |
 | ID and property correlations | Yes | — |
 | `show`, `distinct`, keyset `take … after` | Yes; no `after` together with `distinct` | `order by` with distinct continuation (E2) |
 | Optional relationships | No | `when … if any` (E1) |
@@ -2858,7 +2858,7 @@ show job1.name, mid.key, job2.name, output.key
 take 100
 ```
 
-**A known gap, stated honestly.** Lineage of arbitrary depth alternates roles (dataset ←READS job →WRITES dataset …). The v0.1 `reach` cannot express that, because it applies the same type filter at every hop. Until the role-sequence traversal arrives (v0.3 candidate), the application runs bounded *staged* queries. That is a client-side loop, and H1 counts it against MQL. If D2 needs such loops routinely, the role-sequence traversal moves into v0.2.
+**Any depth.** Lineage of arbitrary depth alternates roles (dataset ←READS job →WRITES dataset …). A `reach` with one filter for every hop cannot express that, so an application would run staged queries: a client-side loop, which H1 counts against MQL. The role-sequence form of `reach` (§9.7) is in v0.1 for this reason.
 
 **Acceptance.**
 
@@ -3020,7 +3020,7 @@ These come from D1 ("how many consumers") and D4 (ranking).
 | Existence / anti-existence (`unless follow …`) | D4, D10 | Correlation scope, budget accounting, optimizer equivalence |
 | Endpoint reuse (`… to friend` with an existing alias) | Cycles, triangles | Must agree exactly with the ID-equality semantics |
 | Either-direction follow | Symmetric relationships | One new word. How each edge is reported. No double counting of self-loops. |
-| Role-sequence / regular path traversal | D2 lineage | Automaton semantics, walk/trail/simple-path choice, witness output, budgets [L5] |
+| Regular path traversal, beyond the role sequence of §9.7 | Paths no fixed sequence describes | Automaton semantics, walk/trail/simple-path choice, witness output, budgets [L5] |
 | List parameters (`where x.key in $keys`) | Batch lookups | Size limits; index use |
 | Upsert step | Imports, sync | Create, update, and merge rules; source-owned fields |
 | Set-based writes | Bulk fixes | Budgets; determinism; preview requirements |
