@@ -477,6 +477,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "manjo-faults"
+version = "0.0.0"
+dependencies = [
+ "manjo-graph",
+ "manjo-store-lmdb",
+ "manjo-store-redb",
+]
+
+[[package]]
 name = "manjo-graph"
 version = "0.0.0"
 dependencies = [
