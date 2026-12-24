@@ -235,7 +235,7 @@ One task-level plan per row, written when the stage starts, so it can use what t
 | P1 | M0 RFCs and corpus | Now |
 | P2 | M1.1–M1.4 front end | RFC-0001 to 0003 accepted |
 | P3 | M1.5–M1.8 oracle and evaluation | P2 done |
-| P4 | M3 storage experiments | RFC-0001 and 0004 accepted |
+| P4 | M3 storage experiments: [plan](rfcs/m3-implementation-plan.md) | RFC-0001 and 0004 accepted |
 | P5 | M2 product proof | M1 oracle passes the corpus |
 | P6 | M4 waves 4a–4d | G-STORAGE passed |
 | P7 | M4 waves 4e–4i | 4d answers its first query |
