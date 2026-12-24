@@ -1,0 +1,53 @@
+//! The contract of `manjo-graph`, on files.
+
+use std::cell::Cell;
+use std::path::PathBuf;
+
+use manjo_graph::store::{Error, Read, Store, Write, contract};
+use manjo_store_redb::Redb;
+
+/// A path in a folder of its own, where nothing exists yet.
+fn fresh(name: &str) -> PathBuf {
+    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    folder.join("data.redb")
+}
+
+#[test]
+fn it_keeps_the_contract() {
+    let made = Cell::new(0);
+    contract::all(|| {
+        made.set(made.get() + 1);
+        Redb::open(fresh(&format!("contract-{}", made.get()))).unwrap()
+    });
+}
+
+#[test]
+fn it_keeps_the_contract_across_restarts() {
+    let path = fresh("reopening");
+    contract::reopening(|| Redb::open(&path).unwrap());
+}
+
+#[test]
+fn a_file_that_is_not_a_store_is_refused_and_left_alone() {
+    let path = fresh("foreign");
+    let foreign = b"these bytes belong to somebody else, and are longer than a header".repeat(100);
+    std::fs::write(&path, &foreign).unwrap();
+    let error = Redb::open(&path).unwrap_err();
+    assert!(matches!(error, Error::Io(_) | Error::Corrupt(_)), "{error}");
+    assert_eq!(std::fs::read(&path).unwrap(), foreign);
+}
+
+#[test]
+fn a_store_is_open_only_once() {
+    let path = fresh("twice");
+    let first = Redb::open(&path).unwrap();
+    let error = Redb::open(&path).unwrap_err();
+    assert!(
+        matches!(&error, Error::Io(what) if what.contains("open")),
+        "{error}"
+    );
+    first.write(|write| write.put(b"still", b"works")).unwrap();
+    assert!(first.read().unwrap().get(b"still").unwrap().is_some());
+}
