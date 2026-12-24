@@ -1,6 +1,6 @@
 # RFC-0007: Paths
 
-**Date:** 2026-12-24. **Status:** proposed. **Milestone:** M2 (M2.1 in [`ManjoDB-Core-Plan.md`](../ManjoDB-Core-Plan.md)).
+**Date:** 2026-12-24. **Status:** accepted 2026-12-24. **Milestone:** M2 (M2.1 in [`ManjoDB-Core-Plan.md`](../ManjoDB-Core-Plan.md)).
 **Builds on:** plan §9.7 and §9.8 ([`ManjoDB-Grand-Plan.md`](../ManjoDB-Grand-Plan.md)), RFC-0001, [RFC-0002](0002-mql-v0-1.md), and [RFC-0005](0005-protocol-v1-values-errors.md).
 
 ## 1. Motivation and scope
@@ -27,7 +27,7 @@ No query for the [reference tasks](../research/product-proof/reference-tasks.md)
   ],
   "finish": {"direction": "in", "types": ["NEEDS"]},
   "max_depth": 16,
-  "show": {"Material": ["name"], "Process": ["name"]}
+  "show": {"nodes": {"Material": ["name"], "Process": ["name"]}}
 }
 ```
 
@@ -42,7 +42,7 @@ No query for the [reference tasks](../research/product-proof/reference-tasks.md)
 | `max_nodes` | The most results, 1 to 10,000. `reach` only | 10,000 |
 | `include_start` | Also return the start, at depth 0. `reach` only | `false` |
 | `min_depth` | 0 or 1. `shortest_path` only (§5) | 0 |
-| `show` | Property names to return, by node or relationship type (§6) | None |
+| `show` | Property names to return: `nodes` by node type, `edges` by relationship type (§6). The two were split on 2026-12-24, after acceptance, because a node type and a relationship type may share a name | None |
 
 One step gives the simple case: `[{"direction": "in", "types": ["DEPENDS_ON"]}]` follows incoming `DEPENDS_ON` edges at every hop.
 
@@ -103,6 +103,7 @@ The request in §2 returns:
 - A type that is not in the schema is `unknown_type`. A start property that is not unique is `property_not_unique`.
 - **A step that can never match is `endpoint_not_allowed`.** From the start's type, the server works out which node types can occur at each position over any number of rounds. Each relationship type in a step, and in `finish`, must be able to leave at least one of them in the step's direction. This catches a direction written the wrong way round, which would otherwise return nothing and look like "nothing is affected".
 - A start or target that does not exist is `not_found`, and the message says which. It is not an empty result: "no such service" and "nothing depends on it" are different answers during an incident.
+- A start or target value uses the errors of MQL: `invalid_value` if it is not a wire value, `parameter_kind` if it is of the wrong kind, and `invalid_id` for a malformed ID.
 - Any other malformed request, including a repeated type in a step or a position in `ends_at` that the request does not have, is `invalid_request`.
 
 ## 5. `shortest_path`
@@ -130,7 +131,7 @@ The request in §2 returns:
 
 (Shortened to one result and two objects.)
 
-- `shortest_path` returns `outcome` (`found` or `no_path_within_depth`) and `path` instead of `results`.
+- `shortest_path` returns `outcome` (`found` or `no_path_within_depth`), `position`, and `path` instead of `results`. `complete` is given only when there is no path.
 - **`objects`** holds each node and edge named in the response once, however many paths share it, with its type and the properties asked for in `show`. Without this, an application would fetch the name of every result one at a time.
 - A property missing on an object is `null`. A name in `show` that the type does not declare is `unknown_property`, unless the type allows undeclared properties.
 - Values are written as in RFC-0005 §2.
@@ -175,7 +176,9 @@ The plan's shorter form, `--direction in --types DEPENDS_ON`, stays for one step
 
 **Checked while drafting:** a throwaway script compared a breadth-first search with brute force on 6,000 random graphs of up to 5 nodes and 7 edges. Results, depths, witnesses, and shortest cycles agreed in all of them, and searching further never found more when `complete` was `true`. A node was reached at two positions in 1,486. The §3 table is that script's output.
 
-## 11. Questions for the owner
+## 11. Questions, settled on acceptance
+
+The owner accepted each recommendation.
 
 | Question | Recommendation |
 | --- | --- |
@@ -186,12 +189,12 @@ The plan's shorter form, `--direction in --types DEPENDS_ON`, stays for one step
 
 **Bias.** `min_depth`, `finish`, `show`, and the depth of 32 each also make a draft reference task expressible. They are justified above by the applications, but whoever judges gate P1 should know it.
 
-## 12. Changes elsewhere, on acceptance
+## 12. Changes elsewhere (made 2026-12-24)
 
 | Document | Change |
 | --- | --- |
 | Plan §9.7 | Point here; each node once *for each position*; `finish`, `show`, `complete` |
 | Plan §9.8 | Maximum depth 32 |
-| `spec/` | A JSON Schema for both requests and responses; corpus cases |
+| `spec/` | [`paths.schema.json`](../spec/paths.schema.json) for requests and responses; [`corpus/paths/`](../spec/corpus/paths/) |
 
 No new error code is needed.
