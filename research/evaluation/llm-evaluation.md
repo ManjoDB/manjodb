@@ -26,7 +26,7 @@ node research/evaluation/run-models.mjs --set mql --model anthropic:<id> --model
 ```
 
 4. Check the vendors' prices, then add `--yes`. For three models and ten runs, `mql` is 2,160 requests before feedback and at most 6,480; `compare` is 1,080 and at most 3,240. Try one model with `--runs 1` first; fewer than 10 runs cannot decide the gate.
-   - **Before the first run, write down which MQL condition decides the gate.** RFC-0006 does not say, and choosing afterwards would let the best one win.
+   - `colon-zero` decides the gate (RFC-0006 §5). Report the other conditions beside it.
 5. Repeat with `--set compare`. Scoring Cypher needs a throwaway Neo4j (see below).
 6. Publish the prompts, raw replies, scores, model IDs, and dates. Each reply has a `.meta.json` beside it with the model that answered, why it stopped, and its token counts.
 

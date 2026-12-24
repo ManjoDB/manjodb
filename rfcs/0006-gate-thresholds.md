@@ -57,7 +57,8 @@ The checklist of plan §25.3, with no extra numbers.
 
 ## 5. Changes
 
-None yet.
+- **2026-12-24, before any data was collected.** P2d did not say which MQL prompts count. It is the `colon-zero` condition: the `name: Type` syntax and the tutorial, with no worked examples. The other conditions are reported and do not decide the gate. Fixing it now keeps the best result from being chosen afterwards.
+- **2026-12-24, before any query was written.** For P1, a task may combine a fixed number of results in the application, such as counting rows or subtracting one list from another. Such tasks pass, and are reported separately ([reference tasks](../research/product-proof/reference-tasks.md)). The threshold is unchanged.
 
 ## 6. Open questions
 
