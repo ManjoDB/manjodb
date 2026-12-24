@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { scoreResponses, writePrompts } from '../../spec/corpus/tasks/compare/compare.mjs';
-import { providers, run } from './run-models.mjs';
+import { DEFAULT_RUNS, providers, run } from './run-models.mjs';
 
 const folder = () => mkdtempSync(join(tmpdir(), 'manjo-eval-'));
 
@@ -31,6 +31,8 @@ const score = async (responses) => {
     t02: { correct: !wrong, feedback: wrong ? 'MANJO-Q1001: no such name' : null },
   } }];
 };
+
+test('the default is the 10 runs that gate P2d asks for', () => assert.equal(DEFAULT_RUNS, 10));
 
 test('without agreement to pay, nothing is sent', async () => {
   let calls = 0;

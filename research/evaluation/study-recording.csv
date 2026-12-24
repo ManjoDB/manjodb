@@ -1,1 +1,1 @@
-participant,session,language,block,task,order,correct_first,correct_final,unassisted,minutes,runs,error_types,column_names_predicted,accessibility_blocker,error_message_seen,message_led_to_fix,notes
+participant,session,language,block,task,order,correct_first,correct_final,unassisted,minutes,runs,error_types,direction_misread,column_names_predicted,accessibility_blocker,error_message_seen,message_led_to_fix,notes

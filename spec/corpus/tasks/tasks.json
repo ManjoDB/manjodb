@@ -425,6 +425,62 @@
         }
       ],
       "reference": "find source: Dataset\nwhere source.key = $dataset_key\nfollow source through READS from first: Job\nfollow first through WRITES to middle: Dataset\nfollow middle through READS from second: Job\nfollow second through WRITES to last: Dataset\nshow first.name, middle.key, second.name, last.key"
+    },
+    {
+      "id": "t14a",
+      "title": "Find what to delete",
+      "kind": "write_query",
+      "fixture": "reference",
+      "prompt": "One user says they do not know another, so the records of the first knowing the second will be deleted. Records of the second knowing the first must stay. A deletion names a relationship by its ID. Return the IDs of the relationships to delete. The parameter `knower_id` is the first user's ID and `known_id` the second's. One column.",
+      "checks": [
+        {
+          "params": {
+            "knower_id": "2",
+            "known_id": "1"
+          },
+          "expect": [
+            [
+              "9"
+            ]
+          ]
+        },
+        {
+          "params": {
+            "knower_id": "1",
+            "known_id": "2"
+          },
+          "expect": [
+            [
+              "7"
+            ],
+            [
+              "8"
+            ]
+          ]
+        }
+      ],
+      "reference": "find knower: User\nwhere knower._id = $knower_id\nfollow knower through k: KNOWS to known: User\nwhere known._id = $known_id\nshow k._id"
+    },
+    {
+      "id": "t14b",
+      "title": "Predict what a deletion leaves",
+      "kind": "predict",
+      "fixture": "reference",
+      "prompt": "This document is run with `edge_id` = \"9\". Then the query below runs. Give the query's rows, with every repeat.",
+      "checks": [
+        {
+          "params": {
+            "edge_id": "9"
+          },
+          "expect": [
+            [
+              "George"
+            ]
+          ]
+        }
+      ],
+      "reference": "write\n  edge k: KNOWS by _id = $edge_id\n  remove edge k\nend",
+      "then": "find p: User\nwhere p.name = \"George\"\nfollow p through KNOWS from other: User\nshow other.name"
     }
   ]
 }

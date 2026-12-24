@@ -4,7 +4,9 @@
 >
 > The architectural source of truth for ManjoDB: a single-node, graph-native database for applications that must answer *what is connected to what, and why*. This plan covers the product thesis, graph model, schema system, MQL, execution, storage, transactions, server protocol, SDKs, CLI, AI-native tooling, operations, testing, roadmap, and the research tracks that are deliberately *not* on the critical path.
 
-**Revision:** 4.12 — 2026-12-14. Revision 4.12 adds the plan for the official VS Code extension and other editor plugins (§14.7), with the `manjo-lsp` crate and the `editors/` folder ([research note](research/editor-plugins.md)).
+**Revision:** 4.13 — 2026-12-24. Revision 4.13 adds task 14, a deletion, to the task set (Appendix C3), because gate P2b counts misread directions in a task that deletes and no task did.
+
+Revision 4.12, 2026-12-14, adds the plan for the official VS Code extension and other editor plugins (§14.7), with the `manjo-lsp` crate and the `editors/` folder ([research note](research/editor-plugins.md)).
 
 Revision 4.11, 2026-12-13, Revision 4.11 applies what RFC-0005 settled: schema names may not start with `$` either (§6.5).
 
@@ -2752,6 +2754,7 @@ The same tasks are used for humans and LLMs, and live in `spec/corpus/tasks/`:
 11. Write a compare-and-set update with `require`.
 12. D1: find the consumers of a service and the witness paths (query plus `reach`).
 13. D2: find downstream jobs and datasets two stages out.
+14. Find the relationship to delete by its direction, and predict what the deletion leaves (gate P2b).
 
 ### C4. LLM authoring evaluation
 

@@ -194,5 +194,25 @@
     "cypher": {
       "reference": "MATCH (s:Dataset {key: $dataset_key})<-[:READS]-(a:Job) MATCH (a)-[:WRITES]->(m:Dataset) MATCH (m)<-[:READS]-(b:Job) MATCH (b)-[:WRITES]->(l:Dataset) RETURN a.name, m.key, b.name, l.key"
     }
+  },
+  "t14a": {
+    "sql": {
+      "reference": "select id from knows where from_id = :knower_id and to_id = :known_id"
+    },
+    "cypher": {
+      "reference": "MATCH (:User {id: $knower_id})-[k:KNOWS]->(:User {id: $known_id}) RETURN k.id"
+    }
+  },
+  "t14b": {
+    "sql": {
+      "reference": [
+        "delete from knows where id = :edge_id"
+      ],
+      "then": "select o.name from knows k join users p on p.id = k.to_id join users o on o.id = k.from_id where p.name = 'George'"
+    },
+    "cypher": {
+      "reference": "MATCH ()-[k:KNOWS {id: $edge_id}]->() DELETE k",
+      "then": "MATCH (p:User {name: \"George\"})<-[:KNOWS]-(o:User) RETURN o.name"
+    }
   }
 }

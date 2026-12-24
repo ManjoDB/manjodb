@@ -14,6 +14,8 @@ import { scoreResponses, writePrompts } from '../../spec/corpus/tasks/compare/co
 
 const ATTEMPTS = 3;
 const MAX_TOKENS = 16000;
+/** Gate P2d (RFC-0006) asks for 10 runs of each task. */
+export const DEFAULT_RUNS = 10;
 const root = fileURLToPath(new URL('../..', import.meta.url));
 
 const feedbackMessage = (feedback) =>
@@ -167,7 +169,7 @@ const mql = (...args) =>
   });
 
 async function main(argv) {
-  const options = { models: [], set: 'mql', runs: 3, yes: false, out: join(root, 'target/eval') };
+  const options = { models: [], set: 'mql', runs: DEFAULT_RUNS, yes: false, out: join(root, 'target/eval') };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--yes') options.yes = true;
     else if (argv[i] === '--model') options.models.push(argv[++i]);
@@ -178,7 +180,7 @@ async function main(argv) {
   }
   const unknown = options.models.find((spec) => !providers[spec.split(':')[0]] || !spec.split(':')[1]);
   if (!options.models.length || unknown || !['mql', 'compare'].includes(options.set) || !(options.runs >= 1)) {
-    throw new Error('usage: run-models.mjs --set mql|compare --model anthropic|openai|google:<id> [--runs 3] [--out dir] [--yes]');
+    throw new Error('usage: run-models.mjs --set mql|compare --model anthropic|openai|google:<id> [--runs 10] [--out dir] [--yes]');
   }
   const out = resolve(options.out, options.set);
   const prompts = join(out, 'prompts');
