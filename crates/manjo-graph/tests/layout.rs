@@ -1,0 +1,249 @@
+//! The stored bytes, against RFC-0001 §6 and §8.
+
+use manjo_core::{CatalogId, EdgeId, NodeId, Value};
+use manjo_graph::layout::{
+    Direction, EdgeRecord, Key, LogChange, LogEntry, NodeRecord, PropertyKey, Receipt, State,
+    decode_neighbor, encode_neighbor,
+};
+use proptest::prelude::*;
+
+/// `00 0a` as bytes.
+fn hex(text: &str) -> Vec<u8> {
+    let bytes = text.split_whitespace();
+    bytes.map(|b| u8::from_str_radix(b, 16).unwrap()).collect()
+}
+fn node(id: u64) -> NodeId {
+    NodeId::new(id).unwrap()
+}
+fn edge(id: u64) -> EdgeId {
+    EdgeId::new(id).unwrap()
+}
+fn catalog(id: u32) -> CatalogId {
+    CatalogId::new(id).unwrap()
+}
+fn text(value: &str) -> Value {
+    Value::String(value.to_owned())
+}
+fn same(key: Key, bytes: &str) {
+    assert_eq!(key.encode(), hex(bytes), "{key:?}");
+    assert_eq!(Key::decode(&hex(bytes)), Ok(key));
+}
+
+#[test]
+fn the_examples_of_the_rfc_match() {
+    same(Key::Node(node(1)), "03 00 00 00 00 00 00 00 01");
+    let george = NodeRecord {
+        type_id: catalog(1),
+        properties: [
+            (PropertyKey::Declared(catalog(4)), Value::Int(30)),
+            (PropertyKey::Declared(catalog(3)), text("George")),
+        ]
+        .into(),
+    };
+    let bytes = hex("01  00 00 00 01  00 02
+         00 00 00 00 03 04 00 00 00 06 47 65 6f 72 67 65
+         00 00 00 00 04 02 00 00 00 00 00 00 00 1e");
+    assert_eq!(george.encode(), bytes);
+    assert_eq!(NodeRecord::decode(&bytes), Ok(george));
+
+    same(Key::Edge(edge(7)), "04 00 00 00 00 00 00 00 07");
+    let knows = EdgeRecord {
+        type_id: catalog(2),
+        from: node(1),
+        to: node(2),
+        properties: [(PropertyKey::Declared(catalog(5)), Value::Int(2025))].into(),
+    };
+    let bytes = hex(
+        "01 00 00 00 02 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 02
+         00 01 00 00 00 00 05 02 00 00 00 00 00 00 07 e9",
+    );
+    assert_eq!(knows.encode(), bytes);
+    assert_eq!(EdgeRecord::decode(&bytes), Ok(knows));
+
+    let adjacent = |at, direction| Key::Adjacent {
+        node: node(at),
+        direction,
+        type_id: catalog(2),
+        edge: edge(7),
+    };
+    same(
+        adjacent(1, Direction::Out),
+        "05 00 00 00 00 00 00 00 01 00 00 00 00 02 00 00 00 00 00 00 00 07",
+    );
+    same(
+        adjacent(2, Direction::In),
+        "05 00 00 00 00 00 00 00 02 01 00 00 00 02 00 00 00 00 00 00 00 07",
+    );
+    let neighbor = hex("01 00 00 00 00 00 00 00 02");
+    assert_eq!(encode_neighbor(node(2)), neighbor);
+    assert_eq!(decode_neighbor(&neighbor), Ok(node(2)));
+
+    let mut value = Vec::new();
+    manjo_core::encode_ordered(&text("George"), &mut value);
+    same(
+        Key::Index {
+            index: catalog(6),
+            value,
+            node: node(1),
+        },
+        "07 00 00 00 06 47 65 6f 72 67 65 00 00 00 00 00 00 00 00 00 01",
+    );
+}
+
+#[test]
+fn the_other_families_follow_the_table() {
+    same(Key::Meta("format".to_owned()), "01 66 6f 72 6d 61 74");
+    same(
+        Key::Member {
+            type_id: catalog(3),
+            node: node(9),
+        },
+        "06 00 00 00 03 00 00 00 00 00 00 00 09",
+    );
+    same(
+        Key::Receipt([0xab; 16]),
+        "09 ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab",
+    );
+    same(Key::Log(258), "0a 00 00 00 00 00 00 01 02");
+}
+
+#[test]
+fn undeclared_properties_come_last_by_name() {
+    let record = NodeRecord {
+        type_id: catalog(1),
+        properties: [
+            (PropertyKey::Undeclared("b".to_owned()), Value::Bool(true)),
+            (PropertyKey::Declared(catalog(9)), Value::Bool(false)),
+            (PropertyKey::Undeclared("a".to_owned()), text("")),
+        ]
+        .into(),
+    };
+    let bytes = hex("01 00 00 00 01 00 03  00 00 00 00 09 01 00
+         01 00 01 61 04 00 00 00 00  01 00 01 62 01 01");
+    assert_eq!(record.encode(), bytes);
+    assert_eq!(NodeRecord::decode(&bytes), Ok(record));
+}
+
+#[test]
+fn receipts_and_log_entries_follow_the_rfc() {
+    let receipt = Receipt {
+        state: State::Committed,
+        fingerprint: [7; 32],
+        principal: "me".to_owned(),
+        commit_seq: 5,
+        time: -1,
+        body: vec![1, 2],
+    };
+    let mut bytes = hex("01 01");
+    bytes.extend([7; 32]);
+    bytes.extend(hex("00 02 6d 65  00 00 00 00 00 00 00 05"));
+    bytes.extend(hex("ff ff ff ff ff ff ff ff  00 00 00 02 01 02"));
+    assert_eq!(receipt.encode(), bytes);
+    assert_eq!(Receipt::decode(&bytes), Ok(receipt));
+    // A fence says nothing about a commit.
+    let mut fence = hex("01 02");
+    fence.extend([0; 32]);
+    fence.extend(hex(
+        "00 00  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 03  00 00 00 00",
+    ));
+    assert_eq!(Receipt::decode(&fence).unwrap().state, State::Fence);
+    fence[10] = 1;
+    assert!(Receipt::decode(&fence).is_err());
+
+    let entry = LogEntry {
+        request: [9; 16],
+        principal: String::new(),
+        time: 1,
+        catalog_epoch: 2,
+        changes: vec![
+            LogChange {
+                key: Key::Node(node(1)),
+                value: None,
+            },
+            LogChange {
+                key: Key::Edge(edge(7)),
+                value: Some(vec![0xaa]),
+            },
+        ],
+    };
+    let mut bytes = hex("01");
+    bytes.extend([9; 16]);
+    bytes.extend(hex(
+        "00 00  00 00 00 00 00 00 00 01  00 00 00 00 00 00 00 02  00 00 00 02
+         02 00 00 00 09 03 00 00 00 00 00 00 00 01
+         03 00 00 00 09 04 00 00 00 00 00 00 00 07 00 00 00 01 aa",
+    ));
+    assert_eq!(entry.encode(), bytes);
+    assert_eq!(LogEntry::decode(&bytes), Ok(entry));
+}
+
+#[test]
+fn bytes_that_no_encoder_writes_are_refused() {
+    let refused = [
+        "",
+        "00",
+        "03 00",
+        "03 00 00 00 00 00 00 00 00",    // ID 0
+        "03 00 10 00 00 00 00 00 00",    // a partition bit
+        "03 00 00 00 00 00 00 00 01 00", // more after the end
+        "05 00 00 00 00 00 00 00 01 02 00 00 00 02 00 00 00 00 00 00 00 07", // no such direction
+        "08 01",
+        "ff",
+    ];
+    for bytes in refused {
+        assert!(Key::decode(&hex(bytes)).is_err(), "{bytes}");
+    }
+    let records = [
+        "02 00 00 00 01 00 00",    // an unknown version
+        "01 00 00 00 00 00 00",    // type 0
+        "01 00 00 00 01 00 01",    // a property is missing
+        "01 00 00 00 01 00 00 00", // more after the end
+        "01 00 00 00 01 00 02 00 00 00 00 04 01 00 00 00 00 00 03 01 00", // out of order
+        "01 00 00 00 01 00 02 00 00 00 00 04 01 00 00 00 00 00 04 01 00", // twice
+        "01 00 00 00 01 00 02 01 00 01 61 01 00 00 00 00 00 04 01 00", // undeclared first
+    ];
+    for bytes in records {
+        assert!(NodeRecord::decode(&hex(bytes)).is_err(), "{bytes}");
+    }
+}
+
+/// Whatever a decoder accepts, it would have written the same way.
+fn strict<T, E>(bytes: &[u8], decoded: Result<T, E>, encode: impl Fn(&T) -> Vec<u8>) {
+    if let Ok(value) = decoded {
+        assert_eq!(encode(&value), bytes);
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(4096))]
+
+    #[test]
+    fn decoders_survive_any_bytes(
+        start in prop::sample::select(vec![0_u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
+        rest in prop::collection::vec(prop_oneof![Just(0_u8), 0..5_u8, any::<u8>()], 0..80),
+    ) {
+        let mut bytes = vec![start];
+        bytes.extend(rest);
+        strict(&bytes, Key::decode(&bytes), Key::encode);
+        strict(&bytes, NodeRecord::decode(&bytes), NodeRecord::encode);
+        strict(&bytes, EdgeRecord::decode(&bytes), EdgeRecord::encode);
+        strict(&bytes, Receipt::decode(&bytes), Receipt::encode);
+        strict(&bytes, LogEntry::decode(&bytes), LogEntry::encode);
+        strict(&bytes, decode_neighbor(&bytes), |id| encode_neighbor(*id));
+    }
+
+    /// A valid record with one byte changed is refused, or is another valid one.
+    #[test]
+    fn decoders_survive_a_changed_byte(at in 0..36_usize, to in any::<u8>()) {
+        let record = EdgeRecord {
+            type_id: catalog(2),
+            from: node(1),
+            to: node(2),
+            properties: [(PropertyKey::Declared(catalog(5)), text("abc"))].into(),
+        };
+        let mut bytes = record.encode();
+        let at = at % bytes.len();
+        bytes[at] = to;
+        strict(&bytes, EdgeRecord::decode(&bytes), EdgeRecord::encode);
+    }
+}
