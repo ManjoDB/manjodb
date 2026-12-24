@@ -5,10 +5,12 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use manjo_faults::kill::{Settings, run};
+use manjo_faults::power;
 use manjo_faults::workload::{Mode, child};
 
 const USAGE: &str = "usage: crash <redb|lmdb> [--kills n] [--jobs n] [--seed n] \
-                     [--mode honest|early|split] [--folder empty-folder]";
+                     [--mode honest|early|split] [--folder empty-folder]\n       \
+                     crash power [--cuts n] [--jobs n] [--seed n]";
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -30,6 +32,9 @@ fn start(arguments: &[String]) -> Result<bool, String> {
         return ended.map(|()| true);
     }
     let (candidate, options) = words.split_first().ok_or(USAGE)?;
+    if *candidate == "power" {
+        return cut_power(options);
+    }
     let mut settings = Settings {
         program: std::env::current_exe().map_err(|error| error.to_string())?,
         candidate: candidate.parse()?,
@@ -71,5 +76,31 @@ fn start(arguments: &[String]) -> Result<bool, String> {
     if report.failures.is_empty() {
         let _ = std::fs::remove_dir_all(&settings.folder);
     }
+    Ok(report.failures.is_empty())
+}
+
+fn cut_power(options: &[&str]) -> Result<bool, String> {
+    let mut settings = power::Settings {
+        mode: Mode::Honest,
+        flushes: power::Flushes::Kept,
+        cuts: 1000,
+        jobs: 4,
+        seed: 1,
+    };
+    for option in options.chunks(2) {
+        let [name, value] = option else {
+            return Err(USAGE.to_owned());
+        };
+        let number = value.parse::<u32>().map_err(|_| USAGE)?;
+        match *name {
+            "--cuts" => settings.cuts = number,
+            "--jobs" => settings.jobs = number.max(1),
+            "--seed" => settings.seed = number.into(),
+            _ => return Err(USAGE.to_owned()),
+        }
+    }
+    let began = Instant::now();
+    let report = power::run(&settings);
+    println!("redb: {report}, {} s", began.elapsed().as_secs());
     Ok(report.failures.is_empty())
 }
