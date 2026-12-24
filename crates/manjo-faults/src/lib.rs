@@ -2,11 +2,13 @@
 //!
 //! ```text
 //! cargo run --release -p manjo-faults --bin crash -- <redb|lmdb> [--kills n] [--jobs n] [--seed n] [--mode honest|early|split]
+//! cargo run --release -p manjo-faults --bin crash -- power [--cuts n] [--jobs n] [--seed n]
 //! ```
 //!
 //! A kill ends a process between any two instructions. The operating system
 //! still writes out what the process gave it, so this does **not** show whether
-//! a store flushes. That takes a power cut (T6).
+//! a store flushes. `power` does, for redb, by cutting the power of a simulated
+//! disk (T6).
 
 use std::fmt;
 use std::path::Path;
@@ -17,6 +19,7 @@ use manjo_store_lmdb::Lmdb;
 use manjo_store_redb::Redb;
 
 pub mod kill;
+pub mod power;
 pub mod workload;
 
 /// The most an LMDB store may grow to here.

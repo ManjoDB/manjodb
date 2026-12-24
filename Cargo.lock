@@ -483,6 +483,7 @@ dependencies = [
  "manjo-graph",
  "manjo-store-lmdb",
  "manjo-store-redb",
+ "redb",
 ]
 
 [[package]]

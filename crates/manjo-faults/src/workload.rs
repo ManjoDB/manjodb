@@ -105,24 +105,39 @@ fn last(read: &impl Read) -> Result<u64, String> {
 /// Anything that goes wrong. A child never ends well.
 pub fn child(candidate: Candidate, folder: &Path, seed: u64, mode: Mode) -> Result<(), String> {
     let text = |error: Error| error.to_string();
-    match candidate {
-        Candidate::Redb => forever(&open_redb(folder).map_err(text)?, seed, mode),
-        Candidate::Lmdb => forever(&open_lmdb(folder).map_err(text)?, seed, mode),
-    }
-}
-
-fn forever<S: Store>(store: &S, seed: u64, mode: Mode) -> Result<(), String> {
-    let text = |error: Error| error.to_string();
     let mut out = io::stdout().lock();
-    let mut say = |line: &str| {
+    let mut line = |line: &str| {
         let said = out.write_all(line.as_bytes()).and_then(|()| out.flush());
         said.map_err(|error| error.to_string())
     };
+    match candidate {
+        Candidate::Redb => {
+            let store = open_redb(folder).map_err(text)?;
+            line("ready\n")?;
+            commits(&store, seed, mode, None, &mut |n| line(&format!("{n}\n")))
+        }
+        Candidate::Lmdb => {
+            let store = open_lmdb(folder).map_err(text)?;
+            line("ready\n")?;
+            commits(&store, seed, mode, None, &mut |n| line(&format!("{n}\n")))
+        }
+    }
+}
+
+/// Goes on from the last commit in the store, up to a number or for ever, and
+/// reports each one.
+pub(crate) fn commits<S: Store>(
+    store: &S,
+    seed: u64,
+    mode: Mode,
+    until: Option<u64>,
+    report: &mut dyn FnMut(u64) -> Result<(), String>,
+) -> Result<(), String> {
+    let text = |error: Error| error.to_string();
     let mut n = last(&store.read().map_err(text)?)?;
-    say("ready\n")?;
     // Old snapshots make a store keep old pages, as readers of a server do.
     let mut held = Vec::new();
-    loop {
+    while until.is_none_or(|until| n < until) {
         n += 1;
         if n.is_multiple_of(7) {
             held.push(store.read().map_err(text)?);
@@ -136,7 +151,7 @@ fn forever<S: Store>(store: &S, seed: u64, mode: Mode) -> Result<(), String> {
             _ => changes.split_at(0),
         };
         if mode == Mode::Early {
-            say(&format!("{n}\n"))?;
+            report(n)?;
         }
         if mode == Mode::Split {
             store.write(|write| apply(write, first)).map_err(text)?;
@@ -147,9 +162,10 @@ fn forever<S: Store>(store: &S, seed: u64, mode: Mode) -> Result<(), String> {
         });
         done.map_err(text)?;
         if mode != Mode::Early {
-            say(&format!("{n}\n"))?;
+            report(n)?;
         }
     }
+    Ok(())
 }
 
 /// What the store must hold after some number of commits.
@@ -195,7 +211,8 @@ pub fn check(
     }
 }
 
-fn compare<S: Store>(
+/// Compares all of a store with what it must hold. See [`check`].
+pub(crate) fn compare<S: Store>(
     store: &S,
     seed: u64,
     mut state: State,
