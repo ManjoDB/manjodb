@@ -139,6 +139,16 @@ function d1(emit) {
   service('alone');
   for (const key of KEYS) service(key);
   for (const key of KEYS.slice(1)) depends(key, KEYS[0]);
+
+  // Owners at exactly six and seven steps, and of a service that depends on itself.
+  for (const i of upTo(8)) service(`far-${i}`);
+  for (const i of upTo(7)) depends(`far-${i + 1}`, `far-${i}`);
+  owns('two', 'far-6');
+  owns('three', 'far-7');
+  owns('three', 'self');
+  // A consumer with no record from prod.
+  service('way-staging');
+  depends('way-staging', 'way-start', { environment: 'staging' });
   graph.write(emit);
 }
 
@@ -238,6 +248,15 @@ function d2(emit) {
   for (const key of KEYS) dataset(key);
   job('odd-keys');
   for (const key of KEYS) reads('odd-keys', key);
+
+  // Two stages, with the first record made twice.
+  for (const key of ['twice-in', 'twice-middle', 'twice-out']) dataset(key);
+  for (const key of ['twice-first', 'twice-second']) job(key);
+  reads('twice-first', 'twice-in');
+  reads('twice-first', 'twice-in');
+  writes('twice-first', 'twice-middle');
+  reads('twice-second', 'twice-middle');
+  writes('twice-second', 'twice-out');
   graph.write(emit);
 }
 

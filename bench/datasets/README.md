@@ -10,7 +10,7 @@ This writes `target/datasets/d1-small/`, which `manjo run --fixture` takes. `--o
 
 | Scale | Nodes | Edges | Size of `d1` / `d2` | Largest hub, `d1` / `d2` |
 | --- | --- | --- | --- | --- |
-| `adversarial` | 5,137 / 3,122 | 5,368 / 6,138 | 1.2 MB / 0.6 MB | 5,000 / 3,002 |
+| `adversarial` | 5,146 / 3,127 | 5,379 / 6,143 | 1.2 MB / 0.6 MB | 5,000 / 3,002 |
 | `small` | 10,000 | 100,000 | 15 MB / 7 MB | over 1,000 |
 | `medium` | 1,000,000 | 10,000,000 | 1.6 GB / 0.7 GB | 95,620 / 111,381 |
 | A multiple of 100 from 1,000 to 1,000,000 | As given | 10 for each node | | |
@@ -38,6 +38,8 @@ Built by hand in [`adversarial.mjs`](adversarial.mjs), and found by their keys:
 | `way-start` | A short way that is not `prod`, and a longer one that is |
 | `tie-start` | Two shortest paths, for the tie rule of RFC-0007 |
 | `owned-by-*`, `alone` | None, one, and three owners; nothing at all |
+| `far-0` to `far-7` | Owners at exactly six and seven steps |
+| `way-staging` | A consumer with no record from `prod` |
 | `tier-*` | 0, −1, and the ends of the integer range |
 | Others | Letter case, spaces, an empty key, quotes, line breaks, two spellings of "café", other scripts, and the longest key |
 
@@ -48,6 +50,7 @@ Built by hand in [`adversarial.mjs`](adversarial.mjs), and found by their keys:
 | `loop`, `ring-0` | A job that reads what it writes; three jobs in a ring |
 | `ladder-0a` to `ladder-6b` | 4,096 ways through 14 datasets |
 | `source`, `repeat` | 3,001 readers, one of which reads it twice |
+| `twice-in` | Two stages, with the first record made twice |
 | `no-writer`, `three-writers`, `unused`, `untouched`, `no-edges`, `empty` | Nothing on one side, or on both |
 | Runs `tie-1`, `tie-2` | Two latest runs at the same moment |
 | Runs `odd-status`, `before-1970` | An unexpected status; a negative time |
