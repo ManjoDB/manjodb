@@ -1,0 +1,27 @@
+[package]
+name = "manjo-store-lmdb"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Not the workspace's lints: opening LMDB takes `unsafe`. Every use must say why
+# it is sound.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"
+
+[dependencies]
+manjo-graph.workspace = true
+# LMDB 0.9.70, built from source.
+heed = { version = "0.23.1", default-features = false }
+
+[dev-dependencies]
+manjo-graph = { workspace = true, features = ["contract"] }
+
+[package.metadata.nx]
+tags = ["seam:engine", "type:crate"]

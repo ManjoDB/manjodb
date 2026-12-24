@@ -31,6 +31,7 @@ fn put<S: Store>(store: &S, key: &[u8], value: &[u8]) {
 pub fn all<S: Store>(new: impl Fn() -> S) {
     order_and_ranges(&new());
     sizes(&new());
+    keys_that_cannot_exist(&new());
     a_writer_reads_its_own_changes(&new());
     a_failed_write_changes_nothing(&new());
     a_panic_in_a_write_changes_nothing(&new());
@@ -133,6 +134,32 @@ fn sizes<S: Store>(store: &S) {
     assert_eq!(value(&read, b"empty"), Some(vec![]), "empty is not missing");
     assert_eq!(value(&read, b"after"), Some(b"y".to_vec()));
     assert_eq!(everything(&read).len(), 3);
+}
+
+/// Asking for a key of a size no store takes finds nothing. It is not an error.
+fn keys_that_cannot_exist<S: Store>(store: &S) {
+    let longest = vec![7; KEY_BYTES];
+    let over = vec![7; KEY_BYTES + 1];
+    let keys: [&[u8]; 4] = [b"\x06", &longest, b"\x07\x08", b"\x08"];
+    let written = store.write(|write| {
+        for key in keys {
+            write.put(key, b"x")?;
+        }
+        write.delete(b"")?;
+        write.delete(&over)?;
+        assert_eq!(value(write, &over), None);
+        Ok::<_, Error>(())
+    });
+    written.unwrap();
+    let read = store.read().unwrap();
+    assert_eq!(value(&read, b""), None);
+    assert_eq!(value(&read, &over), None);
+    // As a bound, it still has its place in the order: just after its first bytes.
+    let found = |from, to| pairs(&read, from, to).into_iter().map(|(key, _)| key);
+    assert!(found(&[], Some(&over)).eq(keys[..2].iter().map(|k| k.to_vec())));
+    assert!(found(&over, None).eq(keys[2..].iter().map(|k| k.to_vec())));
+    assert_eq!(pairs(&read, &over, Some(&over)), []);
+    assert_eq!(pairs(&read, &[], Some(&[])), []);
 }
 
 fn a_writer_reads_its_own_changes<S: Store>(store: &S) {
