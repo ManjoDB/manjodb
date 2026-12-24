@@ -32,11 +32,12 @@ From the libraries' documentation, and to be tested rather than trusted:
 | | redb | LMDB |
 | --- | --- | --- |
 | Faults can be injected | From inside: the storage layer can be replaced, so a power cut can be simulated exactly, on any system | From outside only |
-| After an I/O error | Refuses everything until reopened (`PreviousIo`), which is the fail-stop that RFC-0004 asks for | To be found out |
-| Damaged pages | Each page has a checksum, but normal reads do not check it. They may give wrong answers, panic, or loop forever | No page checksums that we know of; not confirmed in its documentation |
+| After a failed flush | Refuses everything until reopened (`PreviousIo`), which is the fail-stop that RFC-0004 asks for. Tested in T2 | Carries on, by its source code. The adapter stops it instead. T7 has to test that with a real failure |
+| Damaged pages | Each page has a checksum, but normal reads do not check it. They may give wrong answers, panic, or loop forever | No page checksums (0.9.70 has none in its source). The file is mapped into memory, so damage can harm the whole process |
 | Longest key | No limit that matters here | 511 bytes. The longest key of RFC-0001 is 493 |
-| Database size | Grows | Has a fixed maximum that must be chosen and raised |
-| `unsafe` code | None | Opening a database is `unsafe`, because another process could change the file under it |
+| Database size | Grows | Has a fixed maximum. Raising it needs a moment with no reader and no writer, which a running server would have to arrange |
+| Building | Rust only | Needs a C compiler |
+| `unsafe` code | None in the adapter | Opening a database is `unsafe`, because another process could change the file under it |
 
 RFC-0004 promises that damaged data is **never decoded as data**. Neither library does that alone during a read, so T7 has to settle whether each ManjoDB record needs its own checksum (an open question of RFC-0001).
 
@@ -45,8 +46,8 @@ redb 5 is a major version, about three weeks old at the time of writing. If a fa
 ## 3. Tasks
 
 - [x] **T1. The storage interface** (M3.1) in `manjo-graph`: `get`, `put`, `delete`, ordered range scans, read snapshots, and one write transaction with a durable `commit`. Errors tell apart disk full, failed flush, damaged data, and "reopen first". An in-memory version comes with it. *Done when* a contract test suite, written against the interface, passes on it. The suite covers order, snapshots that do not see later commits, aborts that leave nothing, reading one's own writes, and random histories against a plain map.
-- [ ] **T2. redb adapter** (M3.2) in its own crate. *Done when* it passes the same suite, and again after closing and reopening, on Windows and Linux. `crates/manjo-store-redb` passes on Windows; Linux waits for its first CI run.
-- [ ] **T3. LMDB adapter** (M3.2) in its own crate, the only one that may use `unsafe`, with a stated reason at each use. Record which LMDB version heed builds, and whether it has page checksums. *Done when* it passes the same suite, reaches its size limit without damage, and can then be made larger.
+- [x] **T2. redb adapter** (M3.2) in its own crate. *Done when* it passes the same suite, and again after closing and reopening, on Windows and Linux. It is `crates/manjo-store-redb`.
+- [ ] **T3. LMDB adapter** (M3.2) in its own crate, the only one that may use `unsafe`, with a stated reason at each use. `crates/manjo-store-lmdb` passes on Windows; Linux waits for its first CI run. It uses LMDB 0.9.70. *Done when* it passes the same suite, reaches its size limit without damage, and can then be made larger.
 - [ ] **T4. Kill harness** (M3.4). A child process writes and reports each commit. The parent kills it at a random moment, reopens the database, and checks that every reported commit is there and nothing half-done is. *Done when* it **catches two adapters broken on purpose**: one that reports before flushing, and one that splits a commit in two. Then 500 kills of each candidate pass.
 - [ ] **T5. Prototype graph layer** (M3.3): node and edge records, adjacency in both directions, type membership, one unique index, ID counters, receipts, and the commit log, in the bytes of RFC-0001. It includes `check`, which verifies invariants I1 to I3 and I6 to I8. *Done when* the examples of RFC-0001 §8 match byte for byte, decoders survive arbitrary bytes, it loads the adversarial and small datasets, and neighbors match `manjo-ref`.
 - [ ] **T6. Power cuts** (M3.4). LazyFS drops unflushed writes and tears single ones, for both candidates. For redb there is also an exact simulation that keeps any subset of unflushed writes, which LazyFS cannot do. *Done when* the broken adapters of T4 are caught here too, and 100 cuts of each candidate have been checked with `check`.

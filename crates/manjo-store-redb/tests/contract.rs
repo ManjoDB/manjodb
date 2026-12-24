@@ -51,3 +51,29 @@ fn a_store_is_open_only_once() {
     first.write(|write| write.put(b"still", b"works")).unwrap();
     assert!(first.read().unwrap().get(b"still").unwrap().is_some());
 }
+
+/// Not a test of its own: the other program of the test below.
+#[test]
+#[ignore = "run by another test"]
+fn try_to_open() {
+    let path = std::env::var("MANJO_TEST_STORE").unwrap();
+    let opened = Redb::open(path);
+    println!("opened: {}", opened.is_ok());
+}
+
+#[test]
+fn another_program_is_kept_out() {
+    let path = fresh("two-programs");
+    let other = || {
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command.args(["--exact", "try_to_open", "--ignored", "--nocapture"]);
+        let output = command.env("MANJO_TEST_STORE", &path).output().unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let store = Redb::open(&path).unwrap();
+    let refused = other();
+    assert!(refused.contains("opened: false"), "{refused}");
+    drop(store);
+    let let_in = other();
+    assert!(let_in.contains("opened: true"), "{let_in}");
+}
