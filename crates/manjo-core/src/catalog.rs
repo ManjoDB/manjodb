@@ -23,6 +23,11 @@ const ENDPOINTS: usize = 256;
 pub struct CatalogId(u32);
 
 impl CatalogId {
+    /// `None` for 0, which is never given out.
+    pub fn new(raw: u32) -> Option<Self> {
+        (raw > 0).then_some(Self(raw))
+    }
+
     /// The number behind the ID.
     pub fn get(self) -> u32 {
         self.0
@@ -131,6 +136,17 @@ impl Catalog {
     /// The node type of this name.
     pub fn node_type(&self, name: &str) -> Option<&NodeType> {
         self.node_types.get(name)
+    }
+
+    /// Every node type, by name.
+    pub fn node_types(&self) -> impl Iterator<Item = (&str, &NodeType)> {
+        self.node_types.iter().map(|(name, t)| (name.as_str(), t))
+    }
+
+    /// Every relationship type, by name.
+    pub fn relationship_types(&self) -> impl Iterator<Item = (&str, &RelationshipType)> {
+        let types = self.relationship_types.iter();
+        types.map(|(name, t)| (name.as_str(), t))
     }
 
     /// The name of the node type with this ID.

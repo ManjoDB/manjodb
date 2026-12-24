@@ -1,0 +1,649 @@
+//! The stored bytes: RFC-0001 §6. Format 0, which is not frozen.
+//!
+//! Decoders are strict. They accept only what the encoders write, never panic,
+//! and check every length against what is there before they allocate.
+
+use std::collections::BTreeMap;
+
+use manjo_core::{CatalogId, Corrupt, EdgeId, NodeId, Value, decode_value, encode_value};
+
+type Result<T> = std::result::Result<T, Corrupt>;
+
+/// The version byte that starts every stored value.
+const VERSION: u8 = 1;
+
+const META: u8 = 0x01;
+const NODE: u8 = 0x03;
+const EDGE: u8 = 0x04;
+const ADJACENT: u8 = 0x05;
+const MEMBER: u8 = 0x06;
+const INDEX: u8 = 0x07;
+const RECEIPT: u8 = 0x09;
+const LOG: u8 = 0x0a;
+
+/// Which way an edge goes, seen from one of its nodes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Direction {
+    /// The node is the source.
+    Out,
+    /// The node is the target.
+    In,
+}
+
+impl Direction {
+    /// Both, in the order of their keys.
+    pub const BOTH: [Self; 2] = [Self::Out, Self::In];
+}
+
+/// A key of the store.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Key {
+    /// A number or name about the whole database.
+    Meta(String),
+    /// A node's record.
+    Node(NodeId),
+    /// An edge's record.
+    Edge(EdgeId),
+    /// One end of an edge.
+    Adjacent {
+        /// The node at this end.
+        node: NodeId,
+        /// Which way the edge goes from it.
+        direction: Direction,
+        /// The edge's type.
+        type_id: CatalogId,
+        /// The edge.
+        edge: EdgeId,
+    },
+    /// That a node has a type.
+    Member {
+        /// The type.
+        type_id: CatalogId,
+        /// The node.
+        node: NodeId,
+    },
+    /// That a node has a value.
+    Index {
+        /// The index.
+        index: CatalogId,
+        /// The value in its ordered form (RFC-0001 §7).
+        value: Vec<u8>,
+        /// The node.
+        node: NodeId,
+    },
+    /// What became of a request.
+    Receipt([u8; 16]),
+    /// What a commit changed.
+    Log(u64),
+}
+
+impl Key {
+    /// The bytes. Their order is the order that range scans rely on.
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(24);
+        match self {
+            Self::Meta(name) => {
+                out.push(META);
+                out.extend(name.as_bytes());
+            }
+            Self::Node(id) => {
+                out.push(NODE);
+                out.extend(id.get().to_be_bytes());
+            }
+            Self::Edge(id) => {
+                out.push(EDGE);
+                out.extend(id.get().to_be_bytes());
+            }
+            Self::Adjacent {
+                node,
+                direction,
+                type_id,
+                edge,
+            } => {
+                out = adjacent(*node, Some((*direction, Some(*type_id))));
+                out.extend(edge.get().to_be_bytes());
+            }
+            Self::Member { type_id, node } => {
+                out = members(*type_id);
+                out.extend(node.get().to_be_bytes());
+            }
+            Self::Index { index, value, node } => {
+                out = indexed(*index, value);
+                out.extend(node.get().to_be_bytes());
+            }
+            Self::Receipt(request) => {
+                out.push(RECEIPT);
+                out.extend(request);
+            }
+            Self::Log(commit_seq) => {
+                out.push(LOG);
+                out.extend(commit_seq.to_be_bytes());
+            }
+        }
+        out
+    }
+
+    /// Reads a key.
+    ///
+    /// # Errors
+    ///
+    /// For bytes that [`Key::encode`] does not write.
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        let mut input = Input(bytes);
+        let key = match input.byte()? {
+            META => {
+                let name = std::mem::take(&mut input.0);
+                if name.is_empty() || !name.is_ascii() {
+                    return Err(Corrupt);
+                }
+                Self::Meta(name.iter().map(|&byte| char::from(byte)).collect())
+            }
+            NODE => Self::Node(input.node()?),
+            EDGE => Self::Edge(input.edge()?),
+            ADJACENT => Self::Adjacent {
+                node: input.node()?,
+                direction: match input.byte()? {
+                    0 => Direction::Out,
+                    1 => Direction::In,
+                    _ => return Err(Corrupt),
+                },
+                type_id: input.catalog()?,
+                edge: input.edge()?,
+            },
+            MEMBER => Self::Member {
+                type_id: input.catalog()?,
+                node: input.node()?,
+            },
+            INDEX => {
+                let index = input.catalog()?;
+                let value = input.0.len().checked_sub(8).ok_or(Corrupt)?;
+                Self::Index {
+                    index,
+                    value: input.take(value)?.to_vec(),
+                    node: input.node()?,
+                }
+            }
+            RECEIPT => Self::Receipt(input.array()?),
+            LOG => Self::Log(input.u64()?),
+            _ => return Err(Corrupt),
+        };
+        input.end()?;
+        Ok(key)
+    }
+}
+
+/// The start of the adjacency keys of a node, or of one direction of it, or of
+/// one type in that direction.
+pub fn adjacent(node: NodeId, of: Option<(Direction, Option<CatalogId>)>) -> Vec<u8> {
+    let mut out = vec![ADJACENT];
+    out.extend(node.get().to_be_bytes());
+    if let Some((direction, type_id)) = of {
+        out.push(match direction {
+            Direction::Out => 0,
+            Direction::In => 1,
+        });
+        if let Some(type_id) = type_id {
+            out.extend(type_id.get().to_be_bytes());
+        }
+    }
+    out
+}
+
+/// The start of every node's key.
+pub const NODES: &[u8] = &[NODE];
+/// The start of every edge's key.
+pub const EDGES: &[u8] = &[EDGE];
+
+/// The start of the membership keys of a type.
+pub fn members(type_id: CatalogId) -> Vec<u8> {
+    let mut out = vec![MEMBER];
+    out.extend(type_id.get().to_be_bytes());
+    out
+}
+
+/// The start of the keys of the nodes with a value in an index.
+pub fn indexed(index: CatalogId, value: &[u8]) -> Vec<u8> {
+    let mut out = vec![INDEX];
+    out.extend(index.get().to_be_bytes());
+    out.extend(value);
+    out
+}
+
+/// The first key after every key that starts like this.
+pub fn after(prefix: &[u8]) -> Option<Vec<u8>> {
+    let last = prefix.iter().rposition(|&byte| byte != 0xff)?;
+    let mut out = prefix[..=last].to_vec();
+    out[last] += 1;
+    Some(out)
+}
+
+/// A property of a stored object. Declared ones come first, by ID, and then the
+/// rest, by the bytes of their names.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PropertyKey {
+    /// One the schema declares.
+    Declared(CatalogId),
+    /// One it does not, on a type that allows them.
+    Undeclared(String),
+}
+
+/// The properties of an object.
+pub type Properties = BTreeMap<PropertyKey, Value>;
+
+/// A node, as stored.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NodeRecord {
+    /// Its type.
+    pub type_id: CatalogId,
+    /// Its properties.
+    pub properties: Properties,
+}
+
+impl NodeRecord {
+    /// The bytes.
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = vec![VERSION];
+        out.extend(self.type_id.get().to_be_bytes());
+        encode_properties(&self.properties, &mut out);
+        out
+    }
+
+    /// Reads a record.
+    ///
+    /// # Errors
+    ///
+    /// For bytes that [`NodeRecord::encode`] does not write.
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        let mut input = Input::value(bytes)?;
+        let record = Self {
+            type_id: input.catalog()?,
+            properties: input.properties()?,
+        };
+        input.end()?;
+        Ok(record)
+    }
+}
+
+/// An edge, as stored.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EdgeRecord {
+    /// Its type.
+    pub type_id: CatalogId,
+    /// The node it starts at.
+    pub from: NodeId,
+    /// The node it ends at.
+    pub to: NodeId,
+    /// Its properties.
+    pub properties: Properties,
+}
+
+impl EdgeRecord {
+    /// The bytes.
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = vec![VERSION];
+        out.extend(self.type_id.get().to_be_bytes());
+        out.extend(self.from.get().to_be_bytes());
+        out.extend(self.to.get().to_be_bytes());
+        encode_properties(&self.properties, &mut out);
+        out
+    }
+
+    /// Reads a record.
+    ///
+    /// # Errors
+    ///
+    /// For bytes that [`EdgeRecord::encode`] does not write.
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        let mut input = Input::value(bytes)?;
+        let record = Self {
+            type_id: input.catalog()?,
+            from: input.node()?,
+            to: input.node()?,
+            properties: input.properties()?,
+        };
+        input.end()?;
+        Ok(record)
+    }
+
+    /// The keys of its two ends.
+    pub fn ends(&self, edge: EdgeId) -> [(Key, NodeId); 2] {
+        let end = |node, direction| Key::Adjacent {
+            node,
+            direction,
+            type_id: self.type_id,
+            edge,
+        };
+        [
+            (end(self.from, Direction::Out), self.to),
+            (end(self.to, Direction::In), self.from),
+        ]
+    }
+}
+
+/// The value of an adjacency key: the node at the other end.
+pub fn encode_neighbor(node: NodeId) -> Vec<u8> {
+    encode_number(node.get())
+}
+
+/// Reads the value of an adjacency key.
+///
+/// # Errors
+///
+/// For bytes that [`encode_neighbor`] does not write.
+pub fn decode_neighbor(bytes: &[u8]) -> Result<NodeId> {
+    decode_number(bytes).and_then(|raw| NodeId::new(raw).ok_or(Corrupt))
+}
+
+/// The value of a numeric metadata key.
+pub fn encode_number(number: u64) -> Vec<u8> {
+    let mut out = vec![VERSION];
+    out.extend(number.to_be_bytes());
+    out
+}
+
+/// Reads the value of a numeric metadata key.
+///
+/// # Errors
+///
+/// For bytes that [`encode_number`] does not write.
+pub fn decode_number(bytes: &[u8]) -> Result<u64> {
+    let mut input = Input::value(bytes)?;
+    let number = input.u64()?;
+    input.end()?;
+    Ok(number)
+}
+
+/// The value of a key that says all by being there.
+pub const EMPTY: &[u8] = &[VERSION];
+
+/// What became of a request ID.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    /// Its write was committed.
+    Committed,
+    /// It must never commit.
+    Fence,
+}
+
+/// The stored receipt of a request (RFC-0001 §6.3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Receipt {
+    /// What became of it.
+    pub state: State,
+    /// What the request asked for. Zero for a fence.
+    pub fingerprint: [u8; 32],
+    /// Who asked.
+    pub principal: String,
+    /// The commit, or the latest one if this changed nothing. 0 for a fence.
+    pub commit_seq: u64,
+    /// When, in milliseconds since 1970.
+    pub time: i64,
+    /// What the client was told (RFC-0004 §5.2). Empty for a fence.
+    pub body: Vec<u8>,
+}
+
+impl Receipt {
+    /// The bytes.
+    ///
+    /// # Panics
+    ///
+    /// If the principal is 64 KiB or longer, or the body 4 GiB.
+    pub fn encode(&self) -> Vec<u8> {
+        let state = match self.state {
+            State::Committed => 1,
+            State::Fence => 2,
+        };
+        let mut out = vec![VERSION, state];
+        out.extend(self.fingerprint);
+        encode_name(&self.principal, &mut out);
+        out.extend(self.commit_seq.to_be_bytes());
+        out.extend(self.time.to_be_bytes());
+        encode_bytes(&self.body, &mut out);
+        out
+    }
+
+    /// Reads a receipt.
+    ///
+    /// # Errors
+    ///
+    /// For bytes that [`Receipt::encode`] does not write, and for a fence that
+    /// says more than a fence can.
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        let mut input = Input::value(bytes)?;
+        let receipt = Self {
+            state: match input.byte()? {
+                1 => State::Committed,
+                2 => State::Fence,
+                _ => return Err(Corrupt),
+            },
+            fingerprint: input.array()?,
+            principal: input.name()?,
+            commit_seq: input.u64()?,
+            time: input.u64()?.cast_signed(),
+            body: input.bytes()?.to_vec(),
+        };
+        input.end()?;
+        let silent =
+            receipt.fingerprint == [0; 32] && receipt.commit_seq == 0 && receipt.body.is_empty();
+        if receipt.state == State::Fence && !silent {
+            return Err(Corrupt);
+        }
+        Ok(receipt)
+    }
+}
+
+/// One changed object in a log entry: its record, or `None` if it was removed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LogChange {
+    /// The object: a node or an edge.
+    pub key: Key,
+    /// Its record after the commit.
+    pub value: Option<Vec<u8>>,
+}
+
+/// What one commit changed (RFC-0001 §6.4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LogEntry {
+    /// The request that made it.
+    pub request: [u8; 16],
+    /// Who asked.
+    pub principal: String,
+    /// When, in milliseconds since 1970.
+    pub time: i64,
+    /// The schema it was made under.
+    pub catalog_epoch: u64,
+    /// Each changed object once, in key order.
+    pub changes: Vec<LogChange>,
+}
+
+impl LogEntry {
+    /// The bytes.
+    ///
+    /// # Panics
+    ///
+    /// If a change is to something other than a node or an edge, or a length does
+    /// not fit its field.
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = vec![VERSION];
+        out.extend(self.request);
+        encode_name(&self.principal, &mut out);
+        out.extend(self.time.to_be_bytes());
+        out.extend(self.catalog_epoch.to_be_bytes());
+        let count = u32::try_from(self.changes.len()).expect("a commit is limited");
+        out.extend(count.to_be_bytes());
+        for change in &self.changes {
+            out.push(match (&change.key, &change.value) {
+                (Key::Node(_), Some(_)) => 1,
+                (Key::Node(_), None) => 2,
+                (Key::Edge(_), Some(_)) => 3,
+                (Key::Edge(_), None) => 4,
+                _ => unreachable!("only nodes and edges are logged"),
+            });
+            encode_bytes(&change.key.encode(), &mut out);
+            if let Some(value) = &change.value {
+                encode_bytes(value, &mut out);
+            }
+        }
+        out
+    }
+
+    /// Reads an entry.
+    ///
+    /// # Errors
+    ///
+    /// For bytes that [`LogEntry::encode`] does not write, and for changes out of
+    /// order.
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        let mut input = Input::value(bytes)?;
+        let request = input.array()?;
+        let principal = input.name()?;
+        let time = input.u64()?.cast_signed();
+        let catalog_epoch = input.u64()?;
+        let count = input.u32()?;
+        // Not reserved: the count is not to be trusted.
+        let mut changes = Vec::new();
+        let mut before: &[u8] = &[];
+        for _ in 0..count {
+            let operation = input.byte()?;
+            let bytes = input.bytes()?;
+            if bytes <= before {
+                return Err(Corrupt);
+            }
+            before = bytes;
+            let key = Key::decode(bytes)?;
+            let value = match (operation, &key) {
+                (1, Key::Node(_)) | (3, Key::Edge(_)) => Some(input.bytes()?.to_vec()),
+                (2, Key::Node(_)) | (4, Key::Edge(_)) => None,
+                _ => return Err(Corrupt),
+            };
+            changes.push(LogChange { key, value });
+        }
+        input.end()?;
+        Ok(Self {
+            request,
+            principal,
+            time,
+            catalog_epoch,
+            changes,
+        })
+    }
+}
+
+fn encode_name(name: &str, out: &mut Vec<u8>) {
+    let length = u16::try_from(name.len()).expect("a name is short");
+    out.extend(length.to_be_bytes());
+    out.extend(name.as_bytes());
+}
+
+fn encode_bytes(bytes: &[u8], out: &mut Vec<u8>) {
+    let length = u32::try_from(bytes.len()).expect("a stored part is under 4 GiB");
+    out.extend(length.to_be_bytes());
+    out.extend(bytes);
+}
+
+fn encode_properties(properties: &Properties, out: &mut Vec<u8>) {
+    let count = u16::try_from(properties.len()).expect("an object has few properties");
+    out.extend(count.to_be_bytes());
+    for (key, value) in properties {
+        match key {
+            PropertyKey::Declared(id) => {
+                out.push(0);
+                out.extend(id.get().to_be_bytes());
+            }
+            PropertyKey::Undeclared(name) => {
+                out.push(1);
+                encode_name(name, out);
+            }
+        }
+        encode_value(value, out);
+    }
+}
+
+/// What is left to read.
+struct Input<'a>(&'a [u8]);
+
+impl<'a> Input<'a> {
+    /// A stored value, after its version byte.
+    fn value(bytes: &'a [u8]) -> Result<Self> {
+        let mut input = Self(bytes);
+        match input.byte()? {
+            VERSION => Ok(input),
+            _ => Err(Corrupt),
+        }
+    }
+
+    fn take(&mut self, length: usize) -> Result<&'a [u8]> {
+        let (head, rest) = self.0.split_at_checked(length).ok_or(Corrupt)?;
+        self.0 = rest;
+        Ok(head)
+    }
+
+    fn array<const N: usize>(&mut self) -> Result<[u8; N]> {
+        let (head, rest) = self.0.split_first_chunk().ok_or(Corrupt)?;
+        self.0 = rest;
+        Ok(*head)
+    }
+
+    fn byte(&mut self) -> Result<u8> {
+        self.array().map(|[byte]| byte)
+    }
+
+    fn u32(&mut self) -> Result<u32> {
+        self.array().map(u32::from_be_bytes)
+    }
+
+    fn u64(&mut self) -> Result<u64> {
+        self.array().map(u64::from_be_bytes)
+    }
+
+    fn node(&mut self) -> Result<NodeId> {
+        NodeId::new(self.u64()?).ok_or(Corrupt)
+    }
+
+    fn edge(&mut self) -> Result<EdgeId> {
+        EdgeId::new(self.u64()?).ok_or(Corrupt)
+    }
+
+    fn catalog(&mut self) -> Result<CatalogId> {
+        CatalogId::new(self.u32()?).ok_or(Corrupt)
+    }
+
+    fn name(&mut self) -> Result<String> {
+        let length = u16::from_be_bytes(self.array()?);
+        let bytes = self.take(length.into())?;
+        let name = std::str::from_utf8(bytes).map_err(|_| Corrupt)?;
+        Ok(name.to_owned())
+    }
+
+    fn bytes(&mut self) -> Result<&'a [u8]> {
+        let length = usize::try_from(self.u32()?).map_err(|_| Corrupt)?;
+        self.take(length)
+    }
+
+    fn properties(&mut self) -> Result<Properties> {
+        let count = u16::from_be_bytes(self.array()?);
+        let mut properties = Properties::new();
+        for _ in 0..count {
+            let key = match self.byte()? {
+                0 => PropertyKey::Declared(self.catalog()?),
+                1 => PropertyKey::Undeclared(self.name()?),
+                _ => return Err(Corrupt),
+            };
+            let in_order = properties
+                .last_key_value()
+                .is_none_or(|(last, _)| *last < key);
+            if !in_order {
+                return Err(Corrupt);
+            }
+            properties.insert(key, decode_value(&mut self.0)?);
+        }
+        Ok(properties)
+    }
+
+    fn end(&self) -> Result<()> {
+        match self.0 {
+            [] => Ok(()),
+            _ => Err(Corrupt),
+        }
+    }
+}
