@@ -295,7 +295,7 @@ fn live(
 
 /// Checks, and turns a panic into a problem. An operating system may take a
 /// moment to release the locks of a process that is gone.
-fn patiently(check: impl Fn() -> Result<State, String>) -> Result<State, String> {
+pub(crate) fn patiently(check: impl Fn() -> Result<State, String>) -> Result<State, String> {
     let until = Instant::now() + Duration::from_secs(5);
     loop {
         let open = STARTING.read().unwrap_or_else(PoisonError::into_inner);
@@ -311,7 +311,7 @@ fn patiently(check: impl Fn() -> Result<State, String>) -> Result<State, String>
     }
 }
 
-fn copy_folder(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(crate) fn copy_folder(from: &Path, to: &Path) -> std::io::Result<()> {
     if to.exists() {
         std::fs::remove_dir_all(to)?;
     }
@@ -320,7 +320,11 @@ fn copy_folder(from: &Path, to: &Path) -> std::io::Result<()> {
     if from.exists() {
         for entry in std::fs::read_dir(from)? {
             let entry = entry?;
-            std::fs::copy(entry.path(), to.join(entry.file_name()))?;
+            let to = to.join(entry.file_name());
+            match entry.file_type()?.is_dir() {
+                true => copy_folder(&entry.path(), &to)?,
+                false => drop(std::fs::copy(entry.path(), to)?),
+            }
         }
     }
     Ok(())

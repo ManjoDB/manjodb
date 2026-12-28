@@ -20,7 +20,7 @@ const SCHEMA: &str = r#"{"format": 1,
     "CALLS": {"endpoints": [{"from": "Service", "to": "Service"}]},
     "OWNED_BY": {"endpoints": [{"from": "Service", "to": "Team"}]}}}"#;
 
-fn catalog() -> Catalog {
+pub(crate) fn catalog() -> Catalog {
     Catalog::from_schema_document(SCHEMA).expect("the schema is valid")
 }
 

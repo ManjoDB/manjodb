@@ -62,11 +62,14 @@ redb 5 is a major version, about three weeks old at the time of writing. If a fa
   - *LazyFS itself was tested first.* It loses what was not flushed, keeps what was, honors `O_DSYNC`, which LMDB relies on, and memory maps work on it.
   - *Not shown by any test:* that a new file's name survives, because LazyFS passes names on at once. Both adapters now flush the folder at every opening, which was confirmed by watching the calls.
   - These tests need LazyFS, so CI does not run them. `crates/manjo-faults/tests/lazyfs.rs` says how to.
-- [ ] **T7. Disk errors and damage** (M3.4). Fail a flush, a write, and a file growth, each at every point of a commit, and fill the disk. Flip bits in copies. *Done when* the table of RFC-0004 §9 is filled in for both candidates from tests, and the question of record checksums is answered.
-- [ ] **T8. Decision point.** A candidate that lost a reported commit, or kept half of one, is **out**, whatever its speed. If both are out, stop and plan RocksDB.
+- [x] **T7. Disk errors and damage** (M3.4). Fail a flush, a write, and a file growth, each at every point of a commit, and fill the disk. Flip bits in copies. *Done when* the table of RFC-0004 §9 is filled in for both candidates from tests, and the question of record checksums is answered.
+  - *Done.* The table and the numbers are in [`research/storage/faults.md`](../research/storage/faults.md). CI fails every ninth call.
+  - *Answer:* records need a checksum of their own. Its cost is measured in T11.
+- [x] **T8. Decision point.** A candidate that lost a reported commit, or kept half of one, is **out**, whatever its speed. If both are out, stop and plan RocksDB.
+  - *Neither is out.* Both go on to the measurements.
 - [ ] **T9. Measuring tools:** a loader for the generated datasets, graphs for the shapes the gate needs (hubs of 10² to 10⁶ edges, and nodes with many edges of other types), and a runner that records p50, p95, and p99 with the machine, versions, and seed. *Done when* two runs of one measurement agree within a stated spread.
 - [ ] **T10. Experiment 1, substrate:** the surviving candidates on the same graphs, for lookups, hops, traversals, small writes, and import (gate S2 to S5, S8, S10).
-- [ ] **T11. Experiment 2, key layout:** one key for each edge against packed blocks; degree counters or none; the neighbor's type in the adjacency entry or not (gate S6, S7). The simple layout stays unless another is clearly better.
+- [ ] **T11. Experiment 2, key layout:** one key for each edge against packed blocks; degree counters or none; the neighbor's type in the adjacency entry or not (gate S6, S7); a checksum in each record or none. The simple layout stays unless another is clearly better.
 - [ ] **T12. Experiments 3 and 4:** bytes written for each change, with and without receipts and the commit log; file growth with long readers; the steady rate of 100 writes per second (gate S9, S11, S12).
 - [ ] **T13. The gate.** Run gate S1 (10,000 kills and 1,000 power cuts) and S2 to S12 on the reference machine. *Done when* a report with raw results is in `research/`, RFC-0001 has a frozen key layout, the losing adapter is deleted, and the owner has decided G-STORAGE.
 
