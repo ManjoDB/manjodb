@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use manjo_faults::kill::{Report, Settings, run};
-use manjo_faults::workload::Mode;
+use manjo_faults::workload::{Mode, Work};
 use manjo_faults::{Candidate, kill};
 
 fn settings(candidate: Candidate, mode: Mode, kills: u32) -> Settings {
@@ -15,6 +15,8 @@ fn settings(candidate: Candidate, mode: Mode, kills: u32) -> Settings {
         program: PathBuf::from(env!("CARGO_BIN_EXE_crash")),
         candidate,
         mode,
+        work: Work::Plain,
+        lazyfs: None,
         kills,
         jobs: 2,
         seed: 1,
@@ -45,6 +47,16 @@ fn redb_survives() {
 #[test]
 fn lmdb_survives() {
     survives(Candidate::Lmdb);
+}
+#[test]
+fn a_graph_survives() {
+    for candidate in [Candidate::Redb, Candidate::Lmdb] {
+        let mut settings = settings(candidate, Mode::Honest, 30);
+        settings.work = Work::Graph;
+        let report = run(&settings).unwrap();
+        assert_eq!(report.failures, [], "{report}");
+        assert!(report.commits > 60, "{report}");
+    }
 }
 #[test]
 fn reporting_before_the_commit_is_caught() {

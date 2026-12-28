@@ -1,14 +1,15 @@
 //! Fault tests for the storage candidates (M3 task T4, RFC-0004 §9).
 //!
 //! ```text
-//! cargo run --release -p manjo-faults --bin crash -- <redb|lmdb> [--kills n] [--jobs n] [--seed n] [--mode honest|early|split]
+//! cargo run --release -p manjo-faults --bin crash -- <redb|lmdb> [--kills n] [--jobs n] [--seed n] [--mode honest|early|split|unflushed] [--work plain|graph] [--lazyfs program]
 //! cargo run --release -p manjo-faults --bin crash -- power [--cuts n] [--jobs n] [--seed n]
 //! ```
 //!
 //! A kill ends a process between any two instructions. The operating system
 //! still writes out what the process gave it, so this does **not** show whether
 //! a store flushes. `power` does, for redb, by cutting the power of a simulated
-//! disk (T6).
+//! disk. `--lazyfs` does for both, on Linux, with a file system that forgets what
+//! was not flushed (T6).
 
 use std::fmt;
 use std::path::Path;
@@ -17,8 +18,12 @@ use std::str::FromStr;
 use manjo_graph::store::{Error, Result};
 use manjo_store_lmdb::Lmdb;
 use manjo_store_redb::Redb;
+use redb::backends::FileBackend;
+use redb::{BackendError, StorageBackend};
 
+mod graph;
 pub mod kill;
+mod lazyfs;
 pub mod power;
 pub mod workload;
 
@@ -58,6 +63,40 @@ impl FromStr for Candidate {
 fn open_redb(folder: &Path) -> Result<Redb> {
     std::fs::create_dir_all(folder).map_err(|error| Error::Io(error.to_string()))?;
     Redb::open(folder.join("data.redb"))
+}
+
+/// redb, on a file whose flushes do nothing.
+fn open_unflushed(folder: &Path) -> Result<Redb> {
+    drop(open_redb(folder)?);
+    let path = folder.join("data.redb");
+    let file = std::fs::File::options().read(true).write(true).open(path);
+    let file = file.map_err(|error| Error::Io(error.to_string()))?;
+    Redb::on(Unflushed(FileBackend::new(file)))
+}
+
+#[derive(Debug)]
+struct Unflushed(FileBackend);
+
+impl StorageBackend for Unflushed {
+    fn len(&self) -> Result<u64, BackendError> {
+        self.0.len()
+    }
+
+    fn read(&self, offset: u64, out: &mut [u8]) -> Result<(), BackendError> {
+        self.0.read(offset, out)
+    }
+
+    fn set_len(&self, len: u64) -> Result<(), BackendError> {
+        self.0.set_len(len)
+    }
+
+    fn sync_data(&self) -> Result<(), BackendError> {
+        Ok(())
+    }
+
+    fn write(&self, offset: u64, data: &[u8]) -> Result<(), BackendError> {
+        self.0.write(offset, data)
+    }
 }
 
 fn open_lmdb(folder: &Path) -> Result<Lmdb> {

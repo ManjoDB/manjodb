@@ -9,7 +9,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
-use crate::workload::{Mode, State, check};
+use crate::lazyfs::Disk;
+use crate::workload::{Mode, State, Work, check};
 use crate::{Candidate, Dice};
 
 /// The most kills before a job starts over with an empty store. Many stores live
@@ -36,6 +37,11 @@ pub struct Settings {
     pub candidate: Candidate,
     /// How the children write.
     pub mode: Mode,
+    /// What they write.
+    pub work: Work,
+    /// The LazyFS program, to cut the power of a disk instead of killing only the
+    /// child. It works on Linux.
+    pub lazyfs: Option<PathBuf>,
     /// How many kills.
     pub kills: u32,
     /// How many children at once, each with a store of its own.
@@ -143,9 +149,18 @@ fn work(
 ) -> Result<(), String> {
     let text = |error: std::io::Error| error.to_string();
     let mut dice = Dice::new(settings.seed, u64::from(job));
+    let disk = settings.lazyfs.as_ref().map(|program| {
+        let folder = settings.folder.join(format!("job-{job}-disk"));
+        Disk::new(program, &folder)
+    });
+    let disk = disk.transpose().map_err(text)?;
+    // Checks read what survived, without the disk in between.
+    let home = disk.as_ref().map_or(&settings.folder, |disk| &disk.under);
     for number in 0.. {
         let seed = dice.roll(u64::from(u32::MAX));
-        let store = store_path(&settings.folder, job, number);
+        let store = store_path(home, job, number);
+        let seen = disk.as_ref().map_or(home, |disk| &disk.seen);
+        let seen = store_path(seen, job, number);
         let mut state = State::default();
         let kills = match dice.roll(2) {
             0 => 1,
@@ -155,7 +170,8 @@ fn work(
             if !more() {
                 return Ok(());
             }
-            let life = live(settings, &store, seed, life == 0, &mut dice).map_err(text)?;
+            let life =
+                live(settings, disk.as_ref(), &seen, seed, life == 0, &mut dice).map_err(text)?;
             // Opening repairs the store, so the evidence is taken first.
             let copy = store.with_extension("killed");
             copy_folder(&store, &copy).map_err(text)?;
@@ -164,7 +180,9 @@ fn work(
             let checked = match life.died {
                 Some(died) => Err(died),
                 None => {
-                    patiently(|| check(settings.candidate, &store, seed, state.clone(), reported))
+                    let work = settings.work;
+                    let state = || state.clone();
+                    patiently(|| check(settings.candidate, &store, seed, work, state(), reported))
                 }
             };
             let mut report = report.lock().unwrap();
@@ -189,7 +207,9 @@ fn work(
             drop(report);
             std::fs::remove_dir_all(&copy).map_err(text)?;
         }
-        std::fs::remove_dir_all(&store).map_err(text)?;
+        if store.exists() {
+            std::fs::remove_dir_all(&store).map_err(text)?;
+        }
     }
     Ok(())
 }
@@ -205,11 +225,13 @@ struct Life {
 
 fn live(
     settings: &Settings,
+    disk: Option<&Disk>,
     store: &Path,
     seed: u64,
     new: bool,
     dice: &mut Dice,
 ) -> std::io::Result<Life> {
+    let mut mounted = disk.map(Disk::mount).transpose()?;
     let mut command = Command::new(&settings.program);
     command
         .arg("child")
@@ -217,6 +239,7 @@ fn live(
         .arg(store)
         .arg(seed.to_string())
         .arg(settings.mode.to_string())
+        .arg(settings.work.to_string())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -240,8 +263,8 @@ fn live(
     };
 
     // One kill in four comes at any time from the start, so that some fall into
-    // opening and repair, and three in four for a new store. The rest follow a report closely, and so fall into the
-    // next commit.
+    // opening and repair, and three in four for a new store. The
+    // rest follow a report closely, and so fall into the next commit.
     let mut alive = true;
     if dice.roll(4) < if new { 3 } else { 1 } {
         std::thread::sleep(Duration::from_micros(dice.roll(80_000)));
@@ -255,6 +278,9 @@ fn live(
         }
     }
     let ended = child.try_wait()?;
+    if let Some(mounted) = &mut mounted {
+        mounted.cut()?;
+    }
     child.kill()?;
     let status = child.wait()?;
     while hear(&mut life)? {}

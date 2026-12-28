@@ -9,9 +9,9 @@ use std::io::{self, Write as _};
 use std::path::Path;
 use std::str::FromStr;
 
-use manjo_graph::store::{Error, Read, Result, Store, Write};
+use manjo_graph::store::{Error, Memory, Read, Result, Store, Write};
 
-use crate::{Candidate, Dice, open_lmdb, open_redb};
+use crate::{Candidate, Dice, graph, open_lmdb, open_redb, open_unflushed};
 
 /// The key that holds the number of the last commit.
 const LAST: &[u8] = b"last";
@@ -27,6 +27,38 @@ pub enum Mode {
     Early,
     /// Half of the changes in a transaction of their own.
     Split,
+    /// Never flushed. Only for redb. A kill alone does not show this.
+    Unflushed,
+}
+
+/// What a child writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Work {
+    /// Keys and values that mean nothing.
+    Plain,
+    /// Nodes and edges, through `manjo-graph`.
+    Graph,
+}
+
+impl fmt::Display for Work {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Plain => "plain",
+            Self::Graph => "graph",
+        })
+    }
+}
+
+impl FromStr for Work {
+    type Err = String;
+
+    fn from_str(text: &str) -> std::result::Result<Self, String> {
+        match text {
+            "plain" => Ok(Self::Plain),
+            "graph" => Ok(Self::Graph),
+            _ => Err(format!("no work `{text}`: it is plain or graph")),
+        }
+    }
 }
 
 impl fmt::Display for Mode {
@@ -35,6 +67,7 @@ impl fmt::Display for Mode {
             Self::Honest => "honest",
             Self::Early => "early",
             Self::Split => "split",
+            Self::Unflushed => "unflushed",
         })
     }
 }
@@ -47,7 +80,10 @@ impl FromStr for Mode {
             "honest" => Ok(Self::Honest),
             "early" => Ok(Self::Early),
             "split" => Ok(Self::Split),
-            _ => Err(format!("no mode `{text}`: it is honest, early, or split")),
+            "unflushed" => Ok(Self::Unflushed),
+            _ => Err(format!(
+                "no mode `{text}`: it is honest, early, split, or unflushed"
+            )),
         }
     }
 }
@@ -103,23 +139,53 @@ fn last(read: &impl Read) -> Result<u64, String> {
 /// # Errors
 ///
 /// Anything that goes wrong. A child never ends well.
-pub fn child(candidate: Candidate, folder: &Path, seed: u64, mode: Mode) -> Result<(), String> {
+pub fn child(
+    candidate: Candidate,
+    folder: &Path,
+    seed: u64,
+    mode: Mode,
+    work: Work,
+) -> Result<(), String> {
     let text = |error: Error| error.to_string();
+    match (candidate, mode) {
+        (Candidate::Redb, Mode::Unflushed) => {
+            live(open_unflushed(folder).map_err(text)?, seed, mode, work)
+        }
+        (Candidate::Redb, _) => live(open_redb(folder).map_err(text)?, seed, mode, work),
+        (Candidate::Lmdb, Mode::Unflushed) => Err("LMDB always flushes here".to_owned()),
+        (Candidate::Lmdb, _) => live(open_lmdb(folder).map_err(text)?, seed, mode, work),
+    }
+}
+
+fn live<S: Store>(store: S, seed: u64, mode: Mode, work: Work) -> Result<(), String> {
     let mut out = io::stdout().lock();
     let mut line = |line: &str| {
         let said = out.write_all(line.as_bytes()).and_then(|()| out.flush());
         said.map_err(|error| error.to_string())
     };
-    match candidate {
-        Candidate::Redb => {
-            let store = open_redb(folder).map_err(text)?;
+    match work {
+        Work::Plain => {
             line("ready\n")?;
             commits(&store, seed, mode, None, &mut |n| line(&format!("{n}\n")))
         }
-        Candidate::Lmdb => {
-            let store = open_lmdb(folder).map_err(text)?;
+        Work::Graph => {
+            let graph = graph::open(store)?;
             line("ready\n")?;
-            commits(&store, seed, mode, None, &mut |n| line(&format!("{n}\n")))
+            let mut n = graph::last(&graph.store().read().map_err(|error| error.to_string())?)?;
+            loop {
+                n += 1;
+                match mode {
+                    Mode::Early => {
+                        line(&format!("{n}\n"))?;
+                        graph::commit(&graph, seed, n)?;
+                    }
+                    Mode::Split => return Err("the graph makes no split commits".to_owned()),
+                    Mode::Honest | Mode::Unflushed => {
+                        graph::commit(&graph, seed, n)?;
+                        line(&format!("{n}\n"))?;
+                    }
+                }
+            }
         }
     }
 }
@@ -177,16 +243,40 @@ pub struct State {
 }
 
 impl State {
-    fn advance(&mut self, seed: u64) {
-        self.commits += 1;
-        for (key, value) in changes(seed, self.commits) {
-            match value {
-                Some(value) => drop(self.entries.insert(key.to_vec(), value)),
-                None => drop(self.entries.remove(key.as_slice())),
+    /// Makes the plain commits up to `last`.
+    fn advance(&mut self, seed: u64, last: u64) {
+        while self.commits < last {
+            self.commits += 1;
+            for (key, value) in changes(seed, self.commits) {
+                match value {
+                    Some(value) => drop(self.entries.insert(key.to_vec(), value)),
+                    None => drop(self.entries.remove(key.as_slice())),
+                }
             }
+            let number = self.commits.to_be_bytes().to_vec();
+            self.entries.insert(LAST.to_vec(), number);
         }
-        let number = self.commits.to_be_bytes().to_vec();
-        self.entries.insert(LAST.to_vec(), number);
+    }
+
+    /// Makes the graph's commits up to `last`, in memory.
+    fn advance_graph(&mut self, seed: u64, last: u64) -> Result<(), String> {
+        let text = |error: Error| error.to_string();
+        let memory = Memory::default();
+        let copied = memory.write(|write| {
+            let mut entries = self.entries.iter();
+            entries.try_for_each(|(key, value)| write.put(key, value))
+        });
+        copied.map_err(text)?;
+        let graph = graph::open(memory)?;
+        while self.commits < last {
+            self.commits += 1;
+            graph::commit(&graph, seed, self.commits)?;
+        }
+        let read = graph.store().read().map_err(text)?;
+        let entries = read.range(&[], None).map_err(text)?;
+        let entries = entries.map(|entry| entry.map(|(k, v)| (k.to_vec(), v.to_vec())));
+        self.entries = entries.collect::<Result<_>>().map_err(text)?;
+        Ok(())
     }
 }
 
@@ -201,26 +291,44 @@ pub fn check(
     candidate: Candidate,
     folder: &Path,
     seed: u64,
+    work: Work,
     before: State,
     reported: u64,
 ) -> Result<State, String> {
     let text = |error: Error| format!("it does not open: {error}");
     match candidate {
-        Candidate::Redb => compare(&open_redb(folder).map_err(text)?, seed, before, reported),
-        Candidate::Lmdb => compare(&open_lmdb(folder).map_err(text)?, seed, before, reported),
+        Candidate::Redb => {
+            let store = open_redb(folder).map_err(text)?;
+            check_store(store, seed, work, before, reported)
+        }
+        Candidate::Lmdb => {
+            let store = open_lmdb(folder).map_err(text)?;
+            check_store(store, seed, work, before, reported)
+        }
     }
 }
 
-/// Compares all of a store with what it must hold. See [`check`].
-pub(crate) fn compare<S: Store>(
-    store: &S,
+fn check_store<S: Store>(
+    store: S,
     seed: u64,
+    work: Work,
     mut state: State,
     reported: u64,
 ) -> Result<State, String> {
-    let text = |error: Error| error.to_string();
-    let read = store.read().map_err(text)?;
-    let last = last(&read)?;
+    if work == Work::Plain {
+        return compare(&store, seed, state, reported);
+    }
+    let graph = graph::open(store).map_err(|error| format!("it does not open: {error}"))?;
+    let read = graph.store().read().map_err(|error| error.to_string())?;
+    let last = graph::last(&read)?;
+    in_range(last, reported)?;
+    graph::sound(&graph)?;
+    state.advance_graph(seed, last)?;
+    same(&read, &state)?;
+    Ok(state)
+}
+
+fn in_range(last: u64, reported: u64) -> Result<(), String> {
     if last < reported {
         return Err(format!(
             "lost: commit {reported} was reported, and the store is at {last}"
@@ -232,9 +340,28 @@ pub(crate) fn compare<S: Store>(
             "the store is at commit {last}, after a report of {reported}"
         ));
     }
-    while state.commits < last {
-        state.advance(seed);
-    }
+    Ok(())
+}
+
+/// Compares all of a store with what it must hold. See [`check`].
+pub(crate) fn compare<S: Store>(
+    store: &S,
+    seed: u64,
+    mut state: State,
+    reported: u64,
+) -> Result<State, String> {
+    let read = store.read().map_err(|error| error.to_string())?;
+    let last = last(&read)?;
+    in_range(last, reported)?;
+    state.advance(seed, last);
+    same(&read, &state)?;
+    Ok(state)
+}
+
+/// Compares every byte.
+fn same(read: &impl Read, state: &State) -> Result<(), String> {
+    let text = |error: Error| error.to_string();
+    let last = state.commits;
     let mut expected = state.entries.iter();
     for entry in read.range(&[], None).map_err(text)? {
         let (key, value) = entry.map_err(text)?;
@@ -251,6 +378,6 @@ pub(crate) fn compare<S: Store>(
     }
     match expected.next() {
         Some((key, _)) => Err(format!("half-done: at commit {last}, key {key:?} is gone")),
-        None => Ok(state),
+        None => Ok(()),
     }
 }
