@@ -3,12 +3,15 @@
 
 use std::collections::BTreeMap;
 
-use crate::graph::{Graph, Result, number};
+use manjo_core::Corrupt;
+
+use crate::ends;
+use crate::graph::{Error, Graph, Result, number, sides};
 use crate::layout::{
-    EMPTY, EdgeRecord, Key, LogEntry, NodeRecord, Receipt, State, decode_neighbor, decode_number,
-    encode_neighbor,
+    EMPTY, EdgeRecord, Key, LogEntry, NodeRecord, Receipt, State, decode_block, decode_number,
 };
 use crate::store::{Read, Store};
+use crate::sum;
 
 /// More than this many problems say no more than the first ones.
 const PROBLEMS: usize = 100;
@@ -53,11 +56,20 @@ pub fn check<S: Store>(graph: &Graph<S>, replay: bool) -> Result<Vec<String>> {
 
     for entry in read.range(&[], None)? {
         let (key, value) = entry?;
-        let (bytes, value) = (key.as_ref(), value.as_ref());
+        let bytes = key.as_ref();
         let Ok(key) = Key::decode(bytes) else {
             check.problem(format!("the key {bytes:02x?} is not one"));
             continue;
         };
+        if key == Key::Meta("format".to_owned()) {
+            // It has no checksum, and opening the graph has checked it.
+            continue;
+        }
+        let Ok(value) = sum::unseal(bytes, value) else {
+            check.problem(format!("the checksum of {key:?} is wrong"));
+            continue;
+        };
+        let value = value.as_ref();
         match key {
             Key::Meta(name) => check.meta(&name, value),
             Key::Node(id) => {
@@ -91,8 +103,8 @@ pub fn check<S: Store>(graph: &Graph<S>, replay: bool) -> Result<Vec<String>> {
                 };
                 let mut types = Vec::new();
                 for node in [record.from, record.to] {
-                    let found = read.get(&Key::Node(node).encode())?;
-                    match found.map(|bytes| NodeRecord::decode(bytes.as_ref())) {
+                    let found = check.get(&Key::Node(node))?;
+                    match found.map(|bytes| NodeRecord::decode(&bytes?)) {
                         Some(Ok(node)) => types.push(node.type_id),
                         Some(Err(_)) => {}
                         None => {
@@ -105,16 +117,23 @@ pub fn check<S: Store>(graph: &Graph<S>, replay: bool) -> Result<Vec<String>> {
                 {
                     check.problem(format!("edge {id} joins types the schema does not"));
                 }
-                for (end, neighbor) in record.ends(id) {
-                    check.expect(&end, &encode_neighbor(neighbor))?;
+                for (side, neighbor) in sides(&record) {
+                    match ends::find(&read, side, id) {
+                        Ok(Some(found)) if found == neighbor => {}
+                        Ok(Some(found)) => {
+                            check.problem(format!("{side:?} has node {found} across edge {id}"));
+                        }
+                        Ok(None) => check.problem(format!("{side:?} lacks edge {id}")),
+                        Err(Error::Corrupt(what)) => check.problem(what),
+                        Err(error) => return Err(error),
+                    }
                 }
             }
-            Key::Adjacent { edge, .. } => {
-                ends += 1;
-                if decode_neighbor(value).is_err() {
-                    check.problem(format!("an end of edge {edge} is damaged"));
-                }
-            }
+            Key::Block { .. } => match decode_block(value) {
+                // Their order needs no check: an edge out of its place is not found.
+                Ok(block) => ends += block.len() as u64,
+                Err(Corrupt) => check.problem(format!("{key:?} is damaged")),
+            },
             Key::Member { .. } => members += 1,
             Key::Index {
                 index,
@@ -186,11 +205,17 @@ impl<R: Read> Check<'_, R> {
         }
     }
 
+    /// The value of a key, or that its checksum is wrong.
+    fn get(&self, key: &Key) -> Result<Option<std::result::Result<Vec<u8>, Corrupt>>> {
+        let key = key.encode();
+        let found = self.read.get(&key)?.map(|bytes| sum::unseal(&key, bytes));
+        Ok(found.map(|bytes| bytes.map(|bytes| bytes.as_ref().to_vec())))
+    }
+
     /// Notes a problem unless the key is there with this value.
     fn expect(&mut self, key: &Key, value: &[u8]) -> Result {
-        let found = self.read.get(&key.encode())?;
-        match found.as_ref().map(AsRef::as_ref) {
-            Some(found) if found == value => {}
+        match self.get(key)? {
+            Some(Ok(found)) if found == value => {}
             Some(_) => self.problem(format!("{key:?} has the wrong value")),
             None => self.problem(format!("{key:?} is missing")),
         }
@@ -199,7 +224,6 @@ impl<R: Read> Check<'_, R> {
 
     fn meta(&mut self, name: &str, value: &[u8]) {
         let fine = match name {
-            "format" => value.len() == 5,
             "database_uuid" => value.len() == 17,
             "next_node_id" | "next_edge_id" | "catalog_epoch" | "commit_seq" | "log_floor"
             | "receipt_floor" => decode_number(value).is_ok(),
@@ -222,8 +246,8 @@ impl<R: Read> Check<'_, R> {
             self.problem(format!("log entry {number} is damaged"));
             return Ok(());
         };
-        let receipt = self.read.get(&Key::Receipt(entry.request).encode())?;
-        match receipt.map(|bytes| Receipt::decode(bytes.as_ref())) {
+        let receipt = self.get(&Key::Receipt(entry.request))?;
+        match receipt.map(|bytes| Receipt::decode(&bytes?)) {
             Some(Ok(receipt))
                 if receipt.state == State::Committed && receipt.commit_seq == number => {}
             Some(_) => self.problem(format!("the receipt of commit {number} is not its own")),
@@ -248,6 +272,10 @@ impl<R: Read> Check<'_, R> {
         // Nodes and edges are the families 3 and 4.
         for entry in self.read.range(&[3], Some(&[5]))? {
             let (key, value) = entry?;
+            let Ok(value) = sum::unseal(key.as_ref(), value) else {
+                // Already noted.
+                return Ok(());
+            };
             let found = (key.as_ref(), value.as_ref());
             let wanted = logged.next().map(|(k, v)| (k.as_slice(), v.as_slice()));
             if wanted != Some(found) {

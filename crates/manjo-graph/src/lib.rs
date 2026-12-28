@@ -6,8 +6,10 @@
 //! required properties and kinds are not enforced; both come with M4.
 
 pub mod check;
+mod ends;
 mod graph;
 pub mod layout;
 pub mod store;
+pub mod sum;
 
 pub use graph::{Element, Error, Graph, Request, Result, Snapshot, Transaction};

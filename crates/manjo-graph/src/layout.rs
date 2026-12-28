@@ -21,6 +21,9 @@ const INDEX: u8 = 0x07;
 const RECEIPT: u8 = 0x09;
 const LOG: u8 = 0x0a;
 
+/// Ends the key of an open block. No edge has this ID.
+const OPEN: u64 = u64::MAX;
+
 /// Which way an edge goes, seen from one of its nodes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Direction {
@@ -44,16 +47,17 @@ pub enum Key {
     Node(NodeId),
     /// An edge's record.
     Edge(EdgeId),
-    /// One end of an edge.
-    Adjacent {
-        /// The node at this end.
+    /// Some of the edges at a node.
+    Block {
+        /// The node.
         node: NodeId,
-        /// Which way the edge goes from it.
+        /// Which way the edges go from it.
         direction: Direction,
-        /// The edge's type.
+        /// Their type.
         type_id: CatalogId,
-        /// The edge.
-        edge: EdgeId,
+        /// No edge in the block is after this one. `None` for the open block,
+        /// which comes last.
+        last: Option<EdgeId>,
     },
     /// That a node has a type.
     Member {
@@ -94,14 +98,14 @@ impl Key {
                 out.push(EDGE);
                 out.extend(id.get().to_be_bytes());
             }
-            Self::Adjacent {
+            Self::Block {
                 node,
                 direction,
                 type_id,
-                edge,
+                last,
             } => {
                 out = adjacent(*node, Some((*direction, Some(*type_id))));
-                out.extend(edge.get().to_be_bytes());
+                out.extend(last.map_or(OPEN, EdgeId::get).to_be_bytes());
             }
             Self::Member { type_id, node } => {
                 out = members(*type_id);
@@ -140,7 +144,7 @@ impl Key {
             }
             NODE => Self::Node(input.node()?),
             EDGE => Self::Edge(input.edge()?),
-            ADJACENT => Self::Adjacent {
+            ADJACENT => Self::Block {
                 node: input.node()?,
                 direction: match input.byte()? {
                     0 => Direction::Out,
@@ -148,7 +152,10 @@ impl Key {
                     _ => return Err(Corrupt),
                 },
                 type_id: input.catalog()?,
-                edge: input.edge()?,
+                last: match input.u64()? {
+                    OPEN => None,
+                    last => Some(EdgeId::new(last).ok_or(Corrupt)?),
+                },
             },
             MEMBER => Self::Member {
                 type_id: input.catalog()?,
@@ -304,34 +311,47 @@ impl EdgeRecord {
         input.end()?;
         Ok(record)
     }
+}
 
-    /// The keys of its two ends.
-    pub fn ends(&self, edge: EdgeId) -> [(Key, NodeId); 2] {
-        let end = |node, direction| Key::Adjacent {
-            node,
-            direction,
-            type_id: self.type_id,
-            edge,
-        };
-        [
-            (end(self.from, Direction::Out), self.to),
-            (end(self.to, Direction::In), self.from),
-        ]
+/// The most ends in one block.
+pub const BLOCK: usize = 250;
+
+/// A block of ends: each edge with the node across it, in the order of the edges.
+///
+/// # Panics
+///
+/// In a debug build, for a block that [`decode_block`] would refuse.
+pub fn encode_block(ends: &[(EdgeId, NodeId)]) -> Vec<u8> {
+    debug_assert!((1..=BLOCK).contains(&ends.len()) && ends.is_sorted());
+    let mut out = Vec::with_capacity(1 + ends.len() * 16);
+    out.push(VERSION);
+    for (edge, neighbor) in ends {
+        out.extend(edge.get().to_be_bytes());
+        out.extend(neighbor.get().to_be_bytes());
     }
+    out
 }
 
-/// The value of an adjacency key: the node at the other end.
-pub fn encode_neighbor(node: NodeId) -> Vec<u8> {
-    encode_number(node.get())
-}
-
-/// Reads the value of an adjacency key.
+/// Reads a block.
 ///
 /// # Errors
 ///
-/// For bytes that [`encode_neighbor`] does not write.
-pub fn decode_neighbor(bytes: &[u8]) -> Result<NodeId> {
-    decode_number(bytes).and_then(|raw| NodeId::new(raw).ok_or(Corrupt))
+/// For bytes that [`encode_block`] does not write: an empty block, one with too
+/// many ends, or one whose edges are not in order.
+pub fn decode_block(bytes: &[u8]) -> Result<Vec<(EdgeId, NodeId)>> {
+    let mut input = Input::value(bytes)?;
+    if input.0.is_empty() || input.0.len() > BLOCK * 16 {
+        return Err(Corrupt);
+    }
+    let mut ends: Vec<(EdgeId, NodeId)> = Vec::with_capacity(input.0.len() / 16);
+    while !input.0.is_empty() {
+        let (edge, neighbor) = (input.edge()?, input.node()?);
+        if ends.last().is_some_and(|(last, _)| *last >= edge) {
+            return Err(Corrupt);
+        }
+        ends.push((edge, neighbor));
+    }
+    Ok(ends)
 }
 
 /// The value of a numeric metadata key.

@@ -2,8 +2,8 @@
 
 use manjo_core::{CatalogId, EdgeId, NodeId, Value};
 use manjo_graph::layout::{
-    Direction, EdgeRecord, Key, LogChange, LogEntry, NodeRecord, PropertyKey, Receipt, State,
-    decode_neighbor, encode_neighbor,
+    BLOCK, Direction, EdgeRecord, Key, LogChange, LogEntry, NodeRecord, PropertyKey, Receipt,
+    State, decode_block, encode_block,
 };
 use proptest::prelude::*;
 
@@ -60,23 +60,32 @@ fn the_examples_of_the_rfc_match() {
     assert_eq!(knows.encode(), bytes);
     assert_eq!(EdgeRecord::decode(&bytes), Ok(knows));
 
-    let adjacent = |at, direction| Key::Adjacent {
+    let open = |at, direction| Key::Block {
         node: node(at),
         direction,
         type_id: catalog(2),
-        edge: edge(7),
+        last: None,
     };
     same(
-        adjacent(1, Direction::Out),
-        "05 00 00 00 00 00 00 00 01 00 00 00 00 02 00 00 00 00 00 00 00 07",
+        open(1, Direction::Out),
+        "05 00 00 00 00 00 00 00 01 00 00 00 00 02 ff ff ff ff ff ff ff ff",
     );
     same(
-        adjacent(2, Direction::In),
-        "05 00 00 00 00 00 00 00 02 01 00 00 00 02 00 00 00 00 00 00 00 07",
+        open(2, Direction::In),
+        "05 00 00 00 00 00 00 00 02 01 00 00 00 02 ff ff ff ff ff ff ff ff",
     );
-    let neighbor = hex("01 00 00 00 00 00 00 00 02");
-    assert_eq!(encode_neighbor(node(2)), neighbor);
-    assert_eq!(decode_neighbor(&neighbor), Ok(node(2)));
+    same(
+        Key::Block {
+            node: node(1),
+            direction: Direction::Out,
+            type_id: catalog(2),
+            last: Some(edge(7)),
+        },
+        "05 00 00 00 00 00 00 00 01 00 00 00 00 02 00 00 00 00 00 00 00 07",
+    );
+    let block = hex("01 00 00 00 00 00 00 00 07 00 00 00 00 00 00 00 02");
+    assert_eq!(encode_block(&[(edge(7), node(2))]), block);
+    assert_eq!(decode_block(&block), Ok(vec![(edge(7), node(2))]));
 
     let mut value = Vec::new();
     manjo_core::encode_ordered(&text("George"), &mut value);
@@ -193,6 +202,23 @@ fn bytes_that_no_encoder_writes_are_refused() {
     for bytes in refused {
         assert!(Key::decode(&hex(bytes)).is_err(), "{bytes}");
     }
+    let blocks = [
+        "01",                                                 // empty
+        "02 00 00 00 00 00 00 00 07 00 00 00 00 00 00 00 02", // an unknown version
+        "01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 02", // edge 0
+        "01 00 00 00 00 00 00 00 07 00 00 00 00 00 00 00",    // cut short
+    ];
+    for bytes in blocks {
+        assert!(decode_block(&hex(bytes)).is_err(), "{bytes}");
+    }
+    let one = &hex(blocks[1])[1..];
+    assert!(decode_block(&[&[1], one, one].concat()).is_err(), "twice");
+    let many = |count: u64| -> Vec<u8> {
+        let ends = (1..=count).flat_map(|id| [id.to_be_bytes(), 1_u64.to_be_bytes()].concat());
+        std::iter::once(1).chain(ends).collect()
+    };
+    assert!(decode_block(&many(BLOCK as u64)).is_ok());
+    assert!(decode_block(&many(BLOCK as u64 + 1)).is_err(), "too many");
     let records = [
         "02 00 00 00 01 00 00",    // an unknown version
         "01 00 00 00 00 00 00",    // type 0
@@ -229,7 +255,7 @@ proptest! {
         strict(&bytes, EdgeRecord::decode(&bytes), EdgeRecord::encode);
         strict(&bytes, Receipt::decode(&bytes), Receipt::encode);
         strict(&bytes, LogEntry::decode(&bytes), LogEntry::encode);
-        strict(&bytes, decode_neighbor(&bytes), |id| encode_neighbor(*id));
+        strict(&bytes, decode_block(&bytes), |ends| encode_block(ends));
     }
 
     /// A valid record with one byte changed is refused, or is another valid one.

@@ -5,6 +5,7 @@ use manjo_core::{Catalog, EdgeId, NodeId, Value};
 use manjo_graph::check::check;
 use manjo_graph::layout::{Key, Properties, PropertyKey, decode_number};
 use manjo_graph::store::{Read, Store, Write};
+use manjo_graph::sum;
 use manjo_graph::{Element, Error, Graph, Request, Transaction};
 
 use crate::Dice;
@@ -32,7 +33,7 @@ pub(crate) fn open<S: Store>(store: S) -> Result<Graph<S>, String> {
 /// The number of the last commit.
 pub(crate) fn last(read: &impl Read) -> Result<u64, String> {
     let key = Key::Meta("commit_seq".to_owned()).encode();
-    let bytes = read.get(&key).map_err(|error| error.to_string())?;
+    let bytes = sum::get(read, &key).map_err(|error| error.to_string())?;
     let number = bytes.and_then(|bytes| decode_number(bytes.as_ref()).ok());
     number.ok_or_else(|| "half-done: there is no commit number".to_owned())
 }
