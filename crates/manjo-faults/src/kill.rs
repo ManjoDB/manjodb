@@ -4,9 +4,9 @@ use std::fmt;
 use std::io::{BufRead, BufReader, Read as _};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::Mutex;
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use crate::workload::{Mode, State, check};
@@ -15,6 +15,17 @@ use crate::{Candidate, Dice};
 /// The most kills before a job starts over with an empty store. Many stores live
 /// for only a few, so that making a new one is interrupted often enough.
 const KILLS_PER_STORE: u64 = 25;
+
+/// Held for writing while a program is started, and for reading while a store is
+/// open here. On Linux a new process has a copy of every open file for a moment,
+/// and so of the locks on them: a store closed just then still looks open.
+static STARTING: RwLock<()> = RwLock::new(());
+
+/// Starts a program while no store is open in this process.
+pub(crate) fn start(command: &mut Command) -> std::io::Result<Child> {
+    let _alone = STARTING.write().unwrap_or_else(PoisonError::into_inner);
+    command.spawn()
+}
 
 /// A run of kills.
 #[derive(Clone, Debug)]
@@ -199,7 +210,8 @@ fn live(
     new: bool,
     dice: &mut Dice,
 ) -> std::io::Result<Life> {
-    let mut child = Command::new(&settings.program)
+    let mut command = Command::new(&settings.program);
+    command
         .arg("child")
         .arg(settings.candidate.to_string())
         .arg(store)
@@ -207,8 +219,8 @@ fn live(
         .arg(settings.mode.to_string())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
+        .stderr(Stdio::piped());
+    let mut child = start(&mut command)?;
     let mut lines = BufReader::new(child.stdout.take().expect("it is piped"));
     let mut life = Life {
         ready: false,
@@ -260,7 +272,9 @@ fn live(
 fn patiently(check: impl Fn() -> Result<State, String>) -> Result<State, String> {
     let until = Instant::now() + Duration::from_secs(5);
     loop {
+        let open = STARTING.read().unwrap_or_else(PoisonError::into_inner);
         let checked = catch_unwind(AssertUnwindSafe(&check));
+        drop(open);
         let checked = checked.unwrap_or_else(|_| Err("checking it panicked".to_owned()));
         match checked {
             Err(problem) if problem.contains("already open") && Instant::now() < until => {
