@@ -480,6 +480,7 @@ dependencies = [
 name = "manjo-faults"
 version = "0.0.0"
 dependencies = [
+ "manjo-core",
  "manjo-graph",
  "manjo-store-lmdb",
  "manjo-store-redb",

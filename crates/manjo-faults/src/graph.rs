@@ -1,0 +1,123 @@
+//! The same as the plain workload, but through the graph: what is checked is a
+//! whole database, with its log and receipts.
+
+use manjo_core::{Catalog, EdgeId, NodeId, Value};
+use manjo_graph::check::check;
+use manjo_graph::layout::{Key, Properties, PropertyKey, decode_number};
+use manjo_graph::store::{Read, Store, Write};
+use manjo_graph::{Element, Error, Graph, Request, Transaction};
+
+use crate::Dice;
+
+const SCHEMA: &str = r#"{"format": 1,
+  "nodeTypes": {
+    "Service": {"properties": {
+      "name": {"kind": "string", "unique": true, "optional": true},
+      "size": {"kind": "int", "index": true, "optional": true},
+      "note": {"kind": "string", "optional": true}}},
+    "Team": {}},
+  "relationshipTypes": {
+    "CALLS": {"endpoints": [{"from": "Service", "to": "Service"}]},
+    "OWNED_BY": {"endpoints": [{"from": "Service", "to": "Team"}]}}}"#;
+
+fn catalog() -> Catalog {
+    Catalog::from_schema_document(SCHEMA).expect("the schema is valid")
+}
+
+/// Opens the graph in a store, or makes an empty one.
+pub(crate) fn open<S: Store>(store: S) -> Result<Graph<S>, String> {
+    Graph::open(store, catalog(), [7; 16]).map_err(|error| error.to_string())
+}
+
+/// The number of the last commit.
+pub(crate) fn last(read: &impl Read) -> Result<u64, String> {
+    let key = Key::Meta("commit_seq".to_owned()).encode();
+    let bytes = read.get(&key).map_err(|error| error.to_string())?;
+    let number = bytes.and_then(|bytes| decode_number(bytes.as_ref()).ok());
+    number.ok_or_else(|| "half-done: there is no commit number".to_owned())
+}
+
+/// Makes commit `n`, which follows from the seed and the commits before it.
+pub(crate) fn commit<S: Store>(graph: &Graph<S>, seed: u64, n: u64) -> Result<(), String> {
+    let mut dice = Dice::new(seed, n);
+    let mut id = [0; 16];
+    id[8..].copy_from_slice(&n.to_be_bytes());
+    let request = Request {
+        id,
+        fingerprint: [n as u8; 32],
+        principal: "crash".to_owned(),
+        time: n as i64,
+    };
+    let steps = match dice.roll(10) {
+        0 => 150,
+        _ => dice.roll(12),
+    };
+    let done = graph.write(&request, |tx| {
+        for _ in 0..steps {
+            match step(tx, n, &mut dice) {
+                // Aimed at something that is gone, or of the wrong type.
+                Err(Error::NotFound(_) | Error::NotAllowed) => {}
+                other => other?,
+            }
+        }
+        // So that every commit changes something.
+        let service = catalog();
+        let service = service.node_type("Service").expect("it is in the schema");
+        let name = PropertyKey::Declared(service.properties["name"].id);
+        let name = (name, Value::String(format!("service-{n}")));
+        tx.add_node(service.id, Properties::from([name]))?;
+        Ok(n.to_be_bytes().repeat(dice.roll(40) as usize))
+    });
+    let receipt = done.map_err(|error| error.to_string())?;
+    match receipt.commit_seq == n {
+        true => Ok(()),
+        false => Err(format!("commit {n} got number {}", receipt.commit_seq)),
+    }
+}
+
+fn step<W: Write>(tx: &mut Transaction<'_, W>, n: u64, dice: &mut Dice) -> manjo_graph::Result<()> {
+    let catalog = catalog();
+    let service = catalog.node_type("Service").expect("it is in the schema");
+    let team = catalog.node_type("Team").expect("it is in the schema");
+    // Roughly the IDs given out so far; some are gone, and some never were.
+    let highest = 2 + n * 4;
+    let mut node = || NodeId::new(1 + dice.roll(highest)).expect("it is not 0");
+    let (one, other) = (node(), node());
+    let edge = EdgeId::new(1 + dice.roll(highest)).expect("it is not 0");
+    match dice.roll(12) {
+        0..2 => drop(tx.add_node(service.id, Properties::new())?),
+        2 => drop(tx.add_node(team.id, Properties::new())?),
+        3..7 => {
+            let name = ["CALLS", "OWNED_BY"][dice.roll(2) as usize];
+            let edge_type = catalog.relationship_type(name).expect("it is there");
+            tx.add_edge(edge_type.id, one, other, Properties::new())?;
+        }
+        7..10 => {
+            let (name, value) = match dice.roll(3) {
+                0 => ("size", Value::Int(dice.roll(20) as i64 - 10)),
+                1 => ("note", Value::String("n".repeat(dice.roll(3000) as usize))),
+                _ => ("note", Value::String(n.to_string())),
+            };
+            // Teams have no such properties.
+            if tx
+                .node(one)?
+                .is_some_and(|found| found.type_id == service.id)
+            {
+                let key = PropertyKey::Declared(service.properties[name].id);
+                tx.set(Element::Node(one), key, Some(value))?;
+            }
+        }
+        10 => tx.remove_edge(edge)?,
+        _ => tx.remove_node(one, true)?,
+    }
+    Ok(())
+}
+
+/// Checks the invariants, and makes the records again from the log.
+pub(crate) fn sound<S: Store>(graph: &Graph<S>) -> Result<(), String> {
+    let problems = check(graph, true).map_err(|error| error.to_string())?;
+    match problems.first() {
+        None => Ok(()),
+        Some(first) => Err(format!("half-done: {} problems: {first}", problems.len())),
+    }
+}

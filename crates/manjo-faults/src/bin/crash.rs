@@ -6,10 +6,11 @@ use std::time::Instant;
 
 use manjo_faults::kill::{Settings, run};
 use manjo_faults::power;
-use manjo_faults::workload::{Mode, child};
+use manjo_faults::workload::{Mode, Work, child};
 
 const USAGE: &str = "usage: crash <redb|lmdb> [--kills n] [--jobs n] [--seed n] \
-                     [--mode honest|early|split] [--folder empty-folder]\n       \
+                     [--mode honest|early|split|unflushed] [--work plain|graph] \
+                     [--lazyfs program] [--folder empty-folder]\n       \
                      crash power [--cuts n] [--jobs n] [--seed n]";
 
 fn main() -> ExitCode {
@@ -26,9 +27,16 @@ fn main() -> ExitCode {
 
 fn start(arguments: &[String]) -> Result<bool, String> {
     let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
-    if let ["child", candidate, folder, seed, mode] = words[..] {
+    if let ["child", candidate, folder, seed, mode, work] = words[..] {
         let seed = seed.parse().map_err(|_| USAGE)?;
-        let ended = child(candidate.parse()?, Path::new(folder), seed, mode.parse()?);
+        let folder = Path::new(folder);
+        let ended = child(
+            candidate.parse()?,
+            folder,
+            seed,
+            mode.parse()?,
+            work.parse()?,
+        );
         return ended.map(|()| true);
     }
     let (candidate, options) = words.split_first().ok_or(USAGE)?;
@@ -39,6 +47,8 @@ fn start(arguments: &[String]) -> Result<bool, String> {
         program: std::env::current_exe().map_err(|error| error.to_string())?,
         candidate: candidate.parse()?,
         mode: Mode::Honest,
+        work: Work::Plain,
+        lazyfs: None,
         kills: 500,
         jobs: 4,
         seed: 1,
@@ -54,6 +64,8 @@ fn start(arguments: &[String]) -> Result<bool, String> {
             "--jobs" => settings.jobs = number()?.max(1),
             "--seed" => settings.seed = number()?.into(),
             "--mode" => settings.mode = value.parse()?,
+            "--work" => settings.work = value.parse()?,
+            "--lazyfs" => settings.lazyfs = Some(value.into()),
             "--folder" => settings.folder = value.into(),
             _ => return Err(USAGE.to_owned()),
         }
@@ -70,8 +82,11 @@ fn start(arguments: &[String]) -> Result<bool, String> {
     let report = run(&settings)?;
     let seconds = began.elapsed().as_secs();
     println!(
-        "{} {}: {report}, {seconds} s",
-        settings.candidate, settings.mode
+        "{} {} {}{}: {report}, {seconds} s",
+        settings.candidate,
+        settings.mode,
+        settings.work,
+        settings.lazyfs.as_ref().map_or("", |_| " on LazyFS")
     );
     if report.failures.is_empty() {
         let _ = std::fs::remove_dir_all(&settings.folder);
