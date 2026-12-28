@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use manjo_core::Catalog;
 use manjo_graph::Graph;
-use manjo_graph::layout::Direction;
+use manjo_graph::layout::{Direction, PropertyKey};
 use manjo_graph::store::{Read, Store};
 
 use crate::kill::{copy_folder, start};
@@ -224,8 +224,10 @@ fn look<S: Store>(store: S, seed: u64) -> &'static str {
     };
     match walk(&graph, &graph::catalog()) {
         Err(_) => "the graph layer notices, on reading",
-        Ok(()) if graph::sound(&graph).is_err() => "read as good; only `check` notices",
-        Ok(()) => "read as good; nobody notices",
+        Ok(()) if graph::sound(&graph).is_err() => {
+            "something is missing or extra; only `check` notices"
+        }
+        Ok(()) => "nobody notices",
     }
 }
 
@@ -236,11 +238,19 @@ fn raw(read: &impl Read) -> Option<BTreeMap<Vec<u8>, Vec<u8>>> {
     entries.collect::<Result<_, _>>().ok()
 }
 
-/// Reads the whole graph as queries do.
+/// Reads all there is, the way it is read in use: the graph, the indexes, the log,
+/// and the receipts.
 fn walk<S: Store>(graph: &Graph<S>, catalog: &Catalog) -> manjo_graph::Result<()> {
     let read = graph.read()?;
     for node in read.nodes()? {
-        let (id, _) = node?;
+        let (id, record) = node?;
+        let node_type = catalog.node_types().find(|(_, t)| t.id == record.type_id);
+        for property in node_type.iter().flat_map(|(_, t)| t.properties.values()) {
+            let value = record.properties.get(&PropertyKey::Declared(property.id));
+            if let Some(value) = value.filter(|_| property.indexed) {
+                read.find(property.id, value)?;
+            }
+        }
         for (_, edge_type) in catalog.relationship_types() {
             for direction in Direction::BOTH {
                 for neighbor in read.neighbors(id, direction, edge_type.id)? {
@@ -255,6 +265,11 @@ fn walk<S: Store>(graph: &Graph<S>, catalog: &Catalog) -> manjo_graph::Result<()
     for (_, node_type) in catalog.node_types() {
         for member in read.members(node_type.id)? {
             member?;
+        }
+    }
+    for number in 1..=read.commit_seq()? {
+        if let Some(entry) = read.log(number)? {
+            read.receipt(&entry.request)?;
         }
     }
     Ok(())

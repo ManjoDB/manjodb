@@ -30,6 +30,8 @@ fn damage_is_sorted_by_who_notices() {
         let report = flips(candidate, false);
         assert_eq!(report.0.values().sum::<u32>(), 40, "{report}");
         assert!(report.0.len() > 1, "{report}");
+        // The checksums of the graph layer are for this.
+        assert!(!report.0.contains_key("nobody notices"), "{report}");
     }
 }
 
@@ -39,7 +41,9 @@ fn redb_finds_damage_when_it_is_asked_to() {
     let answers: Vec<&String> = report.0.keys().collect();
     assert!(answers.iter().any(|a| a.contains("asked")), "{report}");
     assert!(
-        answers.iter().all(|a| !a.contains("read as good")),
+        answers
+            .iter()
+            .all(|a| !a.contains("nobody") && !a.contains("only")),
         "{report}"
     );
 }

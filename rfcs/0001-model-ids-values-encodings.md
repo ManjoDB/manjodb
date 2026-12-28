@@ -1,6 +1,6 @@
 # RFC-0001: Data model, IDs, values, and encodings
 
-**Date:** 2026-12-13. **Status:** accepted 2026-12-13; §6.2 amended the same day, adding the undeclared flag to relationship types ([RFC-0003](0003-schema-document-and-catalog.md) needs it). **Milestone:** M0 (M0.1 in [`ManjoDB-Core-Plan.md`](../ManjoDB-Core-Plan.md)).
+**Date:** 2026-12-13. **Status:** accepted 2026-12-13; §6.2 amended the same day, adding the undeclared flag to relationship types ([RFC-0003](0003-schema-document-and-catalog.md) needs it). Amended 2026-12-28 after experiment S2 (§14): checksums (§5) and adjacency blocks (§6.5). **Milestone:** M0 (M0.1 in [`ManjoDB-Core-Plan.md`](../ManjoDB-Core-Plan.md)).
 **Builds on:** plan §6, §10.2, §10.3, §12, and §28 ([`ManjoDB-Grand-Plan.md`](../ManjoDB-Grand-Plan.md)).
 
 ## 1. Motivation and scope
@@ -55,6 +55,7 @@ A `CatalogId` is a 32-bit unsigned integer from **one counter shared by every ki
 
 - All integers are **big-endian**, so byte order equals numeric order.
 - Every stored value (the right-hand side of a key) starts with a **record version byte**, `01`. An unknown version is an error, never a guess. Keys carry no version byte; the key layout is versioned once, by `format` (§6.1).
+- Every stored value ends with a **checksum**: the CRC-32C of its key followed by the value, as a big-endian `u32`. Every read checks it, and a wrong one is a `corrupt` error. The key is part of it, so a value under the wrong key is refused too. The one exception is the metadata value `format`, which any version must be able to read. The sections below leave the checksum out.
 - A **name** is a `u16` byte length followed by UTF-8.
 - **Decoders are strict.** A truncated field, trailing bytes, an unknown tag or version, a Boolean other than `00`/`01`, a non-finite Float, −0.0, invalid UTF-8, or unsorted or repeated properties is a `corrupt` error. A decoder checks each length against the remaining bytes before it allocates.
 - Native Rust struct layout is never written.
@@ -69,15 +70,15 @@ One ordered keyspace. The first key byte selects the family.
 | `02` | Catalog | `u8` kind, `u32` catalog ID | §6.2 |
 | `03` | Node | `u64` node ID | `u32` node type, property block |
 | `04` | Edge | `u64` edge ID | `u32` relationship type, `u64` source, `u64` target, property block |
-| `05` | Adjacency | `u64` node, `u8` direction, `u32` relationship type, `u64` edge | `u64` neighbor |
+| `05` | Adjacency block | `u64` node, `u8` direction, `u32` relationship type, `u64` last edge | §6.5 |
 | `06` | Type membership | `u32` node type, `u64` node | empty |
 | `07` | Index | `u32` index ID, ordered value (§7), `u64` node | empty |
-| `08` | Degree counter | reserved until S2 | |
+| `08` | Degree counter | reserved; S2 found no need for it (§14) | |
 | `09` | Receipt | 16-byte request ID | §6.3 |
 | `0A` | Commit log | `u64` commit sequence | §6.4 |
 | `0B` | Statistics | reserved until S2 | |
 
-**Adjacency.** Direction is `00` (out) or `01` (in). Every edge has two entries, written in the same transaction as its record. A self-loop has both, on the same node. A prefix of (node, direction, type) yields edges in `EdgeId` order, which is MQL's default order. A traversal over **several** relationship types must merge the per-type scans by edge ID; reading them one after another gives the wrong witness path (plan §9.7).
+**Adjacency.** Direction is `00` (out) or `01` (in). Every edge has two ends, each in a block, written in the same transaction as its record. A self-loop has both, on the same node. A prefix of (node, direction, type) yields edges in `EdgeId` order, which is MQL's default order. A traversal over **several** relationship types must merge the per-type scans by edge ID; reading them one after another gives the wrong witness path (plan §9.7).
 
 **Property block.** A `u16` count, then entries:
 
@@ -125,9 +126,20 @@ Declared properties are stored by ID, so renaming one changes only the catalog. 
 | `01` put node, `03` put edge, `05` put catalog object | the object's full key and value, each with a `u32` length |
 | `02` delete node, `04` delete edge, `06` delete catalog object | the object's key, with a `u32` length |
 
+- Values in the log are without their own checksum; the log entry has one.
 - The entry records **final state, not statements**, so a consumer never re-plans a query.
 - Each object appears at most once, ordered by key. An object created and removed in one document does not appear.
 - A consumer applies one entry as one transaction. Adjacency, type membership, and index entries are derived, so they are not logged.
+
+### 6.5 Adjacency blocks
+
+The edges of one (node, direction, type) are a list in `EdgeId` order, cut into blocks. A block's value is 1 to **250** entries of `u64` edge and `u64` neighbor.
+
+- **The open block** has `ff ff ff ff ff ff ff ff` in place of the last edge, so its key comes last. A new edge has the highest ID, so its end goes there. No edge has that ID (§3.1).
+- **At 250 entries** the block is written under the ID of its last edge, and the open block is removed.
+- **An edge is found** in the first block whose key is at or after its ID.
+- **Removing an edge** rewrites its block. Its key stays, even if its last edge is gone. An empty block is removed. A nearly empty one stays, and is not joined with the next.
+- 250 entries, with the version byte and the checksum, take 4,005 bytes: under one 4 KiB page.
 
 ## 7. Ordered values in index keys
 
@@ -165,8 +177,8 @@ Edge 7, George → Alice, type ID 2, `since` (property ID 5) = 2025:
 record key    04 00 00 00 00 00 00 00 07
 record value  01 00 00 00 02 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 02
               00 01 00 00 00 00 05 02 00 00 00 00 00 00 07 e9
-out entry     05 00 00 00 00 00 00 00 01 00 00 00 00 02 00 00 00 00 00 00 00 07  →  01 00 00 00 00 00 00 00 02
-in entry      05 00 00 00 00 00 00 00 02 01 00 00 00 02 00 00 00 00 00 00 00 07  →  01 00 00 00 00 00 00 00 01
+out block     05 00 00 00 00 00 00 00 01 00 00 00 00 02 ff ff ff ff ff ff ff ff  →  01 00 00 00 00 00 00 00 07 00 00 00 00 00 00 00 02
+in block      05 00 00 00 00 00 00 00 02 01 00 00 00 02 ff ff ff ff ff ff ff ff  →  01 00 00 00 00 00 00 00 07 00 00 00 00 00 00 00 01
 ```
 
 Ordered values: Int −1 is `7f ff ff ff ff ff ff ff`; Float −1.5 is `40 07 ff ff ff ff ff ff`; the string `a` followed by NUL is `61 00 ff 00 00`. In index 6, `"George"` on node 1 is `07 00 00 00 06 47 65 6f 72 67 65 00 00 00 00 00 00 00 00 00 01`.
@@ -192,6 +204,7 @@ Before 1.0, a layout change bumps `format` and is crossed by export and import (
 | Undeclared names stored inline | Intern every name as a catalog object | A data write would then change the catalog |
 | One shared catalog ID counter | A counter per kind | A wrong-kind ID could match a real object |
 | Changeset log | Statement log | A replica could re-plan and reach a different result (scaling note §4) |
+| Adjacency blocks | One entry per edge | Scans were 70 to 80 times slower, files 40% larger, and writes no cheaper (§14) |
 | Escaped, terminated strings in keys | Length-prefixed strings | A length prefix sorts by length first |
 
 ## 12. Test plan
@@ -208,7 +221,11 @@ For `manjo-core` (M1.1) and `manjo-graph` (M3.3):
 | Question | Settled by |
 | --- | --- |
 | Is 480 bytes enough for business keys? The alternative is hashing long values and re-checking the record | This review |
-| Do records need their own checksum, or does the substrate's cover it (plan §11.3)? | S1 |
-| Should adjacency values also hold the neighbor's type, saving a record read per edge? | S2 |
+| Do records need their own checksum, or does the substrate's cover it (plan §11.3)? | Settled: they do ([faults](../research/storage/faults.md)) |
+| Should adjacency values also hold the neighbor's type, saving a record read per edge? | Settled: not now. For a relationship type with one endpoint pair, the schema already says it |
 | Should long strings move out of the record? | S2 |
 | What does a large changeset cost as a single value? | S3 |
+
+## 14. Changes
+
+- **2026-12-28, after experiment S2** ([layouts](../research/storage/layouts.md)). Values have a checksum. Adjacency is stored in blocks rather than one entry per edge. There are no degree counters: counting 100,000 edges in blocks takes about 0.05 ms. `format` stays 0, because the layout is not frozen before G-STORAGE.

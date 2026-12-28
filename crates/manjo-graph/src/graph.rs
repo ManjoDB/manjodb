@@ -6,11 +6,13 @@ use std::fmt;
 
 use manjo_core::{Catalog, CatalogId, Corrupt, EdgeId, NodeId, Value, encode_ordered};
 
+use crate::ends::{self, Side};
 use crate::layout::{
     self, Direction, EMPTY, EdgeRecord, Key, LogChange, LogEntry, NodeRecord, Properties,
-    PropertyKey, Receipt, State, decode_neighbor, decode_number, encode_neighbor, encode_number,
+    PropertyKey, Receipt, State, decode_block, decode_number, encode_number,
 };
 use crate::store::{self, Read, Store, Write};
+use crate::sum::{self, Sound};
 
 /// The layout this code reads and writes. 0 while it is not frozen.
 const FORMAT: u32 = 0;
@@ -173,25 +175,25 @@ fn meta(name: &str) -> Vec<u8> {
 }
 
 pub(crate) fn number(read: &impl Read, name: &str) -> Result<u64> {
-    let bytes = read.get(&meta(name))?;
+    let bytes = sum::get(read, &meta(name))?;
     let bytes = bytes.ok_or_else(|| Error::Corrupt(format!("`{name}` is missing")))?;
     decode_number(bytes.as_ref()).map_err(damaged(name))
 }
 
 fn node(read: &impl Read, id: NodeId) -> Result<Option<NodeRecord>> {
-    let bytes = read.get(&Key::Node(id).encode())?;
+    let bytes = sum::get(read, &Key::Node(id).encode())?;
     let record = bytes.map(|bytes| NodeRecord::decode(bytes.as_ref()));
     record.transpose().map_err(damaged(Element::Node(id)))
 }
 
 fn edge(read: &impl Read, id: EdgeId) -> Result<Option<EdgeRecord>> {
-    let bytes = read.get(&Key::Edge(id).encode())?;
+    let bytes = sum::get(read, &Key::Edge(id).encode())?;
     let record = bytes.map(|bytes| EdgeRecord::decode(bytes.as_ref()));
     record.transpose().map_err(damaged(Element::Edge(id)))
 }
 
 fn receipt(read: &impl Read, request: [u8; 16]) -> Result<Option<Receipt>> {
-    let bytes = read.get(&Key::Receipt(request).encode())?;
+    let bytes = sum::get(read, &Key::Receipt(request).encode())?;
     let receipt = bytes.map(|bytes| Receipt::decode(bytes.as_ref()));
     receipt.transpose().map_err(damaged("a receipt"))
 }
@@ -200,13 +202,28 @@ fn receipt(read: &impl Read, request: [u8; 16]) -> Result<Option<Receipt>> {
 fn scan<'r, R: Read>(
     read: &'r R,
     prefix: &[u8],
-) -> Result<impl Iterator<Item = Result<(Key, R::Bytes<'r>)>> + use<'r, R>> {
+) -> Result<impl Iterator<Item = Result<(Key, Sound<R::Bytes<'r>>)>> + use<'r, R>> {
     let entries = read.range(prefix, layout::after(prefix).as_deref())?;
     Ok(entries.map(|entry| {
         let (key, value) = entry?;
-        let key = Key::decode(key.as_ref()).map_err(damaged("a key"))?;
+        let bytes = key.as_ref();
+        let value = sum::unseal(bytes, value).map_err(|_| sum::wrong(bytes))?;
+        let key = Key::decode(bytes).map_err(damaged("a key"))?;
         Ok((key, value))
     }))
+}
+
+/// Both sides of an edge, each with the node across it.
+pub(crate) fn sides(record: &EdgeRecord) -> [(Side, NodeId); 2] {
+    let side = |node, direction| Side {
+        node,
+        direction,
+        type_id: record.type_id,
+    };
+    [
+        (side(record.from, Direction::Out), record.to),
+        (side(record.to, Direction::In), record.from),
+    ]
 }
 
 /// The nodes that hold a value in an index.
@@ -245,8 +262,9 @@ impl<S: Store> Graph<S> {
                     let what = "it holds data, and none of it says what format";
                     return Err(Error::Corrupt(what.to_owned()));
                 }
+                // Without a checksum, so that any version can read it.
                 write.put(&meta("format"), &[EMPTY, &FORMAT.to_be_bytes()].concat())?;
-                write.put(&meta("database_uuid"), &[EMPTY, &uuid].concat())?;
+                sum::put(write, &meta("database_uuid"), &[EMPTY, &uuid].concat())?;
                 let numbers = [
                     ("next_node_id", 1),
                     ("next_edge_id", 1),
@@ -256,7 +274,7 @@ impl<S: Store> Graph<S> {
                     ("receipt_floor", 0),
                 ];
                 for (name, number) in numbers {
-                    write.put(&meta(name), &encode_number(number))?;
+                    sum::put(write, &meta(name), &encode_number(number))?;
                 }
                 Ok(())
             })?,
@@ -388,12 +406,16 @@ impl<R: Read> Snapshot<R> {
             &self.0,
             &layout::adjacent(node, Some((direction, Some(type_id)))),
         )?;
-        Ok(entries.map(|entry| match entry? {
-            (Key::Adjacent { edge, .. }, bytes) => {
-                let neighbor = decode_neighbor(bytes.as_ref());
-                Ok((edge, neighbor.map_err(damaged(Element::Edge(edge)))?))
-            }
-            _ => Err(Error::Corrupt("an adjacency entry".to_owned())),
+        Ok(entries.flat_map(|entry| {
+            let block = entry.and_then(|(key, bytes)| {
+                let ends = decode_block(bytes.as_ref());
+                ends.map_err(|_| Error::Corrupt(format!("the block {key:?}")))
+            });
+            let (ends, error) = match block {
+                Ok(ends) => (ends, None),
+                Err(error) => (Vec::new(), Some(Err(error))),
+            };
+            ends.into_iter().map(Ok).chain(error)
         }))
     }
 
@@ -423,7 +445,7 @@ impl<R: Read> Snapshot<R> {
 
     /// What a commit changed.
     pub fn log(&self, commit_seq: u64) -> Result<Option<LogEntry>> {
-        let bytes = self.0.get(&Key::Log(commit_seq).encode())?;
+        let bytes = sum::get(&self.0, &Key::Log(commit_seq).encode())?;
         let entry = bytes.map(|bytes| LogEntry::decode(bytes.as_ref()));
         let entry = entry.transpose();
         entry.map_err(damaged(format!("log entry {commit_seq}")))
@@ -469,7 +491,7 @@ impl<W: Write> Transaction<'_, W> {
         self.save_node(id, None, &record)?;
         self.next_node += 1;
         let member = Key::Member { type_id, node: id };
-        self.write.put(&member.encode(), EMPTY)?;
+        sum::put(self.write, &member.encode(), EMPTY)?;
         Ok(id)
     }
 
@@ -503,8 +525,8 @@ impl<W: Write> Transaction<'_, W> {
         };
         self.save(Key::Edge(id), Some(&record.encode()))?;
         self.next_edge += 1;
-        for (end, neighbor) in record.ends(id) {
-            self.write.put(&end.encode(), &encode_neighbor(neighbor))?;
+        for (side, neighbor) in sides(&record) {
+            ends::add(self.write, side, id, neighbor)?;
         }
         Ok(id)
     }
@@ -542,8 +564,8 @@ impl<W: Write> Transaction<'_, W> {
     pub fn remove_edge(&mut self, id: EdgeId) -> Result {
         let missing = Error::NotFound(Element::Edge(id));
         let record = edge(self.write, id)?.ok_or(missing)?;
-        for (end, _) in record.ends(id) {
-            self.write.delete(&end.encode())?;
+        for (side, _) in sides(&record) {
+            ends::remove(self.write, side, id)?;
         }
         self.save(Key::Edge(id), None)
     }
@@ -562,9 +584,10 @@ impl<W: Write> Transaction<'_, W> {
             if !with_edges {
                 return Err(Error::HasEdges(id));
             }
-            if let Key::Adjacent { edge, .. } = entry?.0 {
-                edges.insert(edge);
-            }
+            let (key, block) = entry?;
+            let ends = decode_block(block.as_ref());
+            let ends = ends.map_err(damaged(format!("the block {key:?}")))?;
+            edges.extend(ends.into_iter().map(|(edge, _)| edge));
         }
         for edge in edges {
             self.remove_edge(edge)?;
@@ -606,7 +629,7 @@ impl<W: Write> Transaction<'_, W> {
             self.write.delete(&key(entry))?;
         }
         for entry in new.iter().filter(|entry| !old.contains(entry)) {
-            self.write.put(&key(entry), EMPTY)?;
+            sum::put(self.write, &key(entry), EMPTY)?;
             if entry.2 {
                 self.unique.insert((entry.0, entry.1.clone()));
             }
@@ -618,11 +641,11 @@ impl<W: Write> Transaction<'_, W> {
     fn save(&mut self, key: Key, value: Option<&[u8]>) -> Result {
         let key = key.encode();
         if !self.touched.contains_key(&key) {
-            let before = self.write.get(&key)?.map(|bytes| bytes.as_ref().to_vec());
+            let before = sum::get(self.write, &key)?.map(|bytes| bytes.as_ref().to_vec());
             self.touched.insert(key.clone(), before);
         }
         match value {
-            Some(value) => self.write.put(&key, value)?,
+            Some(value) => sum::put(self.write, &key, value)?,
             None => self.write.delete(&key)?,
         }
         Ok(())
@@ -641,7 +664,7 @@ impl<W: Write> Transaction<'_, W> {
         // outlive the write was never there.
         let mut changes = Vec::new();
         for (key, before) in self.touched {
-            let value = self.write.get(&key)?.map(|bytes| bytes.as_ref().to_vec());
+            let value = sum::get(self.write, &key)?.map(|bytes| bytes.as_ref().to_vec());
             if value != before {
                 let key = Key::decode(&key).map_err(damaged("a key"))?;
                 changes.push(LogChange { key, value });
@@ -654,7 +677,7 @@ impl<W: Write> Transaction<'_, W> {
         ];
         for (name, next) in counters {
             if number(self.write, name)? != next {
-                self.write.put(&meta(name), &encode_number(next))?;
+                sum::put(self.write, &meta(name), &encode_number(next))?;
             }
         }
         let mut commit_seq = number(self.write, "commit_seq")?;
@@ -667,10 +690,8 @@ impl<W: Write> Transaction<'_, W> {
                 catalog_epoch: number(self.write, "catalog_epoch")?,
                 changes,
             };
-            self.write
-                .put(&Key::Log(commit_seq).encode(), &entry.encode())?;
-            self.write
-                .put(&meta("commit_seq"), &encode_number(commit_seq))?;
+            sum::put(self.write, &Key::Log(commit_seq).encode(), &entry.encode())?;
+            sum::put(self.write, &meta("commit_seq"), &encode_number(commit_seq))?;
         }
         let receipt = Receipt {
             state: State::Committed,
@@ -681,7 +702,7 @@ impl<W: Write> Transaction<'_, W> {
             body,
         };
         let key = Key::Receipt(request.id).encode();
-        self.write.put(&key, &receipt.encode())?;
+        sum::put(self.write, &key, &receipt.encode())?;
         Ok(receipt)
     }
 }

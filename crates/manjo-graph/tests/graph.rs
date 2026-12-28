@@ -4,8 +4,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use manjo_core::{Catalog, CatalogId, EdgeId, NodeId, Value};
 use manjo_graph::check::check;
-use manjo_graph::layout::{Direction, Key, Properties, PropertyKey, State, encode_number};
-use manjo_graph::store::{Memory, Store, Write};
+use manjo_graph::layout::{
+    BLOCK, Direction, Key, Properties, PropertyKey, State, encode_block, encode_number,
+};
+use manjo_graph::store::{Memory, Read, Store, Write};
+use manjo_graph::sum::seal;
 use manjo_graph::{Element, Error, Graph, Request, Transaction};
 
 const SCHEMA: &str = r#"{"format": 1,
@@ -343,7 +346,11 @@ fn damaged(change: impl FnOnce(&Names, &mut dyn FnMut(Key, Option<Vec<u8>>))) ->
     db.store()
         .write(|write| {
             change(&n, &mut |key, value| match value {
-                Some(value) => write.put(&key.encode(), &value).unwrap(),
+                // With a good checksum, so that the rest of `check` is tested too.
+                Some(value) => {
+                    let key = key.encode();
+                    write.put(&key, &seal(&key, &value)).unwrap();
+                }
                 None => write.delete(&key.encode()).unwrap(),
             });
             Ok::<_, manjo_graph::store::Error>(())
@@ -354,12 +361,14 @@ fn damaged(change: impl FnOnce(&Names, &mut dyn FnMut(Key, Option<Vec<u8>>))) ->
 
 #[test]
 fn check_notices_every_kind_of_damage() {
-    let end = |n: &Names, at, direction| Key::Adjacent {
+    // The open block, which holds the end of edge 1.
+    let end = |n: &Names, at, direction| Key::Block {
         node: node(at),
         direction,
         type_id: n.knows,
-        edge: edge(1),
+        last: None,
     };
+    let block = |edge_id, neighbor| Some(encode_block(&[(edge(edge_id), node(neighbor))]));
     let meta = |name: &str| Key::Meta(name.to_owned());
     type Change<'a> = Box<dyn FnOnce(&Names, &mut dyn FnMut(Key, Option<Vec<u8>>)) + 'a>;
     let cases: Vec<(&str, Change)> = vec![
@@ -378,31 +387,27 @@ fn check_notices_every_kind_of_damage() {
         (
             "an end names the wrong node",
             Box::new(|n, set| {
-                set(end(n, 1, Direction::Out), Some(encode_number(1)));
+                set(end(n, 1, Direction::Out), block(1, 1));
             }),
         ),
         (
             "an end has moved to another edge",
             Box::new(|n, set| {
                 // As many as before, so counting them is not enough.
+                set(end(n, 1, Direction::Out), block(5, 2));
+            }),
+        ),
+        (
+            "a block is under the wrong key",
+            Box::new(|n, set| {
                 set(end(n, 1, Direction::Out), None);
-                let Key::Adjacent {
-                    node,
-                    direction,
-                    type_id,
-                    ..
-                } = end(n, 1, Direction::Out)
-                else {
-                    unreachable!()
+                let at_two = Key::Block {
+                    node: node(1),
+                    direction: Direction::Out,
+                    type_id: n.lives,
+                    last: None,
                 };
-                let edge = edge(5);
-                let moved = Key::Adjacent {
-                    node,
-                    direction,
-                    type_id,
-                    edge,
-                };
-                set(moved, Some(encode_number(2)));
+                set(at_two, block(1, 2));
             }),
         ),
         (
@@ -514,6 +519,153 @@ fn check_notices_every_kind_of_damage() {
         let problems = damaged(change);
         assert!(!problems.is_empty(), "{name} was not noticed");
     }
+}
+
+/// Reads all that queries can read.
+fn walk(db: &Db, n: &Names) -> manjo_graph::Result<()> {
+    let read = db.read()?;
+    read.commit_seq()?;
+    for node in read.nodes()? {
+        let (id, _) = node?;
+        for direction in Direction::BOTH {
+            for entry in read.neighbors(id, direction, n.knows)? {
+                entry?;
+            }
+        }
+    }
+    for edge in read.edges()? {
+        edge?;
+    }
+    for member in read.members(n.person)? {
+        member?;
+    }
+    for (key, value) in [
+        (&n.key, text("a")),
+        (&n.key, text("b")),
+        (&n.age, Value::Int(1)),
+    ] {
+        let PropertyKey::Declared(index) = key else {
+            unreachable!()
+        };
+        read.find(*index, &value)?;
+    }
+    read.receipt(&request(1).id)?;
+    read.log(1)?;
+    Ok(())
+}
+
+#[test]
+fn a_changed_bit_in_any_value_is_never_read_as_data() {
+    let (db, n) = database();
+    db.write(&request(1), |tx| {
+        let ann = tx.add_node(
+            n.person,
+            [(n.key.clone(), text("a")), (n.age.clone(), Value::Int(1))].into(),
+        )?;
+        let ben = tx.add_node(n.person, [(n.key.clone(), text("b"))].into())?;
+        tx.add_edge(n.knows, ann, ben, Properties::new())?;
+        Ok(vec![1, 2, 3])
+    })
+    .unwrap();
+    walk(&db, &n).unwrap();
+    let snapshot = db.store().read().unwrap();
+    let entries = snapshot.range(&[], None).unwrap();
+    let entries: Vec<_> = entries
+        .map(|entry| entry.map(|(k, v)| (k.to_vec(), v.to_vec())).unwrap())
+        .collect();
+    let set = |key: &[u8], value: &[u8]| db.store().write(|write| write.put(key, value)).unwrap();
+    for (key, value) in &entries {
+        let Ok(name) = Key::decode(key) else {
+            unreachable!()
+        };
+        if name == Key::Meta("format".to_owned()) {
+            continue;
+        }
+        for bit in 0..value.len() * 8 {
+            let mut changed = value.clone();
+            changed[bit / 8] ^= 1 << (bit % 8);
+            set(key, &changed);
+            assert!(!check(&db, true).unwrap().is_empty(), "{name:?}, bit {bit}");
+            // Reads do not look at the counters that only writers use.
+            let read_by_queries = !matches!(&name, Key::Meta(name) if name != "commit_seq");
+            if read_by_queries {
+                let read = walk(&db, &n);
+                assert!(
+                    matches!(read, Err(Error::Corrupt(_))),
+                    "{name:?}, bit {bit}"
+                );
+            }
+        }
+        set(key, value);
+    }
+    sound(&db);
+}
+
+#[test]
+fn long_lists_are_kept_in_blocks() {
+    let (db, n) = database();
+    let mut requests = 1..;
+    let mut write = |work: &mut dyn FnMut(&mut Transaction<'_, _>) -> Result<(), Error>| {
+        let done = db.write(&request(requests.next().unwrap()), |tx| {
+            work(tx)?;
+            Ok(vec![])
+        });
+        done.unwrap();
+        sound(&db);
+    };
+    write(&mut |tx| {
+        for _ in 0..3 {
+            tx.add_node(n.person, Properties::new())?;
+        }
+        Ok(())
+    });
+    let mut model: Vec<(u64, u64)> = Vec::new();
+    let mut next = 1;
+    let same = |model: &Vec<(u64, u64)>| {
+        assert_eq!(neighbors(&db, 1, Direction::Out, n.knows), *model);
+        let into_two = model.iter().filter(|(_, to)| *to == 2);
+        let into_two: Vec<_> = into_two.map(|(edge, _)| (*edge, 1)).collect();
+        assert_eq!(neighbors(&db, 2, Direction::In, n.knows), into_two);
+    };
+    // Around the size of one block, and then well past it, in one write each.
+    let size = BLOCK as u64;
+    for count in [size - 1, 1, 1, size - 1, 2 * size + 7] {
+        write(&mut |tx| {
+            for _ in 0..count {
+                let to = 2 + next % 2;
+                let edge = tx.add_edge(n.knows, node(1), node(to), Properties::new())?;
+                assert_eq!(edge.get(), next);
+                model.push((next, to));
+                next += 1;
+            }
+            Ok(())
+        });
+        same(&model);
+    }
+    // The first and the last of a block, a block that empties, and scattered ones.
+    let gone = |edge: u64| {
+        [1, size, size + 1].contains(&edge)
+            || (size * 2 + 1..=size * 3).contains(&edge)
+            || edge.is_multiple_of(5)
+    };
+    write(&mut |tx| {
+        for (id, _) in model.iter().filter(|(edge, _)| gone(*edge)) {
+            tx.remove_edge(edge(*id))?;
+        }
+        Ok(())
+    });
+    model.retain(|(edge, _)| !gone(*edge));
+    same(&model);
+    // New ones still go last.
+    write(&mut |tx| {
+        tx.add_edge(n.knows, node(1), node(2), Properties::new())?;
+        Ok(())
+    });
+    model.push((next, 2));
+    same(&model);
+    write(&mut |tx| tx.remove_node(node(1), true));
+    assert_eq!(neighbors(&db, 2, Direction::In, n.knows), []);
+    assert_eq!(db.read().unwrap().edges().unwrap().count(), 0);
 }
 
 /// A small generator, so that a failure can be repeated.
