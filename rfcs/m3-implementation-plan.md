@@ -67,6 +67,8 @@ redb 5 is a major version, about three weeks old at the time of writing. If a fa
   - *Answer:* records need a checksum of their own. Its cost is measured in T11.
 - [x] **T8. Decision point.** A candidate that lost a reported commit, or kept half of one, is **out**, whatever its speed. If both are out, stop and plan RocksDB.
   - *Neither is out.* Both go on to the measurements.
+  - *Provisional choice, by the owner on 2026-12-28: redb.* It is fast enough by a wide margin, it can find damage in its file, and it needs no unsafe code here. LMDB reads 1.4 to 2.6 times faster.
+  - *What would change it,* written down before T10 and T12 have results: redb fails a gate that LMDB passes, for speed on the medium graph (S2 to S5), import (S10), steady writes (S9), or file growth with long readers (S12). S8 is too close to call in WSL, so it is decided in T13.
 - [x] **T9. Measuring tools:** a loader for the generated datasets, graphs for the shapes the gate needs (hubs of 10² to 10⁶ edges, and nodes with many edges of other types), and a runner that records p50, p95, and p99 with the machine, versions, and seed. *Done when* two runs of one measurement agree within a stated spread.
   - *Done* in `manjo-lab`: `shapes`, `measure`, and `compare`. Two runs of five rounds were compared for each store in WSL, on 100,000 nodes and 1.2 million edges.
   - *Spread:* for reads, the median agrees within 10% and p99 within 1.7 times. For writes, every figure agrees within 1.7 times. A smaller difference between two results says nothing.
