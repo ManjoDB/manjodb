@@ -278,7 +278,7 @@ impl Measure<'_> {
         let mut dice = Dice(self.settings.seed ^ 0x5eed);
         // Any type that may point at the type of a node there is.
         let edge_types: Vec<_> = self.catalog.relationship_types().collect();
-        let mut writes = Vec::new();
+        let (mut writes, mut misses) = (Vec::new(), 0);
         while writes.len() < self.count(2000) {
             let to = plan.starts[dice.roll(plan.starts.len() as u64) as usize];
             let target = read.node(to)?.ok_or("a node is gone")?.type_id;
@@ -289,8 +289,12 @@ impl Measure<'_> {
             });
             if let Some((edge_type, from)) = fitting {
                 writes.push((edge_type, from, to));
-            } else if dice.roll(1000) == 0 {
-                return Err("no relationship type points at these nodes".into());
+                misses = 0;
+            } else {
+                misses += 1;
+                if misses > 100_000 {
+                    return Err("no relationship type points at these nodes".into());
+                }
             }
         }
         drop(read);
@@ -514,6 +518,49 @@ mod tests {
     fn the_middle_round_counts() {
         let rounds = [vec![30], vec![10], vec![20]];
         assert_eq!(middle(&rounds, 0.5), (20, 3.0));
+    }
+
+    #[test]
+    fn nodes_that_nothing_points_at_do_not_stop_the_writes() {
+        let schema = r#"{"format": 1, "nodeTypes": {"Source": {}, "Target": {}},
+            "relationshipTypes": {"AT": {"endpoints": [{"from": "Source", "to": "Target"}]}}}"#;
+        let catalog = Catalog::from_schema_document(schema).unwrap();
+        let types = ["Source", "Target"].map(|name| catalog.node_type(name).unwrap().id);
+        let at = catalog.relationship_type("AT").unwrap().id;
+        let store = manjo_graph::store::Memory::default();
+        let graph = Graph::open(store, catalog.clone(), [0; 16]).unwrap();
+        let request = Request {
+            id: [1; 16],
+            fingerprint: [0; 32],
+            principal: String::new(),
+            time: 0,
+        };
+        // Only one node in 200 can be pointed at.
+        let made = graph.write(&request, |tx| {
+            let target = tx.add_node(types[1], Properties::new())?;
+            for _ in 0..199 {
+                let source = tx.add_node(types[0], Properties::new())?;
+                tx.add_edge(at, source, target, Properties::new())?;
+            }
+            Ok(Vec::new())
+        });
+        made.unwrap();
+        let folder = std::env::temp_dir().join(format!("manjo-rare-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let settings = Settings {
+            rounds: 1,
+            seed: 1,
+            fewer: 20,
+        };
+        let job = Measure {
+            catalog,
+            shapes: None,
+            settings,
+            folder: &folder,
+        };
+        let done = job.run(graph.into_store());
+        std::fs::remove_dir_all(&folder).unwrap();
+        done.unwrap();
     }
 
     #[test]
