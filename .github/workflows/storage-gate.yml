@@ -1,0 +1,146 @@
+# Runs the storage gate, G-STORAGE of RFC-0006, on GitHub's Linux machines (M3 task T13).
+# It takes hours, so it only runs when someone starts it. `probe` shows in a minute what
+# kind of machine and disk there is.
+name: storage-gate
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: probe shows the machine; gate measures everything
+        type: choice
+        options: [probe, gate]
+        default: probe
+permissions:
+  contents: read
+concurrency:
+  group: storage-gate
+# Named, because only then does a failure before `| tee` fail the step.
+defaults:
+  run:
+    shell: bash
+env:
+  # A disk of the machine itself, if it has one besides the system disk.
+  LAB: /mnt/lab
+  LAZYFS: 045a0b3a1126725e693934e29d3ba15e08cc39ec
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: The machine
+        run: |
+          nproc; free -m; grep -m1 'model name' /proc/cpuinfo; uname -r
+          lsblk -o NAME,SIZE,ROTA,TYPE,FSTYPE,MOUNTPOINTS,MODEL,TRAN
+          df -hT / /mnt; findmnt -no SOURCE,FSTYPE,OPTIONS / ; findmnt -no SOURCE,FSTYPE,OPTIONS /mnt || true
+      - name: Flushes of one block, 2000 on each disk
+        run: |
+          sudo mkdir -p "$LAB"; sudo chown "$USER" "$LAB"
+          cat > flush.py <<'PY'
+          import os, sys, time
+          for folder in sys.argv[1:]:
+              file = os.open(folder + "/flush-test", os.O_RDWR | os.O_CREAT, 0o600)
+              os.pwrite(file, bytes(4096), 0); os.fsync(file)
+              times = []
+              for _ in range(2000):
+                  began = time.perf_counter_ns()
+                  os.pwrite(file, b"1" * 4096, 0); os.fdatasync(file)
+                  times.append(time.perf_counter_ns() - began)
+              times.sort()
+              os.remove(folder + "/flush-test")
+              print(folder, *(f"p{p}: {times[len(times) * p // 100] / 1e3:.0f} µs" for p in (50, 95, 99)))
+          PY
+          python3 flush.py "$HOME" "$LAB"
+
+  medium:
+    if: inputs.run == 'gate'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - &checkout
+        uses: actions/checkout@v7
+      - &build
+        run: |
+          sudo mkdir -p "$LAB/results"; sudo chown -R "$USER" "$LAB"
+          rustup toolchain install
+          cargo build --release -p manjo-lab -p manjo-faults
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: S10, import
+        run: |
+          node bench/datasets/generate.mjs d1 medium --out "$LAB/d1"
+          target/release/manjo-lab load "$LAB/d1" redb --keep "$LAB/medium" | tee "$LAB/results/import.txt"
+          rm -r "$LAB/d1"
+      - name: S2 to S5, and S8
+        run: |
+          for run in 1 2; do
+            target/release/manjo-lab measure redb "$LAB/medium" --rounds 5 --out "$LAB/results/medium-$run.json" | tee -a "$LAB/results/medium.txt"
+          done
+      - &upload
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ github.job }}-${{ strategy.job-index }}
+          path: /mnt/lab/results
+
+  shapes:
+    if: inputs.run == 'gate'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - *checkout
+      - *build
+      - name: S6 and S7
+        run: |
+          target/release/manjo-lab shapes redb "$LAB/shapes"
+          for run in 1 2; do
+            target/release/manjo-lab measure redb "$LAB/shapes" --rounds 5 --out "$LAB/results/shapes-$run.json" | tee -a "$LAB/results/shapes.txt"
+          done
+      - name: S11
+        run: |
+          export TMPDIR="$LAB"
+          for run in 1 2; do target/release/manjo-lab overhead redb | tee -a "$LAB/results/overhead.txt"; done
+          target/release/manjo-lab day redb | tee "$LAB/results/day.txt"
+      - *upload
+
+  steady:
+    if: inputs.run == 'gate'
+    strategy:
+      fail-fast: false
+      matrix:
+        reader: ['no', 'yes']
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - *checkout
+      - *build
+      - name: S9 and S12, one hour
+        run: |
+          target/release/manjo-lab shapes redb "$LAB/steady" --highest 10000
+          target/release/manjo-lab steady redb "$LAB/steady" --seconds 3600 --reader ${{ matrix.reader }} | tee "$LAB/results/steady-reader-${{ matrix.reader }}.txt"
+      - *upload
+
+  crashes:
+    if: inputs.run == 'gate'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - *checkout
+      - *build
+      - name: S1, 10,000 kills
+        run: target/release/crash redb --work graph --kills 10000 --jobs 4 --seed 41 --folder "$LAB/kills" | tee "$LAB/results/kills.txt"
+      - name: S1, 1,000 power cuts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq cmake g++ libfuse3-dev fuse3
+          echo user_allow_other | sudo tee -a /etc/fuse.conf
+          git clone -q https://github.com/dsrhaslab/lazyfs "$LAB/lazyfs"
+          git -C "$LAB/lazyfs" checkout -q "$LAZYFS"
+          # One of its libraries asks for an older CMake.
+          export CMAKE_POLICY_VERSION_MINIMUM=3.5
+          for part in libs/libpcache lazyfs; do
+            cmake -S "$LAB/lazyfs/$part" -B "$LAB/lazyfs/$part/build" -DCMAKE_BUILD_TYPE=Release -DLAZYFS_BUILD_TESTS=OFF
+            cmake --build "$LAB/lazyfs/$part/build" -j4
+          done
+          target/release/crash redb --work graph --lazyfs "$LAB/lazyfs/lazyfs/build/lazyfs" --kills 1000 --jobs 3 --seed 51 --folder "$LAB/cuts" | tee "$LAB/results/cuts.txt"
+      - *upload
