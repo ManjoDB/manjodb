@@ -166,7 +166,8 @@ fn live<S: Store>(store: S, seed: u64, mode: Mode, work: Work) -> Result<(), Str
     match work {
         Work::Plain => {
             line("ready\n")?;
-            commits(&store, seed, mode, None, &mut |n| line(&format!("{n}\n")))
+            commits(&store, seed, mode, None, &mut |n| line(&format!("{n}\n")))?;
+            Ok(())
         }
         Work::Graph => {
             let graph = graph::open(store)?;
@@ -190,6 +191,19 @@ fn live<S: Store>(store: S, seed: u64, mode: Mode, work: Work) -> Result<(), Str
     }
 }
 
+/// The commit that failed, and why.
+#[derive(Debug)]
+pub(crate) struct Failed {
+    pub at: u64,
+    pub error: Error,
+}
+
+impl From<Failed> for String {
+    fn from(failed: Failed) -> Self {
+        failed.error.to_string()
+    }
+}
+
 /// Goes on from the last commit in the store, up to a number or for ever, and
 /// reports each one.
 pub(crate) fn commits<S: Store>(
@@ -198,40 +212,43 @@ pub(crate) fn commits<S: Store>(
     mode: Mode,
     until: Option<u64>,
     report: &mut dyn FnMut(u64) -> Result<(), String>,
-) -> Result<(), String> {
-    let text = |error: Error| error.to_string();
-    let mut n = last(&store.read().map_err(text)?)?;
-    // Old snapshots make a store keep old pages, as readers of a server do.
-    let mut held = Vec::new();
-    while until.is_none_or(|until| n < until) {
-        n += 1;
-        if n.is_multiple_of(7) {
-            held.push(store.read().map_err(text)?);
-            if held.len() > 3 {
-                held.remove(0);
+) -> Result<(), Failed> {
+    let mut n = 0;
+    let done = (|| {
+        let io = Error::Io;
+        n = last(&store.read()?).map_err(io)?;
+        // Old snapshots make a store keep old pages, as readers of a server do.
+        let mut held = Vec::new();
+        while until.is_none_or(|until| n < until) {
+            n += 1;
+            if n.is_multiple_of(7) {
+                held.push(store.read()?);
+                if held.len() > 3 {
+                    held.remove(0);
+                }
+            }
+            let changes = changes(seed, n);
+            let (first, second) = match mode {
+                Mode::Split => changes.split_at(changes.len() / 2),
+                _ => changes.split_at(0),
+            };
+            if mode == Mode::Early {
+                report(n).map_err(io)?;
+            }
+            if mode == Mode::Split {
+                store.write(|write| apply(write, first))?;
+            }
+            store.write(|write| {
+                apply(write, second)?;
+                write.put(LAST, &n.to_be_bytes())
+            })?;
+            if mode != Mode::Early {
+                report(n).map_err(io)?;
             }
         }
-        let changes = changes(seed, n);
-        let (first, second) = match mode {
-            Mode::Split => changes.split_at(changes.len() / 2),
-            _ => changes.split_at(0),
-        };
-        if mode == Mode::Early {
-            report(n)?;
-        }
-        if mode == Mode::Split {
-            store.write(|write| apply(write, first)).map_err(text)?;
-        }
-        let done = store.write(|write| {
-            apply(write, second)?;
-            write.put(LAST, &n.to_be_bytes())
-        });
-        done.map_err(text)?;
-        if mode != Mode::Early {
-            report(n)?;
-        }
-    }
-    Ok(())
+        Ok(())
+    })();
+    done.map_err(|error| Failed { at: n, error })
 }
 
 /// What the store must hold after some number of commits.
@@ -239,10 +256,17 @@ pub(crate) fn commits<S: Store>(
 pub struct State {
     /// How many commits.
     pub commits: u64,
-    entries: BTreeMap<Vec<u8>, Vec<u8>>,
+    pub(crate) entries: BTreeMap<Vec<u8>, Vec<u8>>,
 }
 
 impl State {
+    /// The state after some plain commits.
+    pub(crate) fn after(seed: u64, commits: u64) -> Self {
+        let mut state = Self::default();
+        state.advance(seed, commits);
+        state
+    }
+
     /// Makes the plain commits up to `last`.
     fn advance(&mut self, seed: u64, last: u64) {
         while self.commits < last {
@@ -259,7 +283,7 @@ impl State {
     }
 
     /// Makes the graph's commits up to `last`, in memory.
-    fn advance_graph(&mut self, seed: u64, last: u64) -> Result<(), String> {
+    pub(crate) fn advance_graph(&mut self, seed: u64, last: u64) -> Result<(), String> {
         let text = |error: Error| error.to_string();
         let memory = Memory::default();
         let copied = memory.write(|write| {
@@ -359,7 +383,7 @@ pub(crate) fn compare<S: Store>(
 }
 
 /// Compares every byte.
-fn same(read: &impl Read, state: &State) -> Result<(), String> {
+pub(crate) fn same(read: &impl Read, state: &State) -> Result<(), String> {
     let text = |error: Error| error.to_string();
     let last = state.commits;
     let mut expected = state.entries.iter();

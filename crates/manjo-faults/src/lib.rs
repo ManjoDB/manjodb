@@ -3,6 +3,8 @@
 //! ```text
 //! cargo run --release -p manjo-faults --bin crash -- <redb|lmdb> [--kills n] [--jobs n] [--seed n] [--mode honest|early|split|unflushed] [--work plain|graph] [--lazyfs program]
 //! cargo run --release -p manjo-faults --bin crash -- power [--cuts n] [--jobs n] [--seed n]
+//! cargo run --release -p manjo-faults --bin crash -- disk <redb|lmdb> [--jobs n] [--seed n] [--folder …]
+//! cargo run --release -p manjo-faults --bin crash -- flip <redb|lmdb> [--flips n] [--killed yes] [--verify yes] …
 //! ```
 //!
 //! A kill ends a process between any two instructions. The operating system
@@ -21,6 +23,8 @@ use manjo_store_redb::Redb;
 use redb::backends::FileBackend;
 use redb::{BackendError, StorageBackend};
 
+pub mod disk;
+pub mod flip;
 mod graph;
 pub mod kill;
 mod lazyfs;

@@ -299,7 +299,8 @@ fn one_store(
                 disk.note(Event::Report(number));
                 Ok(())
             };
-            commits(&store, seed, settings.mode, Some(until), &mut say)
+            commits(&store, seed, settings.mode, Some(until), &mut say)?;
+            Ok(())
         });
         let events = std::mem::take(&mut disk.0.lock().unwrap().events);
         let at = dice.roll(events.len() as u64 + 1) as usize;
