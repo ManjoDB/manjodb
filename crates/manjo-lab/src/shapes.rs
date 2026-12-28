@@ -37,7 +37,7 @@ pub struct Shapes {
 
 impl Shapes {
     /// The shapes up to a highest number of edges. They have the first IDs.
-    fn new(highest: u64) -> Self {
+    pub fn new(highest: u64) -> Self {
         let sizes = || {
             (2..=6)
                 .map(|power| 10_u64.pow(power))
@@ -49,6 +49,11 @@ impl Shapes {
             hubs,
             mixed: sizes().zip(first..).collect(),
         }
+    }
+
+    /// How many nodes have a special shape.
+    pub fn special(&self) -> u64 {
+        (self.hubs.len() + self.mixed.len()) as u64
     }
 
     pub fn to_json(&self) -> Json {
@@ -69,11 +74,30 @@ impl Shapes {
     }
 }
 
+/// Where each edge starts, and whether it is an `OTHER`, in a shuffled order.
+pub fn sources(shapes: &Shapes, nodes: u64) -> Vec<(u64, bool)> {
+    let mut dice = Dice(1);
+    let mut sources: Vec<(u64, bool)> = Vec::new();
+    for (edges, node) in &shapes.hubs {
+        sources.extend((0..*edges).map(|_| (*node, false)));
+    }
+    for (edges, node) in &shapes.mixed {
+        sources.extend((0..MIXED_LINKS).map(|_| (*node, false)));
+        sources.extend((0..*edges).map(|_| (*node, true)));
+    }
+    for node in shapes.special() + 1..=nodes {
+        sources.extend((0..10).map(|_| (node, dice.roll(4) == 0)));
+    }
+    for last in (1..sources.len()).rev() {
+        sources.swap(last, dice.roll(last as u64 + 1) as usize);
+    }
+    sources
+}
+
 /// Makes the graph in a new folder.
 pub fn run(kind: Kind, folder: &std::path::Path, nodes: u64, highest: u64) -> Result<String> {
     let shapes = Shapes::new(highest);
-    let special = (shapes.hubs.len() + shapes.mixed.len()) as u64;
-    if nodes < special + 1000 {
+    if nodes < shapes.special() + 1000 {
         return Err("too few nodes".into());
     }
     let place = Place::new(Some(folder))?;
@@ -117,25 +141,10 @@ impl Make {
             edge_type("LINK").ok_or("no LINK")?,
             edge_type("OTHER").ok_or("no OTHER")?,
         ];
-        let mut dice = Dice(1);
-        let first = (self.shapes.hubs.len() + self.shapes.mixed.len()) as u64 + 1;
+        let sources = sources(&self.shapes, self.nodes);
+        let mut dice = Dice(2);
+        let first = self.shapes.special() + 1;
         let ordinary = self.nodes - first + 1;
-
-        // (source, whether it is an OTHER)
-        let mut sources: Vec<(u64, bool)> = Vec::new();
-        for (edges, node) in &self.shapes.hubs {
-            sources.extend((0..*edges).map(|_| (*node, false)));
-        }
-        for (edges, node) in &self.shapes.mixed {
-            sources.extend((0..MIXED_LINKS).map(|_| (*node, false)));
-            sources.extend((0..*edges).map(|_| (*node, true)));
-        }
-        for node in first..=self.nodes {
-            sources.extend((0..10).map(|_| (node, dice.roll(4) == 0)));
-        }
-        for last in (1..sources.len()).rev() {
-            sources.swap(last, dice.roll(last as u64 + 1) as usize);
-        }
 
         let mut number = 0;
         let mut request = || {

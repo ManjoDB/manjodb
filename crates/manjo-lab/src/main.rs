@@ -5,6 +5,7 @@
 //! manjo-lab shapes <redb|lmdb> <new-folder> [--nodes n] [--highest n]
 //! manjo-lab measure <redb|lmdb> <folder> [--rounds n] [--seed n] [--out file.json]
 //! manjo-lab compare <file.json> <file.json>
+//! manjo-lab layouts <redb|lmdb> [--nodes n] [--highest n] [--only name]
 //! ```
 //!
 //! `load` fills a store from a dataset and checks it. `--compare` also loads the
@@ -12,9 +13,11 @@
 //! neighbors with it. It takes much more memory. `shapes` makes the graph for
 //! gates S6 and S7. `measure` times a store that either of them kept. It adds a
 //! few thousand nodes to it. `compare` sets two results side by side.
+//! `layouts` compares ways to store the ends of edges.
 //!
 //! Run it with `cargo run --release -p manjo-lab --`.
 
+mod layouts;
 mod load;
 mod measure;
 mod place;
@@ -29,7 +32,8 @@ const USAGE: &str =
     "usage: manjo-lab load <dataset-folder> <redb|lmdb|memory> [--compare] [--keep folder]
        manjo-lab shapes <redb|lmdb> <new-folder> [--nodes n] [--highest n]
        manjo-lab measure <redb|lmdb> <folder> [--rounds n] [--seed n] [--out file.json]
-       manjo-lab compare <file.json> <file.json>";
+       manjo-lab compare <file.json> <file.json>
+       manjo-lab layouts <redb|lmdb> [--nodes n] [--highest n] [--only name]";
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -81,6 +85,12 @@ fn start(words: &[&str]) -> Result<String> {
                 std::fs::write(out, serde_json::to_string_pretty(&results)? + "\n")?;
             }
             Ok(table)
+        }
+        ["layouts", store, options @ ..] => {
+            let [nodes, highest, only] = values(options, ["--nodes", "--highest", "--only"])?;
+            let nodes = nodes.unwrap_or("50000").parse()?;
+            let highest = highest.unwrap_or("100000").parse()?;
+            layouts::run(store.parse()?, nodes, highest, only)
         }
         ["compare", first, second] => {
             let read = |file: &str| -> Result<serde_json::Value> {

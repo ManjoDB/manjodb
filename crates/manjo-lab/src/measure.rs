@@ -39,7 +39,7 @@ pub(crate) struct Series {
 }
 
 /// The time that this share of the sorted times does not exceed.
-fn percentile(sorted: &[u64], share: f64) -> u64 {
+pub(crate) fn percentile(sorted: &[u64], share: f64) -> u64 {
     let rank = (share * sorted.len() as f64).ceil() as usize;
     sorted.get(rank.max(1) - 1).copied().unwrap_or(0)
 }
