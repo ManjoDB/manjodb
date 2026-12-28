@@ -160,3 +160,17 @@ fn running_full_is_never_uncertain() {
         assert_eq!(count(&store), kept.len(), "size {size}");
     }
 }
+
+#[test]
+fn a_store_that_was_never_finished_does_not_get_in_the_way() {
+    // A full disk or a crash can leave part of LMDB's first write.
+    let folder = fresh("unfinished");
+    let unfinished = folder.join("new");
+    std::fs::create_dir_all(&unfinished).unwrap();
+    std::fs::write(unfinished.join("data.mdb"), vec![0; 4096]).unwrap();
+    let store = Lmdb::open(&folder, MIB).unwrap();
+    put(&store, b"a", b"1").unwrap();
+    assert!(!unfinished.exists());
+    drop(store);
+    assert_eq!(count(&Lmdb::open(&folder, MIB).unwrap()), 1);
+}

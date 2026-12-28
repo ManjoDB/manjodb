@@ -19,6 +19,8 @@ use manjo_graph::store::{Error, KEY_BYTES, Read, Result, Store, Write, check_key
 
 /// Snapshots that can be held at once. LMDB's default is 126.
 const READERS: u32 = 1024;
+/// The name LMDB gives its file.
+const DATA: &str = "data.mdb";
 /// A limit must be a multiple of the page size, which is at most this.
 const PAGE: usize = 64 * 1024;
 
@@ -180,6 +182,7 @@ impl Lmdb {
             TryLockError::Error(error) => io(error),
         })?;
 
+        make(folder, limit)?;
         let mut options = EnvOpenOptions::new().read_txn_without_tls();
         options.map_size(pages(limit)).max_readers(READERS);
         // SAFETY: the mapped file must not change except through LMDB. The lock
@@ -277,6 +280,36 @@ impl Store for Lmdb {
         })?;
         Ok(result)
     }
+}
+
+/// Makes the data file if there is none, whole or not at all.
+///
+/// LMDB starts a new file with one write. If only part of it reaches the disk,
+/// which happens when the disk is full, LMDB refuses that file for ever. So the
+/// file is made in a folder of its own, and moved when it is complete. The caller
+/// holds the lock.
+fn make(folder: &Path, limit: usize) -> Result {
+    let io = |error: io::Error| Error::Io(error.to_string());
+    let data = folder.join(DATA);
+    if data.try_exists().map_err(io)? {
+        return Ok(());
+    }
+    let new = folder.join("new");
+    // What an earlier crash left.
+    if new.try_exists().map_err(io)? {
+        std::fs::remove_dir_all(&new).map_err(io)?;
+    }
+    std::fs::create_dir(&new).map_err(io)?;
+    let mut options = EnvOpenOptions::new().read_txn_without_tls();
+    options.map_size(pages(limit));
+    // SAFETY: as in `Lmdb::open`. The caller holds the lock, and this folder was
+    // made just now.
+    let env = unsafe { options.open(&new) }.map_err(failure)?;
+    drop(env);
+    let made = File::options().write(true).open(new.join(DATA));
+    made.and_then(|file| file.sync_all()).map_err(io)?;
+    std::fs::rename(new.join(DATA), data).map_err(io)?;
+    std::fs::remove_dir_all(&new).map_err(io)
 }
 
 /// Makes the names of the files, and of the folder itself, survive a power cut.
