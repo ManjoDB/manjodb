@@ -125,6 +125,8 @@ impl Redb {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();
         make(path)?;
+        // At every opening: an earlier one may have been killed before this.
+        flush_folder(path).map_err(|error| Error::Io(error.to_string()))?;
         Self::new(Database::open(path))
     }
 
@@ -184,8 +186,7 @@ fn make(path: &Path) -> Result {
     File::create(&new).map_err(io)?;
     let database = Redb::new(Database::create(&new))?.database;
     database.close().map_err(database_error)?;
-    std::fs::rename(&new, path).map_err(io)?;
-    flush_folder(path).map_err(io)
+    std::fs::rename(&new, path).map_err(io)
 }
 
 /// Makes a new name in the folder survive a power cut. Windows has no call for

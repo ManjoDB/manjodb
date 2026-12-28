@@ -188,6 +188,7 @@ impl Lmdb {
         // ignores the lock, or damage to the file, is outside what can be checked
         // here; the documentation says so.
         let env = unsafe { options.open(folder) }.map_err(failure)?;
+        flush_names(folder).map_err(io)?;
         Ok(Self {
             env,
             stopped: AtomicBool::new(false),
@@ -276,6 +277,20 @@ impl Store for Lmdb {
         })?;
         Ok(result)
     }
+}
+
+/// Makes the names of the files, and of the folder itself, survive a power cut.
+/// LMDB does not. Windows has no call for it, and its file systems keep a journal
+/// of names.
+fn flush_names(folder: &Path) -> io::Result<()> {
+    if cfg!(unix) {
+        let folder = folder.canonicalize()?;
+        File::open(&folder)?.sync_all()?;
+        if let Some(parent) = folder.parent() {
+            File::open(parent)?.sync_all()?;
+        }
+    }
+    Ok(())
 }
 
 fn pages(limit: usize) -> usize {
