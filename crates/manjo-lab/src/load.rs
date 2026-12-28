@@ -3,110 +3,91 @@
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Instant;
 
 use manjo_core::{Catalog, CatalogId, NodeId, Property, Value, parse_strict, value_from_json};
 use manjo_core::{EdgeId, value_to_json};
 use manjo_graph::check::check;
 use manjo_graph::layout::{Direction, Properties, PropertyKey};
-use manjo_graph::store::{Memory, Store};
+use manjo_graph::store::Store;
 use manjo_graph::{Graph, Request, Snapshot, store::Read};
 use manjo_ref::Database;
-use manjo_store_lmdb::Lmdb;
-use manjo_store_redb::Redb;
 use serde_json::{Map, Value as Json, json};
 
-type Failure = Box<dyn std::error::Error>;
-type Result<T, E = Failure> = std::result::Result<T, E>;
+use crate::place::{Job, Kind, Place, Result, open};
 
 /// Lines in one write.
 const BATCH: usize = 1000;
-const LMDB_LIMIT: usize = 32 << 30;
 
-/// Loads the dataset into a new store of this kind, and checks it.
-pub fn run(folder: &Path, store: &str, compare: bool) -> Result<String> {
-    let schema = std::fs::read_to_string(folder.join("schema.json"))?;
-    let place = std::env::temp_dir().join(format!("manjo-lab-{}", std::process::id()));
-    let _clean = Folder(place.clone());
-    std::fs::create_dir_all(&place)?;
-    match store {
-        "memory" => fill(folder, &schema, Memory::default(), None, compare),
-        "redb" => {
-            let file = place.join("data.redb");
-            fill(folder, &schema, Redb::open(&file)?, Some(file), compare)
+/// Loads the dataset into a new store of this kind, and checks it. The store
+/// stays if `keep` names a folder for it.
+pub fn run(folder: &Path, kind: Kind, compare: bool, keep: Option<&Path>) -> Result<String> {
+    let place = Place::new(keep)?;
+    std::fs::copy(folder.join("schema.json"), place.0.join("schema.json"))?;
+    let job = Fill {
+        folder,
+        catalog: place.catalog()?,
+        compare,
+    };
+    let report = open(kind, &place.0, job)?;
+    match place.file(kind) {
+        Some(file) => {
+            let size = std::fs::metadata(file)?.len();
+            Ok(format!("{report}, {:.0} MB", size as f64 / 1e6))
         }
-        "lmdb" => {
-            let store = Lmdb::open(&place, LMDB_LIMIT)?;
-            fill(
-                folder,
-                &schema,
-                store,
-                Some(place.join("data.mdb")),
-                compare,
-            )
-        }
-        other => Err(format!("no store `{other}`").into()),
+        None => Ok(report),
     }
 }
 
-/// Removes the folder of the store in the end.
-struct Folder(PathBuf);
-
-impl Drop for Folder {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn fill<S: Store>(
-    folder: &Path,
-    schema: &str,
-    store: S,
-    file: Option<PathBuf>,
+struct Fill<'a> {
+    folder: &'a Path,
+    catalog: Catalog,
     compare: bool,
-) -> Result<String> {
-    let catalog = Catalog::from_schema_document(schema)?;
-    let graph = Graph::open(store, catalog.clone(), [0; 16])?;
-    let data = folder.join("data.jsonl");
-    let mut lines = BufReader::new(File::open(&data)?).lines();
-    lines.next().ok_or("the dataset is empty")??;
+}
 
-    let began = Instant::now();
-    let (mut loaded, mut batch, mut number) = (0, Vec::with_capacity(BATCH), 0_u64);
-    loop {
-        let line = lines.next().transpose()?;
-        let done = line.is_none();
-        batch.extend(line);
-        if batch.len() == BATCH || (done && !batch.is_empty()) {
-            number += 1;
-            write(&graph, &catalog, number, &batch)?;
-            loaded += batch.len();
-            batch.clear();
-        }
-        if done {
-            break;
-        }
-    }
-    let loading = began.elapsed().as_secs_f64();
+impl Job for Fill<'_> {
+    type Output = String;
 
-    let began = Instant::now();
-    let problems = check(&graph, compare)?;
-    if !problems.is_empty() {
-        return Err(problems.join("\n").into());
+    fn run<S: Store>(self, store: S) -> Result<String> {
+        let catalog = self.catalog;
+        let graph = Graph::open(store, catalog.clone(), [0; 16])?;
+        let data = self.folder.join("data.jsonl");
+        let mut lines = BufReader::new(File::open(&data)?).lines();
+        lines.next().ok_or("the dataset is empty")??;
+
+        let began = Instant::now();
+        let (mut loaded, mut batch, mut number) = (0, Vec::with_capacity(BATCH), 0_u64);
+        loop {
+            let line = lines.next().transpose()?;
+            let done = line.is_none();
+            batch.extend(line);
+            if batch.len() == BATCH || (done && !batch.is_empty()) {
+                number += 1;
+                write(&graph, &catalog, number, &batch)?;
+                loaded += batch.len();
+                batch.clear();
+            }
+            if done {
+                break;
+            }
+        }
+        let loading = began.elapsed().as_secs_f64();
+
+        let began = Instant::now();
+        let problems = check(&graph, self.compare)?;
+        if !problems.is_empty() {
+            return Err(problems.join("\n").into());
+        }
+        let checking = began.elapsed().as_secs_f64();
+        let mut report =
+            format!("{loaded} objects in {loading:.1} s, sound (checked in {checking:.1} s)");
+        if self.compare {
+            let lists = same(&graph.read()?, &catalog, &std::fs::read_to_string(data)?)?;
+            report += &format!(", same as the reference evaluator ({lists} lists of neighbors)");
+        }
+        Ok(report)
     }
-    let checking = began.elapsed().as_secs_f64();
-    let mut report =
-        format!("{loaded} objects in {loading:.1} s, sound (checked in {checking:.1} s)");
-    if let Some(file) = file {
-        let size = std::fs::metadata(file)?.len();
-        report += &format!(", {:.0} MB", size as f64 / 1e6);
-    }
-    if compare {
-        let lists = same(&graph.read()?, &catalog, &std::fs::read_to_string(data)?)?;
-        report += &format!(", same as the reference evaluator ({lists} lists of neighbors)");
-    }
-    Ok(report)
 }
 
 fn write<S: Store>(

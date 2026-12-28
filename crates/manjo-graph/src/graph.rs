@@ -337,6 +337,11 @@ impl<R: Read> Snapshot<R> {
         number(&self.0, "commit_seq")
     }
 
+    /// The highest node ID given out so far, or 0. The node may be gone.
+    pub fn highest_node(&self) -> Result<u64> {
+        Ok(number(&self.0, "next_node_id")?.saturating_sub(1))
+    }
+
     /// A node.
     pub fn node(&self, id: NodeId) -> Result<Option<NodeRecord>> {
         node(&self.0, id)
