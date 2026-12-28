@@ -74,7 +74,8 @@ redb 5 is a major version, about three weeks old at the time of writing. If a fa
   - *Spread:* for reads, the median agrees within 10% and p99 within 1.7 times. For writes, every figure agrees within 1.7 times. A smaller difference between two results says nothing.
 - [x] **T10. Experiment 1, substrate:** the surviving candidates on the same graphs, for lookups, hops, traversals, small writes, and import (gate S2 to S5, S8, S10).
   - *Done* in WSL, in [`research/storage/speed.md`](../research/storage/speed.md). redb passed S2 to S8 and S10 on the medium graph and the shapes, except that S8 was too close to call on the shapes. **The provisional choice of redb stands.**
-- [ ] **T11. Experiment 2, key layout:** one key for each edge against packed blocks; degree counters or none; the neighbor's type in the adjacency entry or not (gate S6, S7); a checksum in each record or none. The simple layout stays unless another is clearly better.
+- [x] **T11. Experiment 2, key layout:** one key for each edge against packed blocks; degree counters or none; the neighbor's type in the adjacency entry or not (gate S6, S7); a checksum in each record or none. The simple layout stays unless another is clearly better.
+  - *Done,* in [`research/storage/layouts.md`](../research/storage/layouts.md). Blocks of 250 edges are clearly better, so they replace one key for each edge. Every value has a checksum. No degree counters, and no neighbor's type.
 - [ ] **T12. Experiments 3 and 4:** bytes written for each change, with and without receipts and the commit log; file growth with long readers; the steady rate of 100 writes per second (gate S9, S11, S12).
 - [ ] **T13. The gate.** Run gate S1 (10,000 kills and 1,000 power cuts) and S2 to S12 on the reference machine. *Done when* a report with raw results is in `research/`, RFC-0001 has a frozen key layout, the losing adapter is deleted, and the owner has decided G-STORAGE.
 
