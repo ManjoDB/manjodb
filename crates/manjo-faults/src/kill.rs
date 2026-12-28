@@ -329,3 +329,49 @@ pub(crate) fn copy_folder(from: &Path, to: &Path) -> std::io::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    /// How often a store that was just closed still looks open, while other
+    /// threads start programs.
+    fn refused(name: &str, guarded: bool) -> (u32, u32) {
+        let folder = std::env::temp_dir().join(format!("manjo-{name}-{}", std::process::id()));
+        let stop = AtomicBool::new(false);
+        let (mut tries, mut refused) = (0, 0);
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    while !stop.load(Ordering::SeqCst) {
+                        let mut program = Command::new("/bin/true");
+                        let started = match guarded {
+                            true => start(&mut program),
+                            false => program.spawn(),
+                        };
+                        started.unwrap().wait().unwrap();
+                    }
+                });
+            }
+            let until = Instant::now() + Duration::from_secs(2);
+            while Instant::now() < until {
+                let _open = STARTING.read().unwrap();
+                tries += 1;
+                refused += u32::from(crate::open_lmdb(&folder).is_err());
+            }
+            stop.store(true, Ordering::SeqCst);
+        });
+        std::fs::remove_dir_all(&folder).unwrap();
+        println!("{name}: {refused} of {tries} refused");
+        (tries, refused)
+    }
+
+    #[test]
+    fn a_closed_store_does_not_look_open() {
+        let (tries, refusals) = refused("guarded", true);
+        assert!(tries > 20, "only {tries} tries");
+        assert_eq!(refusals, 0);
+        // Without the lock it does, or this test shows nothing.
+        assert!(refused("unguarded", false).1 > 0);
+    }
+}
