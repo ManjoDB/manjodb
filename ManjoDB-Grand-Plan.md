@@ -4,7 +4,9 @@
 >
 > The architectural source of truth for ManjoDB: a single-node, graph-native database for applications that must answer *what is connected to what, and why*. This plan covers the product thesis, graph model, schema system, MQL, execution, storage, transactions, server protocol, SDKs, CLI, AI-native tooling, operations, testing, roadmap, and the research tracks that are deliberately *not* on the critical path.
 
-**Revision:** 4.16 — 2026-12-29. Revision 4.16 records the end of the storage experiments: G-STORAGE is approved with redb, one of its twelve measures (S8) is recorded as failed, adjacency is stored in blocks, and every value has a checksum (§10.1, §10.3; [results](research/storage/gate.md)).
+**Revision:** 4.17 — 2026-12-29. Revision 4.17 moves the agent experiment into M4: it runs once the engine reads, writes, and follows paths, before retries over time, backup, and export (§25.2; [M4 plan](rfcs/m4-implementation-plan.md) §7).
+
+Revision 4.16, 2026-12-29, records the end of the storage experiments: G-STORAGE is approved with redb, one of its twelve measures (S8) is recorded as failed, adjacency is stored in blocks, and every value has a checksum (§10.1, §10.3; [results](research/storage/gate.md)).
 
 Revision 4.15, 2026-12-24, records that the project is for now an experiment, not a product: the durable engine no longer waits for the product gate, which moves to before v0.1, and an agent experiment follows the engine (§25.2, §26).
 
@@ -2221,7 +2223,7 @@ flowchart LR
   M1 --> M3["M3 Storage experiments"]
   M3 --> G2{"Gate G-STORAGE"}
   G2 --> M4["M4 Durable single-node engine"]
-  M4 --> AX["Agent experiment, with a small read-only connection"]
+  M4 -->|"after paths"| AX["Agent experiment, with a small read-only connection"]
   M2 --> AX
   M4 --> M5["M5 Server, protocol, TS client, CLI, schema tooling, MCP read"]
   M5 --> M6["M6 Reference apps end-to-end + docs + skills"]
@@ -2250,13 +2252,14 @@ flowchart LR
 
 **M1 and M3 can run in parallel** after M0, because they share only the value encodings. M4 waits for **G-STORAGE** only.
 
-**Order of work (decided 2026-12-24).** The owner's aim for now is to learn whether a graph database helps, especially AI agents and automation. That does not need evidence of demand, so the order is:
+**Order of work (decided 2026-12-24, changed 2026-12-29).** The owner's aim for now is to learn whether a graph database helps, especially AI agents and automation. That does not need evidence of demand, so the order is:
 
 1. finish the reference task queries (M2);
 2. storage experiments (M3) and G-STORAGE;
-3. the durable engine (M4);
+3. the durable engine (M4) as far as paths: waves 4a to 4e, and 4g;
 4. a small read-only connection for AI agents, taken from M5;
-5. **the agent experiment:** agents answer the same questions with ManjoDB and with PostgreSQL, compared on right answers, mistakes, and cost. Its plan and pass mark are written after M4 and before the first run.
+5. **the agent experiment:** agents answer the same questions with ManjoDB and with PostgreSQL, compared on right answers, mistakes, and cost. Its plan and pass mark are written before the first run;
+6. the rest of M4: retries over time, backup and restore, export and import, and the final report. It can be reconsidered if agents do no better than with PostgreSQL.
 
 The rest of M2 (PostgreSQL baseline, SQL compiler spike) can be done at any point before the agent experiment, which needs the baseline. The studies with people, and the interviews and pilots, are postponed, not cancelled.
 

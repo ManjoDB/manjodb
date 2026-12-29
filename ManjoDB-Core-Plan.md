@@ -1,6 +1,6 @@
 # ManjoDB core: the grand implementation plan
 
-**Status:** proposed, 2026-12-13. **Spec:** [`ManjoDB-Grand-Plan.md`](ManjoDB-Grand-Plan.md) (revision 4.16); section numbers below (§) refer to it. **Informed by:** every note in [`research/`](research/).
+**Status:** proposed, 2026-12-13. **Spec:** [`ManjoDB-Grand-Plan.md`](ManjoDB-Grand-Plan.md) (revision 4.17); section numbers below (§) refer to it. **Informed by:** every note in [`research/`](research/).
 
 This plan says in what order the core gets built, what proves each step, and where it can change course. It does not restate the semantics: the spec owns them. It is not a task list either: each stage gets its own task-level plan when it starts (see [Plans to write](#10-plans-to-write)).
 
@@ -70,13 +70,15 @@ flowchart LR
   M1 --> M2["M2 Product proof"]
   M3 --> GS{"G-STORAGE"}
   GS --> M4["M4 Durable engine"]
-  M4 --> CD{"Core done"}
-  CD --> AX["Agent experiment"]
+  M4 -->|"after paths (4g)"| AX["Agent experiment"]
+  AX --> CD{"Core done: the rest of M4"}
   M2 --> AX
   AX --> GP{"G-PRODUCT, before v0.1"}
 ```
 
 M1 and M3 run side by side: they share only the value encodings. M4 waits for G-STORAGE only. Since 2026-12-24 it no longer waits for G-PRODUCT: the project is for now an experiment, and evidence of demand is postponed (spec §25.2, §26).
+
+**The agent experiment runs inside M4** (decided 2026-12-29). It only reads, so it needs waves 4a to 4e, paths (4g), and a small read-only connection. Waves 4f and 4h, and the rest of 4i, follow its result ([M4 plan](rfcs/m4-implementation-plan.md) §7).
 
 ### M0 — Contracts
 
@@ -204,7 +206,7 @@ The full thresholds are in §26. They are proposals to fix in M0, **before** any
 | --- | --- | --- |
 | **G-PRODUCT** (before v0.1; no longer blocks M4) | The reference tasks are expressible; people and models are not materially worse with MQL than with the alternatives; fewer invalid states or less code than PostgreSQL; two pilot teams would run it | MQL fails → redesign or adopt a GQL subset. Extra process refused → embedded first. PostgreSQL matches and nobody will run it → **stop or narrow** |
 | **G-STORAGE** (after M3) | Crash and power-loss suites pass; latency and write cost acceptable; hubs cost in proportion to edges read | Switch substrate or layout |
-| **Core done** (after M4) | I1–I12 tested; crash, power-loss, and lifecycle suites green; backup → restore → equivalence green; every supported platform in CI | No server work until green |
+| **Core done** (after M4) | I1–I12 tested; crash, power-loss, and lifecycle suites green; backup → restore → equivalence green; every supported platform in CI | No server work until green, except the read-only connection of the agent experiment |
 
 One product question belongs to G-PRODUCT: the adoption note proposes the **embedded** graph for TypeScript and Rust apps as a second beachhead. If pilots want it, the Node.js binding moves ahead of the server in the post-core order.
 
@@ -239,6 +241,6 @@ One task-level plan per row, written when the stage starts, so it can use what t
 | P3 | M1.5–M1.8 oracle and evaluation | P2 done |
 | P4 | M3 storage experiments: [plan](rfcs/m3-implementation-plan.md) | RFC-0001 and 0004 accepted |
 | P5 | M2 product proof | M1 oracle passes the corpus |
-| P6 | M4 waves 4a–4d | G-STORAGE passed |
+| P6 | M4 waves 4a–4d: [plan](rfcs/m4-implementation-plan.md) | G-STORAGE passed |
 | P7 | M4 waves 4e–4i | 4d answers its first query |
-| P8 | The agent experiment, with its pass mark | Core done, before the first run |
+| P8 | The agent experiment, with its pass mark | The engine answers paths (4g), before the first run |
