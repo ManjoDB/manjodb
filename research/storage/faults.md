@@ -39,7 +39,7 @@ One bit was flipped in each of 2,000 copies of a small graph, always in a byte t
 
 **Records need a checksum of their own.** RFC-0004 promises that damage is never decoded as data, and neither library keeps that promise. A checksum of the key and the value, checked at every read, would catch a changed record. It would not catch a record that has vanished, nor stop LMDB from crashing on a damaged page.
 
-Its cost in speed and space is to be measured in T11, before the layout is frozen.
+They now have one. What it costs and catches is in [`layouts.md`](layouts.md).
 
 ## Problems found and fixed in the adapters
 

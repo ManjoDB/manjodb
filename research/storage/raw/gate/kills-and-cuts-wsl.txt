@@ -1,0 +1,8 @@
+redb honest graph: 2500 kills, 28068 commits, 355 kills while opening, 1535 just after a commit, 0 failures, 147 s
+redb honest graph: 2500 kills, 28827 commits, 318 kills while opening, 1535 just after a commit, 0 failures, 149 s
+redb honest graph: 2500 kills, 29077 commits, 333 kills while opening, 1546 just after a commit, 0 failures, 149 s
+redb honest graph: 2500 kills, 28855 commits, 328 kills while opening, 1564 just after a commit, 0 failures, 150 s
+redb honest graph on LazyFS: 250 kills, 2774 commits, 19 kills while opening, 1 just after a commit, 0 failures, 76 s
+redb honest graph on LazyFS: 250 kills, 2807 commits, 14 kills while opening, 0 just after a commit, 0 failures, 77 s
+redb honest graph on LazyFS: 250 kills, 2928 commits, 22 kills while opening, 1 just after a commit, 0 failures, 78 s
+redb honest graph on LazyFS: 250 kills, 3075 commits, 17 kills while opening, 0 just after a commit, 0 failures, 78 s

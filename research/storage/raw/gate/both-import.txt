@@ -1,0 +1,4 @@
+== redb
+11000000 objects in 571.6 s, sound (checked in 59.7 s), 3967 MB
+== lmdb
+11000000 objects in 550.6 s, sound (checked in 44.7 s), 3484 MB
