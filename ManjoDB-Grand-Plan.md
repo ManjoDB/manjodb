@@ -1606,7 +1606,7 @@ E1 waits for G-PRODUCT because the syntax may still change (§8.12), and a publi
 - **No automatic connection** on opening a folder, and **no telemetry** before 1.0.
 - **Database values are untrusted text.** Result views render them as text, under a strict content security policy.
 
-**Publishing.** Claim the publisher names early, as `manjodb` everywhere: VS Code and JetBrains publisher IDs cannot be changed later. CI publishes with trusted publishing rather than long-lived tokens, which the VS Code Marketplace has retired. Each plugin has its own version and changelog.
+**Publishing.** The publisher name is `manjodb` everywhere. It is claimed on the VS Code Marketplace (2026-12-29). JetBrains and Open VSX are still to be claimed, before the first release there: VS Code and JetBrains publisher IDs cannot be changed later. CI publishes with trusted publishing rather than long-lived tokens, which the VS Code Marketplace has retired. Each plugin has its own version and changelog.
 
 **Release gate for a plugin:** both grammars pass the corpus; its diagnostics equal `manjo validate` on every corpus diagnostic case; automated tests run in the real editor; and no safety rule above is broken.
 
@@ -1929,17 +1929,24 @@ The core interfaces (protocol, CLI JSON, schema document, grammar, error registr
 | Channel | What ships | Requirements checked | Tier |
 | --- | --- | --- | --- |
 | GitHub Releases | Signed `manjo` binaries plus checksums | — | Official |
-| npm | `@manjodb/client`, `@manjodb/schema` | Scope ownership | Official |
+| npm | `@manjodb/client`, `@manjodb/schema` | Scope `@manjodb` claimed 2026-12-29 | Official |
 | Container registry (GHCR first) | `manjo` server image | — | Official |
-| crates.io | `manjo-engine` (embedded) | Name availability | Official (unstable API pre-1.0) |
+| crates.io | `manjo-engine` (embedded) | Name not taken on 2026-12-29; claimed by the first release | Official (unstable API pre-1.0) |
 | Official MCP Registry | Entry for `manjo mcp`, published with `mcp-publisher` and a `server.json`. Namespace proven through GitHub (`io.github.<org>/…`) or DNS for a custom domain. The referenced package must carry matching ownership metadata [R5]. | Verify at publish time | Official |
 | Agent skills | `skills/` in the repository; listed in skill directories where their terms permit | Agent Skills format [R6] | Official |
 | Homebrew tap, WinGet | `manjo` | Manifest requirements at publish time | Supported (v0.2+) |
-| VS Code Marketplace, Open VSX | ManjoDB extension, platform-specific packages (§14.7) | Publisher account; Eclipse publisher agreement for Open VSX | Official (v0.1 preview) |
+| VS Code Marketplace, Open VSX | ManjoDB extension, platform-specific packages (§14.7) | VS Code publisher `manjodb` claimed 2026-12-29. Open VSX needs an Eclipse account and publisher agreement | Official (v0.1 preview) |
 | Zed extension registry | MQL language support | Public grammar repository; accepted licence | Supported (v0.2+) |
 | JetBrains Marketplace | JetBrains plugin | Vendor account; plugin signing | Supported (v0.3+) |
-| PyPI | `manjodb` client | Name availability | Official from v0.2 if a maintainer exists |
+| PyPI | `manjodb` client | Name not taken on 2026-12-29; claimed by the first release | Official from v0.2 if a maintainer exists |
 | Agent/IDE plugin marketplaces | Bundles of skills plus MCP configuration | Checked per marketplace before listing | Community / Experimental |
+
+**Rust crates.** crates.io has no organizations, and a name is claimed only by publishing under it, first come, first served. Its policy forbids holding a name for long without a working crate, and a published version is generally permanent. So no name is reserved early; if one is taken by then, another is chosen.
+
+- **With `manjo-engine`**, the crates it is built from must be published too: `manjo-core`, `manjo-mql`, `manjo-graph`, and the store adapter it uses. They are published only for that, and promise no stable API.
+- **`manjo`**, for `cargo install manjo`, is optional: the released binaries are the main way to get it. It waits for the agent experiment, because the syntax of MQL may still change.
+- **Never published:** test and measuring tools, such as `manjo-faults` and `manjo-lab`.
+- `publish = false` stays set for the whole workspace until the first release. After that, release-plz prepares each release as a pull request (RFC-0000 §8).
 
 Distribution claims are made only after publication. Registry rules change, so they are re-checked at each release.
 

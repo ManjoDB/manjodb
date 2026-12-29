@@ -272,7 +272,7 @@ Then:
 
 - **GitHub organization:** `manjodb`.
 - **Repositories:** core `manjodb/manjodb`; later `spec`, `website`, `studio`, `skills`, `manjodb-<language>`.
-- **Packages:** npm `@manjodb/*`, crates `manjo-*`, PyPI `manjodb`. These match plan §18.8; availability is not verified.
+- **Packages:** npm `@manjodb/*`, crates `manjo-*`, PyPI `manjodb`. These match plan §18.8; npm `@manjodb` is claimed, and the crate names and PyPI `manjodb` were not taken on 2026-12-29.
 
 ## 6. What to do now
 

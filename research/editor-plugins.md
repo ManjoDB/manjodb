@@ -63,7 +63,9 @@ Checked on 2026-12-14, with a known publisher as a control in each registry.
 | JetBrains Marketplace | No public vendor page | No public vendor page |
 | Open VSX | Namespace not found | Namespace not found |
 
-No page does not prove that a name can be registered: only creating it does. Nobody has claimed any of them for the project.
+No page does not prove that a name can be registered: only creating it does.
+
+**2026-12-29:** the VS Code publisher `manjodb` is claimed for the project. JetBrains and Open VSX still showed no `manjodb`, and it is not claimed there.
 
 ## 8. Not checked
 
