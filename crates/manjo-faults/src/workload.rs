@@ -11,7 +11,7 @@ use std::str::FromStr;
 
 use manjo_graph::store::{Error, Memory, Read, Result, Store, Write};
 
-use crate::{Candidate, Dice, graph, open_lmdb, open_redb, open_unflushed};
+use crate::{Dice, graph, open, open_unflushed};
 
 /// The key that holds the number of the last commit.
 const LAST: &[u8] = b"last";
@@ -27,7 +27,7 @@ pub enum Mode {
     Early,
     /// Half of the changes in a transaction of their own.
     Split,
-    /// Never flushed. Only for redb. A kill alone does not show this.
+    /// Never flushed. A kill alone does not show this.
     Unflushed,
 }
 
@@ -139,21 +139,11 @@ fn last(read: &impl Read) -> Result<u64, String> {
 /// # Errors
 ///
 /// Anything that goes wrong. A child never ends well.
-pub fn child(
-    candidate: Candidate,
-    folder: &Path,
-    seed: u64,
-    mode: Mode,
-    work: Work,
-) -> Result<(), String> {
+pub fn child(folder: &Path, seed: u64, mode: Mode, work: Work) -> Result<(), String> {
     let text = |error: Error| error.to_string();
-    match (candidate, mode) {
-        (Candidate::Redb, Mode::Unflushed) => {
-            live(open_unflushed(folder).map_err(text)?, seed, mode, work)
-        }
-        (Candidate::Redb, _) => live(open_redb(folder).map_err(text)?, seed, mode, work),
-        (Candidate::Lmdb, Mode::Unflushed) => Err("LMDB always flushes here".to_owned()),
-        (Candidate::Lmdb, _) => live(open_lmdb(folder).map_err(text)?, seed, mode, work),
+    match mode {
+        Mode::Unflushed => live(open_unflushed(folder).map_err(text)?, seed, mode, work),
+        _ => live(open(folder).map_err(text)?, seed, mode, work),
     }
 }
 
@@ -312,7 +302,6 @@ impl State {
 ///
 /// What is wrong with it.
 pub fn check(
-    candidate: Candidate,
     folder: &Path,
     seed: u64,
     work: Work,
@@ -320,16 +309,8 @@ pub fn check(
     reported: u64,
 ) -> Result<State, String> {
     let text = |error: Error| format!("it does not open: {error}");
-    match candidate {
-        Candidate::Redb => {
-            let store = open_redb(folder).map_err(text)?;
-            check_store(store, seed, work, before, reported)
-        }
-        Candidate::Lmdb => {
-            let store = open_lmdb(folder).map_err(text)?;
-            check_store(store, seed, work, before, reported)
-        }
-    }
+    let store = open(folder).map_err(text)?;
+    check_store(store, seed, work, before, reported)
 }
 
 fn check_store<S: Store>(

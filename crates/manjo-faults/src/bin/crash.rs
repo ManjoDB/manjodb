@@ -4,17 +4,16 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
-use manjo_faults::Candidate;
 use manjo_faults::kill::{Settings, run};
 use manjo_faults::workload::{Mode, Work, child};
 use manjo_faults::{disk, flip, power};
 
-const USAGE: &str = "usage: crash <redb|lmdb> [--kills n] [--jobs n] [--seed n] \
+const USAGE: &str = "usage: crash kill [--kills n] [--jobs n] [--seed n] \
                      [--mode honest|early|split|unflushed] [--work plain|graph] \
                      [--lazyfs program] [--folder empty-folder]\n       \
                      crash power [--cuts n] [--jobs n] [--seed n]\n       \
-                     crash disk <redb|lmdb> [--jobs n] [--seed n] [--folder empty-folder]\n       \
-                     crash flip <redb|lmdb> [--flips n] [--jobs n] [--seed n] [--killed yes] \
+                     crash disk [--jobs n] [--seed n] [--folder empty-folder]\n       \
+                     crash flip [--flips n] [--jobs n] [--seed n] [--killed yes] \
                      [--verify yes] [--folder empty-folder]";
 
 fn main() -> ExitCode {
@@ -31,48 +30,43 @@ fn main() -> ExitCode {
 
 fn start(arguments: &[String]) -> Result<bool, String> {
     let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
-    if let ["child", candidate, folder, seed, mode, work] = words[..] {
+    if let ["child", folder, seed, mode, work] = words[..] {
         let seed = seed.parse().map_err(|_| USAGE)?;
         let folder = Path::new(folder);
-        let ended = child(
-            candidate.parse()?,
-            folder,
-            seed,
-            mode.parse()?,
-            work.parse()?,
-        );
+        let ended = child(folder, seed, mode.parse()?, work.parse()?);
         return ended.map(|()| true);
     }
-    if let ["attempt", candidate, folder, seed, until, end] = words[..] {
+    if let ["attempt", folder, seed, until, end] = words[..] {
         let seed = seed.parse().map_err(|_| USAGE)?;
         let until = until.parse().map_err(|_| USAGE)?;
         let folder = Path::new(folder);
-        return disk::child(candidate.parse()?, folder, seed, until, end == "die").map(|()| true);
+        return disk::child(folder, seed, until, end == "die").map(|()| true);
     }
-    if let ["flipped", candidate, folder, seed, what] = words[..] {
+    if let ["flipped", folder, seed, what] = words[..] {
         let seed = seed.parse().map_err(|_| USAGE)?;
-        return flip::child(candidate.parse()?, Path::new(folder), seed, what).map(|()| true);
+        return flip::child(Path::new(folder), seed, what).map(|()| true);
     }
-    if let ["flip", candidate, options @ ..] = &words[..] {
-        return flip_bits(candidate.parse()?, options);
+    if let ["flip", options @ ..] = &words[..] {
+        return flip_bits(options);
     }
-    if let ["disk", candidate, options @ ..] = &words[..] {
-        return fail_disk(candidate.parse()?, options);
+    if let ["disk", options @ ..] = &words[..] {
+        return fail_disk(options);
     }
-    let (candidate, options) = words.split_first().ok_or(USAGE)?;
-    if *candidate == "power" {
+    if let ["power", options @ ..] = &words[..] {
         return cut_power(options);
     }
+    let ["kill", options @ ..] = &words[..] else {
+        return Err(USAGE.to_owned());
+    };
     let mut settings = Settings {
         program: std::env::current_exe().map_err(|error| error.to_string())?,
-        candidate: candidate.parse()?,
         mode: Mode::Honest,
         work: Work::Plain,
         lazyfs: None,
         kills: 500,
         jobs: 4,
         seed: 1,
-        folder: PathBuf::from("target/crash").join(candidate),
+        folder: PathBuf::from("target/crash/kill"),
     };
     for option in options.chunks(2) {
         let [name, value] = option else {
@@ -102,8 +96,7 @@ fn start(arguments: &[String]) -> Result<bool, String> {
     let report = run(&settings)?;
     let seconds = began.elapsed().as_secs();
     println!(
-        "{} {} {}{}: {report}, {seconds} s",
-        settings.candidate,
+        "{} {}{}: {report}, {seconds} s",
         settings.mode,
         settings.work,
         settings.lazyfs.as_ref().map_or("", |_| " on LazyFS")
@@ -140,14 +133,13 @@ fn cut_power(options: &[&str]) -> Result<bool, String> {
     Ok(report.failures.is_empty())
 }
 
-fn fail_disk(candidate: Candidate, options: &[&str]) -> Result<bool, String> {
+fn fail_disk(options: &[&str]) -> Result<bool, String> {
     let mut settings = disk::Settings {
         program: std::env::current_exe().map_err(|error| error.to_string())?,
-        candidate,
         jobs: 4,
         every: 1,
         seed: 1,
-        folder: PathBuf::from(format!("target/crash/disk-{candidate}")),
+        folder: PathBuf::from("target/crash/disk"),
     };
     for option in options.chunks(2) {
         let [name, value] = option else {
@@ -163,20 +155,19 @@ fn fail_disk(candidate: Candidate, options: &[&str]) -> Result<bool, String> {
     }
     let began = Instant::now();
     let report = disk::run(&settings)?;
-    println!("{candidate}: {report}\n{} s", began.elapsed().as_secs());
+    println!("{report}\n{} s", began.elapsed().as_secs());
     Ok(report.failures.is_empty())
 }
 
-fn flip_bits(candidate: Candidate, options: &[&str]) -> Result<bool, String> {
+fn flip_bits(options: &[&str]) -> Result<bool, String> {
     let mut settings = flip::Settings {
         program: std::env::current_exe().map_err(|error| error.to_string())?,
-        candidate,
         flips: 2000,
         jobs: 4,
         seed: 1,
         killed: false,
         verify: false,
-        folder: PathBuf::from(format!("target/crash/flip-{candidate}")),
+        folder: PathBuf::from("target/crash/flip"),
     };
     for option in options.chunks(2) {
         let [name, value] = option else {
@@ -195,7 +186,7 @@ fn flip_bits(candidate: Candidate, options: &[&str]) -> Result<bool, String> {
     }
     let report = flip::run(&settings)?;
     println!(
-        "{candidate}, killed: {}, verified: {}{report}",
+        "killed: {}, verified: {}{report}",
         settings.killed, settings.verify
     );
     let _ = std::fs::remove_dir_all(&settings.folder);

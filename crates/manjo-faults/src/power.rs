@@ -4,8 +4,6 @@
 //! two operations. What was written before the last flush is safe. Of what was
 //! written after it, any part may have reached the disk, in units of a sector,
 //! whatever order it was written in. This is harsher than most real disks.
-//!
-//! LMDB writes to files by itself, so it cannot be tested this way.
 
 use std::collections::BTreeMap;
 use std::fmt;

@@ -1,14 +1,14 @@
 //! The storage experiments (M3).
 //!
 //! ```text
-//! manjo-lab load <dataset-folder> <redb|lmdb|memory> [--compare] [--keep folder]
-//! manjo-lab shapes <redb|lmdb> <new-folder> [--nodes n] [--highest n]
-//! manjo-lab measure <redb|lmdb> <folder> [--rounds n] [--seed n] [--out file.json]
+//! manjo-lab load <dataset-folder> <redb|memory> [--compare] [--keep folder]
+//! manjo-lab shapes redb <new-folder> [--nodes n] [--highest n]
+//! manjo-lab measure redb <folder> [--rounds n] [--seed n] [--out file.json]
 //! manjo-lab compare <file.json> <file.json>
-//! manjo-lab layouts <redb|lmdb> [--nodes n] [--highest n] [--only name]
-//! manjo-lab overhead <redb|lmdb> [--commits n]
-//! manjo-lab day <redb|lmdb> [--writes n]
-//! manjo-lab steady <redb|lmdb> <folder> [--seconds n] [--rate n] [--reader yes]
+//! manjo-lab layouts redb [--nodes n] [--highest n] [--only name]
+//! manjo-lab overhead redb [--commits n]
+//! manjo-lab day redb [--writes n]
+//! manjo-lab steady redb <folder> [--seconds n] [--rate n] [--reader yes]
 //! ```
 //!
 //! `load` fills a store from a dataset and checks it. `--compare` also loads the
@@ -35,14 +35,14 @@ use std::process::ExitCode;
 use place::Result;
 
 const USAGE: &str =
-    "usage: manjo-lab load <dataset-folder> <redb|lmdb|memory> [--compare] [--keep folder]
-       manjo-lab shapes <redb|lmdb> <new-folder> [--nodes n] [--highest n]
-       manjo-lab measure <redb|lmdb> <folder> [--rounds n] [--seed n] [--out file.json]
+    "usage: manjo-lab load <dataset-folder> <redb|memory> [--compare] [--keep folder]
+       manjo-lab shapes redb <new-folder> [--nodes n] [--highest n]
+       manjo-lab measure redb <folder> [--rounds n] [--seed n] [--out file.json]
        manjo-lab compare <file.json> <file.json>
-       manjo-lab layouts <redb|lmdb> [--nodes n] [--highest n] [--only name]
-       manjo-lab overhead <redb|lmdb> [--commits n]
-       manjo-lab day <redb|lmdb> [--writes n]
-       manjo-lab steady <redb|lmdb> <folder> [--seconds n] [--rate n] [--reader yes]";
+       manjo-lab layouts redb [--nodes n] [--highest n] [--only name]
+       manjo-lab overhead redb [--commits n]
+       manjo-lab day redb [--writes n]
+       manjo-lab steady redb <folder> [--seconds n] [--rate n] [--reader yes]";
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();

@@ -5,20 +5,16 @@ use std::str::FromStr;
 
 use manjo_core::Catalog;
 use manjo_graph::store::{Memory, Store};
-use manjo_store_lmdb::Lmdb;
 use manjo_store_redb::Redb;
 
 pub type Failure = Box<dyn std::error::Error>;
 pub type Result<T, E = Failure> = std::result::Result<T, E>;
-
-const LMDB_LIMIT: usize = 32 << 30;
 
 /// A storage library.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Memory,
     Redb,
-    Lmdb,
 }
 
 impl Kind {
@@ -26,7 +22,6 @@ impl Kind {
         match self {
             Self::Memory => "memory",
             Self::Redb => "redb",
-            Self::Lmdb => "lmdb",
         }
     }
 }
@@ -35,7 +30,7 @@ impl FromStr for Kind {
     type Err = Failure;
 
     fn from_str(text: &str) -> Result<Self> {
-        let kinds = [Self::Memory, Self::Redb, Self::Lmdb];
+        let kinds = [Self::Memory, Self::Redb];
         let found = kinds.into_iter().find(|kind| kind.name() == text);
         found.ok_or_else(|| format!("no store `{text}`").into())
     }
@@ -52,7 +47,6 @@ pub fn open<J: Job>(kind: Kind, folder: &Path, job: J) -> Result<J::Output> {
     match kind {
         Kind::Memory => job.run(Memory::default()),
         Kind::Redb => job.run(Redb::open(folder.join("data.redb"))?),
-        Kind::Lmdb => job.run(Lmdb::open(folder, LMDB_LIMIT)?),
     }
 }
 
@@ -89,7 +83,6 @@ impl Place {
         match kind {
             Kind::Memory => None,
             Kind::Redb => Some(self.0.join("data.redb")),
-            Kind::Lmdb => Some(self.0.join("data.mdb")),
         }
     }
 }

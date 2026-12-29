@@ -483,8 +483,6 @@ fn versions() -> Json {
     let commit = commit.ok().filter(|done| done.status.success());
     json!({
         "redb": version("redb"),
-        "heed": version("heed"),
-        "lmdb-master-sys": version("lmdb-master-sys"),
         "manjodb": commit.map(|done| String::from_utf8_lossy(&done.stdout).trim().to_owned()),
     })
 }

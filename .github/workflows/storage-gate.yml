@@ -9,7 +9,7 @@ on:
       run:
         description: probe shows the machine; all measures everything; the others are its parts
         type: choice
-        options: [probe, all, speed, steady-no, steady-yes, crashes, both]
+        options: [probe, all, speed, steady-no, steady-yes, crashes]
         default: probe
 permissions:
   contents: read
@@ -109,31 +109,6 @@ jobs:
           name: ${{ github.job }}-${{ strategy.job-index }}
           path: /mnt/lab/results
 
-  # redb and LMDB on one machine, taking turns.
-  both:
-    if: inputs.run == 'both'
-    runs-on: ubuntu-latest
-    timeout-minutes: 180
-    steps:
-      - *checkout
-      - *local-disk
-      - *build
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-      - name: S2 to S5, S8, and S10 for both
-        run: |
-          node bench/datasets/generate.mjs d1 medium --out "$LAB/d1"
-          for store in redb lmdb; do
-            echo "== $store" | tee -a "$LAB/results/import.txt"
-            target/release/manjo-lab load "$LAB/d1" $store --keep "$LAB/medium-$store" | tee -a "$LAB/results/import.txt"
-          done
-          for run in 1 2; do for store in redb lmdb; do
-            echo "== $store run $run" | tee -a "$LAB/results/both.txt"
-            target/release/manjo-lab measure $store "$LAB/medium-$store" --rounds 5 --out "$LAB/results/medium-$store-$run.json" | tee -a "$LAB/results/both.txt"
-          done; done
-      - *upload
-
   steady:
     if: inputs.run == 'all' || startsWith(inputs.run, 'steady')
     strategy:
@@ -160,7 +135,7 @@ jobs:
       - *checkout
       - *build
       - name: S1, 10,000 kills
-        run: target/release/crash redb --work graph --kills 10000 --jobs 4 --seed 41 --folder "$LAB/kills" | tee "$LAB/results/kills.txt"
+        run: target/release/crash kill --work graph --kills 10000 --jobs 4 --seed 41 --folder "$LAB/kills" | tee "$LAB/results/kills.txt"
       - name: S1, 1,000 power cuts
         run: |
           sudo apt-get update -qq
@@ -174,5 +149,5 @@ jobs:
             cmake -S "$LAB/lazyfs/$part" -B "$LAB/lazyfs/$part/build" -DCMAKE_BUILD_TYPE=Release -DLAZYFS_BUILD_TESTS=OFF
             cmake --build "$LAB/lazyfs/$part/build" -j4
           done
-          target/release/crash redb --work graph --lazyfs "$LAB/lazyfs/lazyfs/build/lazyfs" --kills 1000 --jobs 3 --seed 51 --folder "$LAB/cuts" | tee "$LAB/results/cuts.txt"
+          target/release/crash kill --work graph --lazyfs "$LAB/lazyfs/lazyfs/build/lazyfs" --kills 1000 --jobs 3 --seed 51 --folder "$LAB/cuts" | tee "$LAB/results/cuts.txt"
       - *upload

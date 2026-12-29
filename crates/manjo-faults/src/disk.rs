@@ -14,9 +14,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use manjo_graph::store::{Error, Store};
 
-use crate::kill::{copy_folder, patiently, start};
+use crate::kill::{copy_folder, patiently};
+use crate::open;
 use crate::workload::{Mode, State, Work, check, commits, same};
-use crate::{Candidate, open_lmdb, open_redb};
 
 /// Commits in the store that a run starts from, if it does not make a new one.
 const BEFORE: u64 = 4;
@@ -34,8 +34,6 @@ const CLOSING: &str = "closing";
 pub struct Settings {
     /// The `crash` program, which is run again as each child.
     pub program: PathBuf,
-    /// The store to test.
-    pub candidate: Candidate,
     /// How many children at once.
     pub jobs: usize,
     /// Fails only one call in this many.
@@ -100,7 +98,7 @@ pub fn run(settings: &Settings) -> Result<Report, String> {
     let mut compile = Command::new("cc");
     compile.args(["-shared", "-fPIC", "-O1", "-o"]);
     compile.arg(&library).arg(&source).arg("-ldl");
-    let built = start(&mut compile).and_then(|mut cc| cc.wait());
+    let built = compile.spawn().and_then(|mut cc| cc.wait());
     if !built.map_err(|error| format!("cc: {error}"))?.success() {
         return Err("cc could not build fail.c".to_owned());
     }
@@ -108,10 +106,11 @@ pub fn run(settings: &Settings) -> Result<Report, String> {
     // A store whose program died, so that opening it repairs it.
     let killed = folder.join("killed");
     let mut child = Command::new(&settings.program);
-    child.args(["attempt", &settings.candidate.to_string()]);
+    child.arg("attempt");
     child.arg(&killed).arg(settings.seed.to_string());
     child.args([&BEFORE.to_string(), "die"]);
-    let mut child = start(child.stdout(Stdio::null()).stderr(Stdio::null())).map_err(text)?;
+    child.stdout(Stdio::null()).stderr(Stdio::null());
+    let mut child = child.spawn().map_err(text)?;
     child.wait().map_err(text)?;
 
     let mut cases = Vec::new();
@@ -177,7 +176,7 @@ fn attempt(
         (BEFORE + COMMITS, BEFORE)
     };
     let mut child = Command::new(&settings.program);
-    child.args(["attempt", &settings.candidate.to_string()]);
+    child.arg("attempt");
     child.arg(&store).arg(settings.seed.to_string());
     child.args([&until.to_string(), "stay"]);
     child.env("LD_PRELOAD", library);
@@ -189,7 +188,7 @@ fn attempt(
     }
     child.stdin(Stdio::null());
     child.stdout(Stdio::piped()).stderr(Stdio::piped());
-    let child = start(&mut child).map_err(text)?;
+    let child = child.spawn().map_err(text)?;
     let ended = child.wait_with_output().map_err(text)?;
     let said = String::from_utf8_lossy(&ended.stdout).into_owned();
     let errors = String::from_utf8_lossy(&ended.stderr).into_owned();
@@ -226,15 +225,8 @@ fn attempt(
     }
 
     let now = patiently(|| {
-        let (candidate, seed) = (settings.candidate, settings.seed);
-        check(
-            candidate,
-            &store,
-            seed,
-            Work::Plain,
-            State::default(),
-            reported,
-        )
+        let seed = settings.seed;
+        check(&store, seed, Work::Plain, State::default(), reported)
     });
     let now = now.map_err(|problem| format!("{problem}; {answer}"))?;
     if now.commits > reported && !perhaps {
@@ -254,17 +246,8 @@ fn attempt(
 /// # Errors
 ///
 /// When the store does what it must not.
-pub fn child(
-    candidate: Candidate,
-    folder: &Path,
-    seed: u64,
-    until: u64,
-    die: bool,
-) -> Result<(), String> {
-    let said = match candidate {
-        Candidate::Redb => open_redb(folder).map(|store| look(store, seed, until, die)),
-        Candidate::Lmdb => open_lmdb(folder).map(|store| look(store, seed, until, die)),
-    };
+pub fn child(folder: &Path, seed: u64, until: u64, die: bool) -> Result<(), String> {
+    let said = open(folder).map(|store| look(store, seed, until, die));
     match said {
         Ok(said) => println!("{}", said?),
         Err(error) => println!("0 false opening: {}", kind(&error)),
