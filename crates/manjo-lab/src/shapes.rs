@@ -16,7 +16,7 @@ use serde_json::{Value as Json, json};
 
 use crate::place::{Dice, Job, Kind, Place, Result, open};
 
-const SCHEMA: &str = r#"{"format": 1,
+pub(crate) const SCHEMA: &str = r#"{"format": 1,
   "nodeTypes": {"Item": {"properties": {
     "key": {"kind": "string", "unique": true},
     "size": {"kind": "int"}}}},

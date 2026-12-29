@@ -155,6 +155,14 @@ impl Rules {
 pub struct Graph<S> {
     store: S,
     pub(crate) rules: Rules,
+    keeps: Keeps,
+}
+
+/// What a commit stores besides the graph. Always both, except in measurements.
+#[derive(Clone, Copy, Debug)]
+struct Keeps {
+    receipts: bool,
+    log: bool,
 }
 
 /// Who asks for a write, and how to know it again.
@@ -282,7 +290,20 @@ impl<S: Store> Graph<S> {
         Ok(Self {
             store,
             rules: Rules::new(&catalog),
+            keeps: Keeps {
+                receipts: true,
+                log: true,
+            },
         })
+    }
+
+    /// Stores receipts and the log only if asked to. Without receipts, a repeated
+    /// request runs again; so this is for measuring only.
+    #[cfg(feature = "lab")]
+    #[must_use]
+    pub fn keeping(mut self, receipts: bool, log: bool) -> Self {
+        self.keeps = Keeps { receipts, log };
+        self
     }
 
     /// The store underneath.
@@ -320,7 +341,11 @@ impl<S: Store> Graph<S> {
         work: impl FnOnce(&mut Transaction<'_, S::Writer<'_>>) -> Result<Vec<u8>>,
     ) -> Result<Receipt> {
         self.store.write(|write| {
-            if let Some(found) = receipt(write, request.id)? {
+            let found = match self.keeps.receipts {
+                true => receipt(write, request.id)?,
+                false => None,
+            };
+            if let Some(found) = found {
                 let same = found.fingerprint == request.fingerprint;
                 return match found.state {
                     State::Committed if same => Ok(found),
@@ -332,6 +357,7 @@ impl<S: Store> Graph<S> {
                 next_edge: number(write, "next_edge_id")?,
                 write,
                 rules: &self.rules,
+                keeps: self.keeps,
                 touched: BTreeMap::new(),
                 unique: BTreeSet::new(),
             };
@@ -456,6 +482,7 @@ impl<R: Read> Snapshot<R> {
 pub struct Transaction<'a, W> {
     write: &'a mut W,
     rules: &'a Rules,
+    keeps: Keeps,
     next_node: u64,
     next_edge: u64,
     /// The record of each changed object before the first change, by key.
@@ -690,7 +717,9 @@ impl<W: Write> Transaction<'_, W> {
                 catalog_epoch: number(self.write, "catalog_epoch")?,
                 changes,
             };
-            sum::put(self.write, &Key::Log(commit_seq).encode(), &entry.encode())?;
+            if self.keeps.log {
+                sum::put(self.write, &Key::Log(commit_seq).encode(), &entry.encode())?;
+            }
             sum::put(self.write, &meta("commit_seq"), &encode_number(commit_seq))?;
         }
         let receipt = Receipt {
@@ -701,8 +730,10 @@ impl<W: Write> Transaction<'_, W> {
             time: request.time,
             body,
         };
-        let key = Key::Receipt(request.id).encode();
-        sum::put(self.write, &key, &receipt.encode())?;
+        if self.keeps.receipts {
+            let key = Key::Receipt(request.id).encode();
+            sum::put(self.write, &key, &receipt.encode())?;
+        }
         Ok(receipt)
     }
 }
