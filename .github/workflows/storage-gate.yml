@@ -1,19 +1,18 @@
 # Runs the storage gate, G-STORAGE of RFC-0006, on GitHub's Linux machines (M3 task T13).
 # It takes hours, so it only runs when someone starts it. `probe` shows in a minute what
-# kind of machine and disk there is.
+# kind of machine and disk there is. The parts of the gate can be started one by one,
+# because a part that gets a machine without a local disk stops at once.
 name: storage-gate
 on:
   workflow_dispatch:
     inputs:
       run:
-        description: probe shows the machine; gate measures everything
+        description: probe shows the machine; all measures everything; the others are its parts
         type: choice
-        options: [probe, gate]
+        options: [probe, all, speed, steady-no, steady-yes, crashes, both]
         default: probe
 permissions:
   contents: read
-concurrency:
-  group: storage-gate
 # Named, because only then does a failure before `| tee` fail the step.
 defaults:
   run:
@@ -24,6 +23,7 @@ env:
   LAZYFS: 045a0b3a1126725e693934e29d3ba15e08cc39ec
 jobs:
   probe:
+    if: inputs.run == 'probe'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -32,9 +32,10 @@ jobs:
           nproc; free -m; grep -m1 'model name' /proc/cpuinfo; uname -r
           lsblk -o NAME,SIZE,ROTA,TYPE,FSTYPE,MOUNTPOINTS,MODEL,TRAN
           df -hT / /mnt; findmnt -no SOURCE,FSTYPE,OPTIONS / ; findmnt -no SOURCE,FSTYPE,OPTIONS /mnt || true
-      - name: Flushes of one block, 2000 on each disk
+      - name: Flushes of one block, as the machine comes and with write barriers
         run: |
           sudo mkdir -p "$LAB"; sudo chown "$USER" "$LAB"
+          grep -H . /sys/block/[ns]*/queue/write_cache
           cat > flush.py <<'PY'
           import os, sys, time
           for folder in sys.argv[1:]:
@@ -49,18 +50,32 @@ jobs:
               os.remove(folder + "/flush-test")
               print(folder, *(f"p{p}: {times[len(times) * p // 100] / 1e3:.0f} µs" for p in (50, 95, 99)))
           PY
-          python3 flush.py "$HOME" "$LAB"
+          python3 flush.py "$LAB"
+          sudo mount -o remount,barrier=1 /
+          findmnt -no OPTIONS /
+          python3 flush.py "$LAB"
 
-  medium:
-    if: inputs.run == 'gate'
+  speed:
+    if: inputs.run == 'all' || inputs.run == 'speed'
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 300
     steps:
       - &checkout
         uses: actions/checkout@v7
+      # GitHub gives out several kinds of machine. RFC-0006 asks for a local NVMe disk, and
+      # only this kind says that it has one. If a job stops here, run it again.
+      - &local-disk
+        name: Is the disk in the machine itself?
+        run: |
+          lsblk -o NAME,SIZE,MODEL,TRAN,MOUNTPOINTS
+          lsblk -no MODEL | grep -q 'Instance Storage'
       - &build
         run: |
           sudo mkdir -p "$LAB/results"; sudo chown -R "$USER" "$LAB"
+          { grep -m1 "model name" /proc/cpuinfo; free -m; lsblk -o NAME,SIZE,MODEL,TRAN,MOUNTPOINTS; } > "$LAB/results/machine-${{ github.job }}.txt"
+          # GitHub turns write barriers off, and then a flush does not reach the disk.
+          sudo mount -o remount,barrier=1 /
+          if findmnt -no OPTIONS / | grep -q nobarrier; then echo "barriers are still off"; exit 1; fi
           rustup toolchain install
           cargo build --release -p manjo-lab -p manjo-faults
       - uses: actions/setup-node@v7
@@ -76,20 +91,6 @@ jobs:
           for run in 1 2; do
             target/release/manjo-lab measure redb "$LAB/medium" --rounds 5 --out "$LAB/results/medium-$run.json" | tee -a "$LAB/results/medium.txt"
           done
-      - &upload
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ github.job }}-${{ strategy.job-index }}
-          path: /mnt/lab/results
-
-  shapes:
-    if: inputs.run == 'gate'
-    runs-on: ubuntu-latest
-    timeout-minutes: 180
-    steps:
-      - *checkout
-      - *build
       - name: S6 and S7
         run: |
           target/release/manjo-lab shapes redb "$LAB/shapes"
@@ -101,18 +102,49 @@ jobs:
           export TMPDIR="$LAB"
           for run in 1 2; do target/release/manjo-lab overhead redb | tee -a "$LAB/results/overhead.txt"; done
           target/release/manjo-lab day redb | tee "$LAB/results/day.txt"
+      - &upload
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ github.job }}-${{ strategy.job-index }}
+          path: /mnt/lab/results
+
+  # redb and LMDB on one machine, taking turns.
+  both:
+    if: inputs.run == 'both'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - *checkout
+      - *local-disk
+      - *build
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: S2 to S5, S8, and S10 for both
+        run: |
+          node bench/datasets/generate.mjs d1 medium --out "$LAB/d1"
+          for store in redb lmdb; do
+            echo "== $store" | tee -a "$LAB/results/import.txt"
+            target/release/manjo-lab load "$LAB/d1" $store --keep "$LAB/medium-$store" | tee -a "$LAB/results/import.txt"
+          done
+          for run in 1 2; do for store in redb lmdb; do
+            echo "== $store run $run" | tee -a "$LAB/results/both.txt"
+            target/release/manjo-lab measure $store "$LAB/medium-$store" --rounds 5 --out "$LAB/results/medium-$store-$run.json" | tee -a "$LAB/results/both.txt"
+          done; done
       - *upload
 
   steady:
-    if: inputs.run == 'gate'
+    if: inputs.run == 'all' || startsWith(inputs.run, 'steady')
     strategy:
       fail-fast: false
       matrix:
-        reader: ['no', 'yes']
+        reader: ${{ fromJSON(inputs.run == 'all' && '["no", "yes"]' || inputs.run == 'steady-yes' && '["yes"]' || '["no"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
       - *checkout
+      - *local-disk
       - *build
       - name: S9 and S12, one hour
         run: |
@@ -121,7 +153,7 @@ jobs:
       - *upload
 
   crashes:
-    if: inputs.run == 'gate'
+    if: inputs.run == 'all' || inputs.run == 'crashes'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
