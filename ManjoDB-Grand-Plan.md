@@ -1962,6 +1962,19 @@ The core interfaces (protocol, CLI JSON, schema document, grammar, error registr
 - **Never published:** test and measuring tools, such as `manjo-faults` and `manjo-lab`.
 - `publish = false` stays set for the whole workspace until the first release. After that, release-plz prepares each release as a pull request (RFC-0000 §8).
 
+**Release automation.** Three GitHub Actions workflows, built late in M5, shortly before v0.1: written earlier, they would sit untested while the registries change their rules. Dry runs can start as soon as the packages hold real code.
+
+| Workflow | What it does |
+| --- | --- |
+| Crates | release-plz keeps a release pull request with versions and changelogs. Merging it publishes to crates.io |
+| npm | `nx release` publishes `@manjodb/client` and `@manjodb/schema` |
+| Binaries | Builds `manjo` for every supported system, and puts the signed files, checksums, and install scripts on GitHub Releases |
+
+- **No long-lived registry tokens.** Both registries support trusted publishing from GitHub-hosted runners: the registry recognizes the workflow and gives it a short-lived token.
+- **The first release of each crate is published by hand,** with a temporary token that is then revoked. crates.io allows trusted publishing only for a crate that exists. npm is set up per package too, so its first step is checked then.
+- **Nothing is published without the full test suite and an approval by the owner.** For npm, staged publishing, where a person confirms what CI has prepared, is tried first.
+- **Only code on `main` is published**, never a pull request from a fork, and each workflow has a dry-run mode.
+
 Distribution claims are made only after publication. Registry rules change, so they are re-checked at each release.
 
 ## 19. Security
