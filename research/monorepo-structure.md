@@ -63,7 +63,7 @@ manjodb/
 │  ├─ corpus/                 # task → MQL → expected rows
 │  └─ conformance/            # wire fixtures, fault scenarios
 ├─ skills/                    # ── SEAM D: agent skills (Agent Skills format) ──
-├─ docs/                      # ── SEAM E: documentation site source ──
+├─ docs/                      # ── SEAM E: documentation text (MDX) ──
 ├─ examples/                  # dependency-impact/, data-lineage/
 ├─ bench/                     # harness + PostgreSQL baselines
 ├─ rfcs/
@@ -238,10 +238,10 @@ Licensing is **not** a trigger: everything is open source (`PRODUCT.md`). If tha
 | Order | Unit | Target repo | Expected trigger |
 | --- | --- | --- | --- |
 | Born separate | Each **non-TypeScript SDK** (Python, Go, JVM, .NET, …) | `manjodb/manjodb-python`, `manjodb/manjodb-go`, … | Different toolchain, maintainer, and cadence from day one. This is the DuckDB and MongoDB pattern [M3, M4]. They consume `spec/` conformance by version. |
-| 1 | `docs/` site | `manjodb/website` | Non-engineering contributors; deploy cadence; CMS or toolchain |
-| 2 | `spec/` | `manjodb/spec` | Two or more independent implementations consume it [M4, M5] |
-| 3 | Studio (when it starts, v0.2+) | `manjodb/studio` | UI toolchain and cadence; it is purely a protocol client |
-| 4 | `skills/` | `manjodb/skills` | Agent-skill directories and marketplaces index repositories; skills release with docs, not with the engine |
+| Born separate (decided 2026-12-29) | The website: design, home page, and the code that shows the docs | `manjodb/website` | Its own toolchain and deploy cadence. The docs **text** stays in `docs/` here, next to the code it describes (plan §29) |
+| Born separate (decided 2026-12-29) | Studio, for the browser and the desktop (when it starts, v0.2+) | `manjodb/studio` | UI toolchain and cadence; it is purely a protocol client |
+| 1 | `spec/` | `manjodb/spec` | Two or more independent implementations consume it [M4, M5] |
+| 2 | `skills/` | `manjodb/skills` | Agent-skill directories and marketplaces index repositories; skills release with docs, not with the engine |
 | Late | `packages/client` | `manjodb/manjodb-js` | Only after protocol v1 freezes (1.0). Until then the reference client co-evolves with the server and must stay in the core repo. |
 | Late | `crates/manjo-client` (if built) | `manjodb/manjodb-rust` | The same trigger as the TypeScript client: after protocol v1 freezes |
 | **Never** | `crates/*` | stays in `manjodb/manjodb` | The engine layers change together. Splitting them repeats Prisma's coupling cost [M2]. |

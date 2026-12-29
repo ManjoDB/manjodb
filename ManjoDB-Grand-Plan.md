@@ -345,7 +345,7 @@ skills/                agent skills (§18.5)
 examples/              reference applications (Appendix D)
 bench/                 benchmark harness and baselines (§23)
 rfcs/                  accepted and proposed RFCs
-docs/                  documentation source (also generates llms.txt)
+docs/                  documentation text as MDX (also generates llms.txt); the website is another repository
 research/              research notes
 brand/                 logo files
 tools/                 the local Nx plugin for Cargo and the seam-rule check
@@ -1635,7 +1635,12 @@ Studio is a **database IDE**, not a graph-drawing demo. The CLI and shell cover 
 - Production connections are visually distinct.
 - Studio never profiles a write with commit by accident.
 
-**Delivery:** a browser application served by `manjo` behind admin authentication. A desktop wrapper (for example Tauri) is evaluated only if native credential storage or file access demands it.
+**Delivery** (decided 2026-12-29): one application, in two forms, from its own repository, `manjodb/studio`, made when work on it starts.
+
+- **In the browser**, served by `manjo` behind admin authentication. The `manjo` build takes a fixed, released version of Studio's files, checked by checksum, so the engine never builds Studio.
+- **On the desktop**, the same application in a wrapper (for example Tauri), which can keep credentials in the system's own store.
+
+Studio uses only the public protocol. It is a tool for one's own databases, not a hosting service: a managed cloud stays research (§28).
 
 **Gate:** users complete the reference workflows and explain result multiplicity and direction without relying on a drawing (Appendix C2).
 
@@ -2468,6 +2473,7 @@ The detailed track table follows.
   - Every query example has a small graph and its exact expected rows.
   - Explanations are localized into Georgian and English. Code keywords are never translated.
   - Docs are versioned per release, with llms.txt (§18.6).
+- **Where they live** (decided 2026-12-29): the documentation text stays in `docs/` here, as MDX, so that one change updates a feature and its page, and CI runs every example. The website is a repository of its own, `manjodb/website`, with the design, the home page, and the code that shows the docs. It takes the docs of a released version **when it is built**, never of `main`, and never while a visitor waits. Pages use only a small, agreed set of MDX components, so the text does not depend on the site.
 - **Website:** product framing leads with the concrete question "If this service or dataset changes, what is affected, and why?" It shows the model, the query, the exact result, the evidence, and *when to use PostgreSQL instead*. The release status is shown on every page. SDK and distribution claims appear only for published, tested artifacts.
 - **Engineering writing:** posts may report measured results (adjacency layouts under cold cache, crash testing, receipts, fair benchmarks, lessons from the SQL/PGQ review). Headlines must not exceed the evidence.
 
