@@ -324,7 +324,6 @@ mod tests {
     fn a_closed_store_does_not_look_open_while_programs_start() {
         let folder = std::env::temp_dir().join(format!("manjo-closed-{}", std::process::id()));
         let stop = AtomicBool::new(false);
-        let mut tries = 0;
         std::thread::scope(|scope| {
             for _ in 0..4 {
                 scope.spawn(|| {
@@ -333,16 +332,17 @@ mod tests {
                     }
                 });
             }
+            // For 2 seconds, and at least 20 times, because a machine may be slow.
             let until = Instant::now() + Duration::from_secs(2);
+            let mut openings = 0;
             let mut opened = Ok(());
-            while opened.is_ok() && Instant::now() < until {
-                tries += 1;
+            while opened.is_ok() && (openings < 20 || Instant::now() < until) {
+                openings += 1;
                 opened = crate::open(&folder).map(drop);
             }
             stop.store(true, Ordering::SeqCst);
             opened.unwrap();
         });
         std::fs::remove_dir_all(&folder).unwrap();
-        assert!(tries > 20, "only {tries} tries");
     }
 }
