@@ -121,7 +121,7 @@ flowchart LR
 ```
 
 - T1 to T4 come first and in order. After T7, reads (T10) do not wait for writes (T8): tests can fill a database through `write_tx`.
-- **The agent experiment comes after T15** (§7). T14 and T16 to T21 wait for its result.
+- **The agent experiment comes after T15** (§7), and after the read-only connection with its lookup by name. That lookup is not in any task yet: it needs a short RFC and gets its own task when the detail after T11 is written. T14 and T16 to T21 come after the experiment.
 - Each wave is merged as one or more pull requests, green before the next starts.
 
 ## 5. What keeps it from growing
@@ -147,6 +147,8 @@ Made by the owner on 2026-12-29.
 
 | Question | Decision |
 | --- | --- |
-| Must all of M4 be finished before the agent experiment? The experiment only reads: it needs waves 4a to 4e, paths (T15), a small part of T20, and data loaded through `write_tx` | **No.** After T15 comes the read-only connection, and then the experiment. T14 and T16 to T21 follow it, and can be reconsidered if agents do no better than with PostgreSQL. Plan §25.2 and the core plan §4 have this order since revision 4.17. "Core done" stands before the full server, no longer before the experiment |
+| Must all of M4 be finished before the agent experiment? The experiment only reads: it needs waves 4a to 4e, paths (T15), a small part of T20, and data loaded through `write_tx` | **No.** After T15 comes the read-only connection, and then the experiment. T14 and T16 to T21 follow it. Whether they are built depends on whether ManjoDB will hold data that matters, and not on how agents do: recovery decided how bad real incidents were, and people need it too ([report](../research/ai-agents.md), question 7). Plan §25.2 and the core plan §4 have this order since revision 4.17. "Core done" stands before the full server, no longer before the experiment |
 | May a restore give the database a new timeline ID (§2)? | **Yes.** It is 16 bytes now, or a new format later |
 | May the nightly job use GitHub's free machines? | **Yes,** for at most an hour |
+| What must the agent experiment contain? | PostgreSQL made as strong as possible, ManjoDB's tools on top of PostgreSQL, Relate in the pilot, 81 new tasks, marks for undecided, and a budget the owner approves (plan §25.2) |
+| What does the read-only connection offer? | Five tools: describe the schema, find nodes by name, run a query, `reach`, and `shortest_path` (plan §18.4) |

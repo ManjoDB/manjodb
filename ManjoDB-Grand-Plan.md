@@ -4,7 +4,9 @@
 >
 > The architectural source of truth for ManjoDB: a single-node, graph-native database for applications that must answer *what is connected to what, and why*. This plan covers the product thesis, graph model, schema system, MQL, execution, storage, transactions, server protocol, SDKs, CLI, AI-native tooling, operations, testing, roadmap, and the research tracks that are deliberately *not* on the critical path.
 
-**Revision:** 4.17 — 2026-12-29. Revision 4.17 moves the agent experiment into M4: it runs once the engine reads, writes, and follows paths, before retries over time, backup, and export (§25.2; [M4 plan](rfcs/m4-implementation-plan.md) §7).
+**Revision:** 4.18 — 2026-12-29. Revision 4.18 applies what the owner decided after the research on AI agents ([report](research/ai-agents.md)): five read tools instead of twelve, a lookup by name, approvals that an agent cannot give itself, one tested skill instead of six, marks for reopening the question of vectors, and a stronger agent experiment (§18, §25.2, §28, D6).
+
+Revision 4.17, 2026-12-29, moves the agent experiment into M4: it runs once the engine reads, writes, and follows paths, before retries over time, backup, and export (§25.2; [M4 plan](rfcs/m4-implementation-plan.md) §7).
 
 Revision 4.16, 2026-12-29, records the end of the storage experiments: G-STORAGE is approved with redb, one of its twelve measures (S8) is recorded as failed, adjacency is stored in blocks, and every value has a checksum (§10.1, §10.3; [results](research/storage/gate.md)).
 
@@ -1298,7 +1300,8 @@ Then:
 | Ordered/range | Timestamp windows | — | **[v0.2+]** with `order by`; needs a defined numeric/string order (§8.5) |
 | Composite | Multi-field business keys | — | **[v0.2+]** |
 | Edge-property | Evidence filtering on hubs | — | **[Experiment]**, only if S2 shows hubs need it |
-| Full-text, vector | — | — | **[Research]** / external |
+| Name lookup | `find_nodes` (§18.4): a text in names, old names, and descriptions | — | **v0.1, without an index:** a scan within the budgets. An index follows only if the scan is too slow |
+| Full-text (ranked), vector | — | — | **[Research]** / external (§28) |
 
 **Rules for all indexes.**
 
@@ -1541,7 +1544,7 @@ The binder knows each parameter's kind and each output column's kind and nullabi
 | --- | --- |
 | TypeScript typed query files (`manjo-codegen ts queries/*.manjoql` → typed functions plus runtime decoders) | v0.2 |
 | LSP hover | v0.2 |
-| MCP `validate_query` (§18.4) | v0.1 |
+| MCP `run_read_query`: names and kinds of the result columns (§18.4) | v0.1 |
 | Studio result views | v0.2+ |
 | Generators for other languages | Ecosystem |
 
@@ -1832,7 +1835,13 @@ LLM output **never** goes directly to storage. Content returned from the databas
 | Query corpus (task → MQL → expected rows on fixtures) | `spec/corpus/` | Docs tests, conformance, LLM evaluation (§18.7), few-shot examples |
 | Live introspection | `GET /v1/schema`, `/v1/schema/observed`, `/v1/capabilities` | Agents grounding on the actual database |
 
-The strongest AI integration is `manjo validate` (or `POST /v1/validate`), which returns structured diagnostics carrying spans and fix hints. An agent can iterate *before* executing anything. Diagnostics are written to be actionable for both people and models (§8.11).
+`manjo validate` (or `POST /v1/validate`) returns structured diagnostics carrying spans and fix hints, so an agent can iterate *before* executing anything. Diagnostics are written to be actionable for both people and models (§8.11). **It is a repair aid, not the main integration.** It fixes queries that do not run. In one study, a validator changed the share of right answers by only −0.01 to +1.35 points, because most mistakes run and return the wrong rows ([report](research/ai-agents.md), question 1).
+
+What helps against those is worth more effort:
+
+- **exact graph operations** (`reach`, `shortest_path`), so that the model does not walk the graph itself;
+- **meaning in the schema:** what each type and direction stands for;
+- **explained empty results,** for example "0 rows in this direction, 14 in the other". No study has tested this as a database feature.
 
 ### 18.3 Where each capability belongs
 
@@ -1841,7 +1850,7 @@ The strongest AI integration is `manjo validate` (or `POST /v1/validate`), which
 | Protocol primitive | Anything with semantics or safety implications | query, write (with `dry_run`), validate, explain, reach, schema plan/apply |
 | SDK method | Idiomatic access to primitives; no new semantics | `db.query`, `db.write`, typed helpers that generate MQL |
 | CLI command | Human and script workflows, including offline administration | `manjo validate`, `manjo backup verify` |
-| MCP tool | Task-shaped access for agents, composed **only** from protocol primitives | `find_neighbors` builds visible MQL and calls `/v1/query` |
+| MCP tool | Task-shaped access for agents, composed **only** from protocol primitives | `reach` builds a visible request and calls the `reach` primitive |
 | Agent skill | Instructions and workflows; **no authority** | "How to review a migration plan safely" |
 
 If an MCP tool needs a capability the protocol lacks, the protocol gets it first.
@@ -1854,25 +1863,30 @@ The MCP adapter is part of the `manjo` binary. Its default transport is stdio, f
 
 | Profile | Required token role | Tools | Status |
 | --- | --- | --- | --- |
-| `read` | reader | `describe_schema`, `describe_type`, `observed_shape`, `validate_query`, `explain_query`, `run_read_query`, `get_node`, `get_edge`, `find_neighbors`, `reach`, `shortest_path`, `database_status` | **v0.1 (experimental)** |
+| `read` | reader | `describe_schema`, `find_nodes`, `run_read_query`, `reach`, `shortest_path` | **v0.1 (experimental)** |
 | `write` | writer | the read tools, plus `preview_write` and `apply_write` | **v0.2** |
 | `admin` | admin | `schema_diff`, `schema_plan`, `check_database`, `backup_create`, `backup_verify`, `inspect_metrics` | **v0.2** |
+
+**Five read tools to start with** (decided 2026-12-29). Many thin tools did worse than one query tool in one small test, and agents often skip optional tools. A query that fails returns the validator's diagnostics by itself. More tools, such as `explain_query` or `observed_shape`, come only if a measurement asks for them.
+
+**`find_nodes` finds a starting point.** An agent often does not know the exact key. The tool looks for a text in names, old names, and descriptions, and returns ranked **candidates** with what matched, never one silent choice: a perfect path from the wrong node is a convincing wrong answer. It needs a protocol primitive first (§18.3), whose RFC says which properties are searched. It starts as a scan within the budgets, so it stores nothing new (§12).
 
 **Both the profile and the token must allow an action.** The profile limits which tools are *offered*. The server enforces the token's role regardless of what the adapter does. The adapter refuses to start if its token's role is broader than the profile needs, unless `--allow-broader-token` is passed. Tokens should be per-agent, labeled, and short-lived (`manjo token create --role reader --label ci-agent --expires 7d`).
 
 **Rules for all tools:**
 
 - **Structured output.** Every tool declares an output schema and returns structured content [R3].
-- **Visible MQL.** Convenience tools such as `find_neighbors` return the MQL they generated, so the human can see it and learn from it.
-- **Truncation.** Results are bounded by row and byte limits that are smaller than the server limits, and are marked `truncated: true` with `has_more`. Nothing is ever silently cut.
-- **Untrusted data.** Stored strings are returned as JSON values inside structured content, never spliced into instruction text. Tool descriptions tell the model that values are untrusted data.
+- **Visible MQL.** A convenience tool that builds MQL returns it, so the human can see it and learn from it.
+- **Truncation.** Results are bounded by row and byte limits that are smaller than the server limits, and are marked `truncated: true` with `has_more`. Nothing is ever silently cut. An agent may never ask for the next page, so a cut result also gives the total, when that is cheap to know, and a hint for narrowing the query.
+- **Untrusted data.** Stored strings are returned as JSON values inside structured content, never spliced into instruction text. Tool descriptions tell the model that values are untrusted data. **This does not stop prompt injection, and a read-only profile does not stop theft:** a text in the graph can still talk an agent into passing on what it may read. The documentation says so openly, and advises a separate token with few rights for each agent, and no secrets in the graph.
 - **Annotations are hints, not security.** Tools are annotated with read-only, destructive, and idempotent hints. The MCP specification says clients must treat annotations from untrusted servers as untrusted [R3], so ManjoDB enforces safety on the server and never relies on annotations.
 
 **The write flow is preview, then apply:**
 
-1. `preview_write {mql, params}` runs validation and a **dry run** (§11.4). It returns the receipt the write would produce now (counts, created and removed object types, `require` outcomes), the explain plan, and a `proposal` token. The token is an HMAC over (normalized MQL, parameters, principal, expiry), valid for a short time (proposed 10 minutes).
-2. The host shows the preview to the human. The MCP specification recommends human confirmation for sensitive operations [R3]; that confirmation belongs to the host's UI.
-3. `apply_write {proposal, request_id}` executes **exactly** the previewed MQL and parameters. Any change requires a new preview. The real write re-validates everything and may legitimately fail if the state changed.
+1. `preview_write {mql, params}` runs validation and a **dry run** (§11.4). It returns the receipt the write would produce now (counts, created and removed object types, `require` outcomes), the explain plan, and a `proposal` token. The token is an HMAC over (normalized MQL, parameters, principal, expiry, and a digest of the effect), valid for a short time (proposed 10 minutes).
+2. The host shows the preview to the human. The MCP specification recommends human confirmation for sensitive operations [R3]. **A preview is not an approval:** an agent can call both tools by itself. For `remove` steps and for writes above a set size, `apply_write` therefore needs an approval that the agent cannot make, given outside the agent's connection. Its form is settled in an RFC before the write profile is built. Until it exists, the documentation says "preview" and never "approval".
+3. `apply_write {proposal}` executes **exactly** the previewed MQL and parameters. Any change requires a new preview. The real write re-validates everything and may legitimately fail if the state changed. **It is also refused if its effect would differ from the preview,** for example because it would now remove 40 edges instead of 3. The agent then gets a new preview.
+4. **The adapter makes the `request_id`,** and uses it again for every retry of the same proposal. A model may invent a new ID for the same write, and then a retry is not recognized.
 
 Additional write-profile restrictions:
 
@@ -1895,12 +1909,17 @@ ManjoDB ships skills in the Agent Skills format: a folder containing a `SKILL.md
 
 | Skill | Teaches | Status |
 | --- | --- | --- |
-| `manjodb-querying` | MQL semantics (direction, multiplicity, three-valued logic, pagination), the validate → explain → run loop, reading budget errors | v0.1 |
-| `manjodb-schema-design` | Modeling node and relationship types and endpoints, required versus optional, unique business keys, when *not* to use a graph | v0.1 |
-| `manjodb-migration-review` | Reading classified plans, the expand/contract pattern, never applying destructive steps without a human | v0.1 |
-| `manjodb-diagnostics` | `explain`/`profile`, hub fan-out, snapshot age, `check` output | v0.2 |
-| `manjodb-projection-sync` | The cursor-node pattern (§16.3), receipts, rebuilds | v0.2 |
-| `manjodb-backup-verification` | Creating, verifying, and restoring backups into new directories | v0.2 |
+| `manjodb-querying` | MQL semantics (direction, multiplicity, three-valued logic, pagination), finding the starting node, reading errors and budget refusals | v0.1 |
+
+**One short skill in v0.1** (decided 2026-12-29), tested with and without it (§18.7). In one study, 92 of 98 public skills had no significant effect, and some skills made strong models worse. The basics belong in the tool descriptions, which an agent always sees. The following stay ideas until a test shows that they help:
+
+| Skill | Teaches |
+| --- | --- |
+| `manjodb-schema-design` | Modeling node and relationship types and endpoints, required versus optional, unique business keys, when *not* to use a graph |
+| `manjodb-migration-review` | Reading classified plans, the expand/contract pattern, never applying destructive steps without a human |
+| `manjodb-diagnostics` | `explain`/`profile`, hub fan-out, snapshot age, `check` output |
+| `manjodb-projection-sync` | The cursor-node pattern (§16.3), receipts, rebuilds |
+| `manjodb-backup-verification` | Creating, verifying, and restoring backups into new directories |
 
 **A skill is instructions, not authority.** Skills contain no credentials and never assume broader roles. Each skill tells the agent to use the least-privileged profile.
 
@@ -1908,6 +1927,8 @@ ManjoDB ships skills in the Agent Skills format: a folder containing a `SKILL.md
 
 - `llms.txt` and `llms-full.txt` are generated from the documentation source, per release. They follow the llms.txt proposal [R8], which is a proposed convention, not a ratified standard.
 - Every docs page also has a Markdown twin.
+- **An MQL card:** the whole language on about 2,000 tokens, with examples. The MCP server offers it, and the documentation has it as a page. In one study, such a card took GPT-5 from 4.8% to 50.4% in a programming language it did not know.
+- **Effort goes into the Markdown pages and the card.** The `llms` files are generated and cost little, but few agents fetch them ([report](research/ai-agents.md), question 6 and §6).
 - Documentation is versioned: an agent must be able to fetch the docs for the server version it is talking to (capabilities report a `docs_url`).
 - Templates from `manjo init --agents` give projects an `AGENTS.md` snippet that points agents to `manjo validate` and the skills. AGENTS.md is a vendor-neutral convention [R7].
 
@@ -1918,7 +1939,9 @@ None of this substitutes for §18.2. Prose helps an agent find the contracts; th
 MQL has no pretraining corpus, so AI-readiness must be **measured**, not assumed.
 
 - Use the corpus task set (Appendix C3) with several current models from different vendors.
-- Compare three conditions: MQL with docs and skills; MQL plus validator loop (up to 3 iterations); and a semantically matched Cypher/GQL subset and recursive SQL, run on existing engines.
+- Compare three languages: MQL, a semantically matched Cypher/GQL subset, and recursive SQL, the last two run on existing engines.
+- **Give each the same help.** Every language gets a guide of the same length and quality, and the same number of repair attempts (up to 3). Otherwise a win shows only who had the better guide.
+- Run each language without a guide, with it, and with it and the skill. Add runs with graph tools only and no query language, to separate the language from the tools.
 - **Metrics:**
   - execution-result correctness against the reference evaluator;
   - direction and multiplicity errors;
@@ -2298,7 +2321,16 @@ flowchart LR
 3. the durable engine (M4) as far as paths: waves 4a to 4e, and 4g;
 4. a small read-only connection for AI agents, taken from M5;
 5. **the agent experiment:** agents answer the same questions with ManjoDB and with PostgreSQL, compared on right answers, mistakes, and cost. Its plan and pass mark are written before the first run;
-6. the rest of M4: retries over time, backup and restore, export and import, and the final report. It can be reconsidered if agents do no better than with PostgreSQL.
+6. the rest of M4: retries over time, backup and restore, export and import, and the final report. Whether it is worth building depends on whether ManjoDB will hold data that matters, and **not** on how agents do in the experiment.
+
+**What the experiment's plan must contain** (decided 2026-12-29; the design it starts from is in the [report](research/ai-agents.md), §4):
+
+- **PostgreSQL as strong as a careful team would make it,** with a guide, comments, the same name lookup, and general `reach` and `shortest_path` functions.
+- **ManjoDB's own tools on top of PostgreSQL.** Only this shows whether the database or the tools made a difference.
+- **Relate by Neo4j,** the closest competitor, in the cheap pilot. It joins the main run only if the pilot shows that it is worth it.
+- **81 new tasks** beside the 27 frozen ones, by people who do not know MQL. Only the new ones decide. The pilot may change their number, before anyone looks at who leads.
+- **Marks for better, worse, and undecided,** written before the main run. Undecided is a likely result, and no runs are added to change it.
+- **A budget that the owner approves** before any run. The middle estimate is about $1,190, without Relate.
 
 The rest of M2 (PostgreSQL baseline, SQL compiler spike) can be done at any point before the agent experiment, which needs the baseline. The studies with people, and the interviews and pilots, are postponed, not cancelled.
 
@@ -2314,7 +2346,7 @@ The rest of M2 (PostgreSQL baseline, SQL compiler spike) can be done at any poin
 - the TypeScript client and schema DSL, and the `manjo` CLI (§14);
 - import and export (§16);
 - backup, restore, and check (§17);
-- MCP read and skills (§18), labeled experimental;
+- MCP read with five tools, name lookup, and one skill (§18), labeled experimental;
 - security defaults (§19);
 - metrics and logs (§20).
 
@@ -2447,7 +2479,7 @@ The detailed track table follows.
 | **Managed single-node service** | Hosted ManjoDB | Control plane (accounts, provisioning, credentials, backups, metrics, billing) in conventional technology; tenant isolation; restore and deletion lifecycles; incident response | 1.0 + operations maturity |
 | **Partitioned / distributed graph** | Sharded database | Partitioning that preserves traversal locality; cross-shard traversal budgets; consistent snapshots across partitions; distributed transactions; rebalancing. **Multi-year research problems.** | Everything above |
 | **Analytics** | Analytical projections or export | Snapshot projections in CSR form, algorithm semantics (direction, weights, convergence), resource isolation from transactional work. Export to NetworkX/igraph/Parquet first. | Change feed or export |
-| **Vectors and hybrid retrieval** | — | Dimension and metric versioning, filtered ANN recall, delete consistency. Until then, external vector index plus ManjoDB for provenance (D6). | Demonstrated demand |
+| **Vectors and hybrid retrieval** | — | Dimension and metric versioning, filtered ANN recall, delete consistency. Until then, external vector index plus ManjoDB for provenance (D6). | **Marks set 2026-12-29.** On at least 160 real questions from two real catalogues, where the person did not give the key: if name lookup puts the right node in the top five for 90% or more, nothing is built. Below that, a recipe for an *external* index, if vectors add at least 10 points with the whole 95% interval above zero. Built-in vectors are considered only if, besides, two of three pilot teams refuse a second system for this reason |
 | **Temporal / versioned graphs** | — | Valid time versus transaction time, retention, `as of` semantics, storage cost | Demand; MVCC retention design |
 | **Performance backlog** | — | Packed adjacency, compression, SIMD predicates, neighborhood caches, Bloom filters, GPU. Each is undertaken **only** when a profile of a reference workload shows it is the bottleneck, with a semantic-equivalence test. | Profiles |
 | **Custom storage engine** | — | §10.7 | G-STORAGE evidence |
@@ -2829,7 +2861,7 @@ The same tasks are used for humans and LLMs, and live in `spec/corpus/tasks/`:
 
 ### C4. LLM authoring evaluation
 
-See §18.7. The protocol: models from at least three vendors; the same schema, docs, and skills context for each; zero-shot and few-shot conditions; a validator loop of up to three iterations; results scored by executing against `manjo-ref`. Unsafe proposals and direction errors are reported separately. Prompts, model identifiers, dates, and raw transcripts are published.
+See §18.7. The protocol: models from at least three vendors; the same schema and the same amount of help for each language; zero-shot and few-shot conditions; a validator loop of up to three iterations; results scored by executing against `manjo-ref`. Unsafe proposals and direction errors are reported separately. Prompts, model identifiers, dates, and raw transcripts are published.
 
 ### C5. Accessibility and international use
 
@@ -2991,8 +3023,10 @@ ManjoDB explains benefit grants. Billing and quota consumption stay in the trans
 
 **Model.**
 
-- `Entity {key}`, `Claim {text, status, observed_at_ms}`, `Source {locator, content_hash}`.
-- `Claim ABOUT Entity`, `Claim SUPPORTED_BY Source`.
+- `Entity {key}`, `Claim {text, status, observed_at_ms, valid_from_ms, valid_to_ms}`, `Source {locator, content_hash, origin}`.
+- `Claim ABOUT Entity`, `Claim SUPPORTED_BY Source`, `Claim REPLACES Claim`, `Claim CONTRADICTS Claim`.
+- **What is current is decided when a claim is written,** not when it is read: a new claim that replaces an old one points to it, and the old one's `status` and `valid_to_ms` change in the same write.
+- **`origin` names where a source's content first came from.** Three sources with one origin are one voice, not three.
 - Conflicting claims coexist. Large source bodies stay in object storage.
 
 ```mql
@@ -3001,9 +3035,35 @@ where entity.key = $entity_key
 follow entity through ABOUT from claim: Claim
 where claim.status = "active"
 follow claim through support: SUPPORTED_BY to source: Source
-show claim._id, claim.text, source.locator, support._id
+show claim._id, claim.text, source.locator, source.origin, support._id
 take 30
 ```
+
+**This query hides claims that have no source,** because a `follow` without a match removes the row. So it is never the only one. The second query lists all active claims:
+
+```mql
+find entity: Entity
+where entity.key = $entity_key
+follow entity through ABOUT from claim: Claim
+where claim.status = "active"
+show claim._id, claim.text, claim.valid_from_ms, claim.valid_to_ms
+take 30
+```
+
+Those that the first query lacks have no source, and the application says so. One query for this needs a test for absence (E4). The third shows where active claims disagree:
+
+```mql
+find entity: Entity
+where entity.key = $entity_key
+follow entity through ABOUT from claim: Claim
+where claim.status = "active"
+follow claim through conflict: CONTRADICTS to other: Claim
+where other.status = "active"
+show claim._id, claim.text, other._id, other.text, conflict._id
+take 30
+```
+
+When more than 30 claims are active, all pages are read before anything is called unsupported.
 
 **Rules.**
 

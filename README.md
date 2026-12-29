@@ -41,7 +41,7 @@ Write your own `.manjoql` file and run it the same way. A `write … end` block 
 
 | Path | What it is |
 | --- | --- |
-| [`ManjoDB-Grand-Plan.md`](ManjoDB-Grand-Plan.md) | The architecture plan (revision 4.17) |
+| [`ManjoDB-Grand-Plan.md`](ManjoDB-Grand-Plan.md) | The architecture plan (revision 4.18) |
 | [`research/`](research/) | Research notes: MQL syntax, repository structure, the competitive landscape, the scaling path, and adoption strategy |
 | [`crates/`](crates/) | Rust crates: the query language, the in-memory reference evaluator, and the storage interface with redb behind it, and a first graph layer on that; the other engine crates are placeholders |
 | [`editors/`](editors/) | VS Code, JetBrains, Zed, and Neovim plugins (placeholders) |
