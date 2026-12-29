@@ -61,6 +61,10 @@ The checklist of plan §25.3, with no extra numbers.
 - **2026-12-24, before any query was written.** For P1, a task may combine a fixed number of results in the application, such as counting rows or subtracting one list from another. Such tasks pass, and are reported separately ([reference tasks](../research/product-proof/reference-tasks.md)). The threshold is unchanged.
 - **2026-12-24, before any query was written.** The reference tasks (P1) and the invalid states (P3a) are frozen. For P1, answers are checked on the adversarial and small datasets now, and at medium scale on the engine (M4); fetching one result in pages counts as one request.
 - **2026-12-24, before any gate result.** G-PRODUCT no longer stands before M4; it stands before v0.1. The owner's aim for now is an experiment, which does not need the evidence of demand in P4 or the studies in P2. The gate is **postponed, not passed**, and no threshold changed. G-STORAGE still stands before M4.
+- **2026-12-29, after the results. G-STORAGE is approved with redb, and S8 is recorded as failed.** The results are in [`research/storage/gate.md`](../research/storage/gate.md); no threshold changed. redb passes every other measure. On S8, the p99 of a small write is 14 to 19 times that of a flush, and at most 3 were allowed. The owner's reasons to go on:
+  - LMDB, the only other candidate, fails S8 as badly on the same machine. Changing the substrate would not help.
+  - A flush takes 0.05 ms at p99 on that disk. The write itself takes about 1 ms at p99, and 100 writes per second leave no queue for an hour.
+  - The cost seems to lie in how much is stored for each write. The engine (M4) can work on that, and S8 is measured again when it does.
 
 ## 6. Open questions
 

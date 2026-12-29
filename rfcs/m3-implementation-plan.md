@@ -78,9 +78,9 @@ redb 5 is a major version, about three weeks old at the time of writing. If a fa
   - *Done,* in [`research/storage/layouts.md`](../research/storage/layouts.md). Blocks of 250 edges are clearly better, so they replace one key for each edge. Every value has a checksum. No degree counters, and no neighbor's type.
 - [x] **T12. Experiments 3 and 4:** bytes written for each change, with and without receipts and the commit log; file growth with long readers; the steady rate of 100 writes per second (gate S9, S11, S12).
   - *Done.* A small write puts about 100 KB on the disk, and 17 KB less without receipts and the log. The rest is in [`research/storage/gate.md`](../research/storage/gate.md).
-- [ ] **T13. The gate.** Run gate S1 (10,000 kills and 1,000 power cuts) and S2 to S12 on the reference machine. *Done when* a report with raw results is in `research/`, RFC-0001 has a frozen key layout, the losing adapter is deleted, and the owner has decided G-STORAGE.
+- [x] **T13. The gate.** Run gate S1 (10,000 kills and 1,000 power cuts) and S2 to S12 on the reference machine. *Done when* a report with raw results is in `research/`, RFC-0001 has a frozen key layout, the losing adapter is deleted, and the owner has decided G-STORAGE.
   - *Measured,* on GitHub's Linux machines with a local NVMe disk, so nothing was rented. redb passes all but S8. LMDB fails S8 too. The report is [`research/storage/gate.md`](../research/storage/gate.md).
-  - *Left:* the owner's decision on G-STORAGE. Then the layout is frozen, and the LMDB adapter is deleted.
+  - *Decided by the owner on 2026-12-29:* go on with redb, with S8 recorded as failed ([RFC-0006 §5](0006-gate-thresholds.md)). The layout is frozen, and the LMDB adapter is deleted. It is in the git history up to commit `f5aa6ed`.
 
 T1 to T8 need no rented machine. They answer the question that matters most: does it lose data?
 

@@ -4,7 +4,9 @@
 >
 > The architectural source of truth for ManjoDB: a single-node, graph-native database for applications that must answer *what is connected to what, and why*. This plan covers the product thesis, graph model, schema system, MQL, execution, storage, transactions, server protocol, SDKs, CLI, AI-native tooling, operations, testing, roadmap, and the research tracks that are deliberately *not* on the critical path.
 
-**Revision:** 4.15 — 2026-12-24. Revision 4.15 records that the project is for now an experiment, not a product: the durable engine no longer waits for the product gate, which moves to before v0.1, and an agent experiment follows the engine (§25.2, §26).
+**Revision:** 4.16 — 2026-12-29. Revision 4.16 records the end of the storage experiments: G-STORAGE is approved with redb, one of its twelve measures (S8) is recorded as failed, adjacency is stored in blocks, and every value has a checksum (§10.1, §10.3; [results](research/storage/gate.md)).
+
+Revision 4.15, 2026-12-24, records that the project is for now an experiment, not a product: the durable engine no longer waits for the product gate, which moves to before v0.1, and an agent experiment follows the engine (§25.2, §26).
 
 Revision 4.14, 2026-12-24, applies [RFC-0007](rfcs/0007-paths.md), paths: repeating patterns with an optional last step, a result for each position, returned properties, and a depth limit of 32 (§9.7, §9.8).
 
@@ -1096,6 +1098,8 @@ v0.1 instead builds the **graph layer** (encodings, adjacency, indexes, catalog,
 
 Mature graph and multi-model systems have taken this route. ManjoDB claims no particular performance from it.
 
+**Decided 2026-12-29: redb.** Experiments S1 to S4 compared it with LMDB ([results](research/storage/gate.md)). The rest of this section is the reasoning from before.
+
 **Substrate candidates** (selection by experiment S1, §10.6):
 
 | Candidate | Properties relevant here | Concerns to test |
@@ -1149,6 +1153,8 @@ Adjacency is the central design choice and an explicit experiment. The design un
 - **Cost:** three keys per edge (record plus two adjacency entries), and roughly O(log n) seek per expansion start.
 
 The packed alternative stores segmented adjacency blocks per `(node, dir, type)`, of size B. It makes scans of high-degree nodes faster, at the cost of rewriting a segment on update and of more complex code. It is adopted only if S2 shows a material gain on the reference workloads.
+
+**Adopted 2026-12-28,** with blocks of up to 250 edges ([RFC-0001 §6.5](rfcs/0001-model-ids-values-encodings.md)). Traversals became 3.6 times faster, files 16% smaller, and small writes no dearer ([results](research/storage/layouts.md)).
 
 ### 10.4 High-degree nodes
 
