@@ -68,7 +68,7 @@ crates/     manjo-core  manjo-mql  manjo-ref  manjo      seam:engine
 packages/   client  schema  embedded (experiment)        seam:typescript
 spec/       mql/ protocol/ schema-document/ corpus/
             conformance/ and the registries              seam:spec
-editors/    vscode  intellij  zed  neovim  tree-sitter-mql  seam:editors
+editors/    vscode  jetbrains  zed  neovim  tree-sitter-mql  seam:editors
 skills/                                                  seam:skills
 docs/                                                    seam:docs
 examples/   dependency-impact/  data-lineage/            scope:examples
