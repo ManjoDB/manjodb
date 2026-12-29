@@ -6,6 +6,9 @@
 //! manjo-lab measure <redb|lmdb> <folder> [--rounds n] [--seed n] [--out file.json]
 //! manjo-lab compare <file.json> <file.json>
 //! manjo-lab layouts <redb|lmdb> [--nodes n] [--highest n] [--only name]
+//! manjo-lab overhead <redb|lmdb> [--commits n]
+//! manjo-lab day <redb|lmdb> [--writes n]
+//! manjo-lab steady <redb|lmdb> <folder> [--seconds n] [--rate n] [--reader yes]
 //! ```
 //!
 //! `load` fills a store from a dataset and checks it. `--compare` also loads the
@@ -13,7 +16,9 @@
 //! neighbors with it. It takes much more memory. `shapes` makes the graph for
 //! gates S6 and S7. `measure` times a store that either of them kept. It adds a
 //! few thousand nodes to it. `compare` sets two results side by side.
-//! `layouts` compares ways to store the ends of edges.
+//! `layouts` compares ways to store the ends of edges. `overhead` and `day` are for
+//! gate S11: what receipts and the log add to a commit, and to the disk in a day.
+//! `steady` is for gates S9 and S12, on a store that `shapes` made.
 //!
 //! Run it with `cargo run --release -p manjo-lab --`.
 
@@ -22,6 +27,7 @@ mod load;
 mod measure;
 mod place;
 mod shapes;
+mod steady;
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -33,7 +39,10 @@ const USAGE: &str =
        manjo-lab shapes <redb|lmdb> <new-folder> [--nodes n] [--highest n]
        manjo-lab measure <redb|lmdb> <folder> [--rounds n] [--seed n] [--out file.json]
        manjo-lab compare <file.json> <file.json>
-       manjo-lab layouts <redb|lmdb> [--nodes n] [--highest n] [--only name]";
+       manjo-lab layouts <redb|lmdb> [--nodes n] [--highest n] [--only name]
+       manjo-lab overhead <redb|lmdb> [--commits n]
+       manjo-lab day <redb|lmdb> [--writes n]
+       manjo-lab steady <redb|lmdb> <folder> [--seconds n] [--rate n] [--reader yes]";
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -91,6 +100,23 @@ fn start(words: &[&str]) -> Result<String> {
             let nodes = nodes.unwrap_or("50000").parse()?;
             let highest = highest.unwrap_or("100000").parse()?;
             layouts::run(store.parse()?, nodes, highest, only)
+        }
+        ["overhead", store, options @ ..] => {
+            let [commits] = values(options, ["--commits"])?;
+            steady::overhead(store.parse()?, commits.unwrap_or("3000").parse()?)
+        }
+        ["day", store, options @ ..] => {
+            let [writes] = values(options, ["--writes"])?;
+            steady::day(store.parse()?, writes.unwrap_or("8640000").parse()?)
+        }
+        ["steady", store, folder, options @ ..] => {
+            let [seconds, rate, reader] = values(options, ["--seconds", "--rate", "--reader"])?;
+            let pace = steady::Pace {
+                seconds: seconds.unwrap_or("3600").parse()?,
+                rate: rate.unwrap_or("100").parse()?,
+                reader: reader == Some("yes"),
+            };
+            steady::run(store.parse()?, Path::new(folder), pace)
         }
         ["compare", first, second] => {
             let read = |file: &str| -> Result<serde_json::Value> {

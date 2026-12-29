@@ -5,7 +5,6 @@
 //! ends, as in RFC-0001.
 
 use std::hint::black_box;
-use std::path::Path;
 use std::time::Instant;
 
 use manjo_core::{CatalogId, NodeId};
@@ -13,7 +12,7 @@ use manjo_graph::layout::{Direction, adjacent, after};
 use manjo_graph::store::{self, Read, Store, Write};
 
 use crate::measure::percentile;
-use crate::place::{Dice, Job, Kind, Place, Result, open};
+use crate::place::{Dice, Job, Kind, Place, Result, open, used, written};
 use crate::shapes::{Shapes, sources};
 
 /// How the ends of edges are stored.
@@ -222,15 +221,6 @@ fn remove(layout: Layout, write: &mut impl Write, id: u64, edge: Edge) -> store:
     Ok(())
 }
 
-/// Bytes this process has given to the system to write.
-fn written() -> f64 {
-    let io = std::fs::read_to_string("/proc/self/io").unwrap_or_default();
-    let count = io.lines().find_map(|line| line.strip_prefix("wchar: "));
-    count
-        .and_then(|count| count.parse().ok())
-        .unwrap_or(f64::NAN)
-}
-
 /// Builds the graph of `shapes` in each layout, and measures it.
 pub fn run(kind: Kind, nodes: u64, highest: u64, only: Option<&str>) -> Result<String> {
     let mut lines = Vec::new();
@@ -257,17 +247,6 @@ pub fn run(kind: Kind, nodes: u64, highest: u64, only: Option<&str>) -> Result<S
         }
     }
     Ok(lines.join("\n"))
-}
-
-#[cfg(unix)]
-fn used(file: &Path) -> Result<f64> {
-    use std::os::unix::fs::MetadataExt as _;
-    Ok(std::fs::metadata(file)?.blocks() as f64 * 512.0)
-}
-
-#[cfg(not(unix))]
-fn used(file: &Path) -> Result<f64> {
-    Ok(std::fs::metadata(file)?.len() as f64)
 }
 
 struct Try {

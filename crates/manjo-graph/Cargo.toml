@@ -22,3 +22,5 @@ tags = ["seam:engine", "type:crate"]
 [features]
 # The tests every store must pass, for the crates that implement one.
 contract = []
+# Leaving out receipts or the log, to measure what they cost. Never for real data.
+lab = []

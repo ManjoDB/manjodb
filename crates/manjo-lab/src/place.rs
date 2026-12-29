@@ -102,6 +102,27 @@ impl Drop for Place {
     }
 }
 
+/// What a file takes on the disk. It may have holes.
+#[cfg(unix)]
+pub fn used(file: &Path) -> Result<f64> {
+    use std::os::unix::fs::MetadataExt as _;
+    Ok(std::fs::metadata(file)?.blocks() as f64 * 512.0)
+}
+
+#[cfg(not(unix))]
+pub fn used(file: &Path) -> Result<f64> {
+    Ok(std::fs::metadata(file)?.len() as f64)
+}
+
+/// Bytes this process has given to the system to write.
+pub fn written() -> f64 {
+    let io = std::fs::read_to_string("/proc/self/io").unwrap_or_default();
+    let count = io.lines().find_map(|line| line.strip_prefix("wchar: "));
+    count
+        .and_then(|count| count.parse().ok())
+        .unwrap_or(f64::NAN)
+}
+
 /// A small generator, so that a run can be repeated.
 #[derive(Clone, Debug)]
 pub struct Dice(pub u64);
