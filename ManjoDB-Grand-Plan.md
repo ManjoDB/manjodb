@@ -1928,7 +1928,7 @@ The core interfaces (protocol, CLI JSON, schema document, grammar, error registr
 
 | Channel | What ships | Requirements checked | Tier |
 | --- | --- | --- | --- |
-| GitHub Releases | Signed `manjo` binaries plus checksums | — | Official |
+| GitHub Releases | Signed `manjo` binaries plus checksums, and the install scripts below | — | Official |
 | npm | `@manjodb/client`, `@manjodb/schema` | Scope `@manjodb` claimed 2026-12-29 | Official |
 | Container registry (GHCR first) | `manjo` server image | — | Official |
 | crates.io | `manjo-engine` (embedded) | Name not taken on 2026-12-29; claimed by the first release | Official (unstable API pre-1.0) |
@@ -1941,10 +1941,24 @@ The core interfaces (protocol, CLI JSON, schema document, grammar, error registr
 | PyPI | `manjodb` client | Name not taken on 2026-12-29; claimed by the first release | Official from v0.2 if a maintainer exists |
 | Agent/IDE plugin marketplaces | Bundles of skills plus MCP configuration | Checked per marketplace before listing | Community / Experimental |
 
+**Installing `manjo`.** The main way is one line to paste, on every system, with no need to know or have Rust. It ships with v0.1.
+
+| Where | Script |
+| --- | --- |
+| macOS and Linux | `install.sh` |
+| Windows PowerShell | `install.ps1` |
+| Windows Command Prompt | `install.cmd`, which only calls `install.ps1` |
+
+- **Each script** finds the system and processor, downloads the right binary from GitHub Releases, and **stops if its checksum is wrong**. It installs for the current user without administrator rights, makes `manjo` available in new terminals, and says what it changed. On a system without a binary, it says so and changes nothing.
+- **Running it again updates** `manjo`; a given version can be asked for. Removing it is as simple, is documented, and never touches a database.
+- **The scripts are release files like the binaries**, and are tested in CI on every supported system: install, update, a damaged download, and removal. The page that shows the line also links to the script, so it can be read first.
+- **cargo-dist** can generate the shell and PowerShell scripts. It is tried before any is written by hand.
+- **No graphical installer for now.** On Windows it would need a code-signing certificate to avoid warnings. Homebrew and WinGet (v0.2+) cover much of the same need.
+
 **Rust crates.** crates.io has no organizations, and a name is claimed only by publishing under it, first come, first served. Its policy forbids holding a name for long without a working crate, and a published version is generally permanent. So no name is reserved early; if one is taken by then, another is chosen.
 
 - **With `manjo-engine`**, the crates it is built from must be published too: `manjo-core`, `manjo-mql`, `manjo-graph`, and the store adapter it uses. They are published only for that, and promise no stable API.
-- **`manjo`**, for `cargo install manjo`, is optional: the released binaries are the main way to get it. It waits for the agent experiment, because the syntax of MQL may still change.
+- **`manjo`**, for `cargo install manjo`, is optional, for Rust developers: the install scripts are the main way to get it. It waits for the agent experiment, because the syntax of MQL may still change.
 - **Never published:** test and measuring tools, such as `manjo-faults` and `manjo-lab`.
 - `publish = false` stays set for the whole workspace until the first release. After that, release-plz prepares each release as a pull request (RFC-0000 §8).
 
@@ -2291,6 +2305,7 @@ The rest of M2 (PostgreSQL baseline, SQL compiler spike) can be done at any poin
 - Corpus, differential, lifecycle (Appendix B), crash, power-loss, and conformance suites green on every listed platform.
 - Backup → restore → `check --full` → corpus-equivalence automated in CI and in release verification.
 - A published fault model (§11.3) and supported-platform list.
+- The install scripts work on every listed platform (§18.8).
 - Documentation matches the shipped capabilities exactly: every documented example executes in the docs build.
 - Known limitations are published, including single writer, no interactive remote transactions, single database per server, no fine-grained authorization, and export/import across format changes.
 - The usability-study and LLM-evaluation reports are published with their limitations.
