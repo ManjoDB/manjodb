@@ -4,37 +4,24 @@ use std::fmt;
 use std::io::{BufRead, BufReader, Read as _};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
+use crate::Dice;
 use crate::lazyfs::Disk;
 use crate::workload::{Mode, State, Work, check};
-use crate::{Candidate, Dice};
 
 /// The most kills before a job starts over with an empty store. Many stores live
 /// for only a few, so that making a new one is interrupted often enough.
 const KILLS_PER_STORE: u64 = 25;
-
-/// Held for writing while a program is started, and for reading while a store is
-/// open here. On Linux a new process has a copy of every open file for a moment,
-/// and so of the locks on them: a store closed just then still looks open.
-static STARTING: RwLock<()> = RwLock::new(());
-
-/// Starts a program while no store is open in this process.
-pub(crate) fn start(command: &mut Command) -> std::io::Result<Child> {
-    let _alone = STARTING.write().unwrap_or_else(PoisonError::into_inner);
-    command.spawn()
-}
 
 /// A run of kills.
 #[derive(Clone, Debug)]
 pub struct Settings {
     /// The `crash` program, which is run again as each child.
     pub program: PathBuf,
-    /// The store to test.
-    pub candidate: Candidate,
     /// How the children write.
     pub mode: Mode,
     /// What they write.
@@ -182,7 +169,7 @@ fn work(
                 None => {
                     let work = settings.work;
                     let state = || state.clone();
-                    patiently(|| check(settings.candidate, &store, seed, work, state(), reported))
+                    patiently(|| check(&store, seed, work, state(), reported))
                 }
             };
             let mut report = report.lock().unwrap();
@@ -235,7 +222,6 @@ fn live(
     let mut command = Command::new(&settings.program);
     command
         .arg("child")
-        .arg(settings.candidate.to_string())
         .arg(store)
         .arg(seed.to_string())
         .arg(settings.mode.to_string())
@@ -243,7 +229,7 @@ fn live(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = start(&mut command)?;
+    let mut child = command.spawn()?;
     let mut lines = BufReader::new(child.stdout.take().expect("it is piped"));
     let mut life = Life {
         ready: false,
@@ -298,9 +284,7 @@ fn live(
 pub(crate) fn patiently(check: impl Fn() -> Result<State, String>) -> Result<State, String> {
     let until = Instant::now() + Duration::from_secs(5);
     loop {
-        let open = STARTING.read().unwrap_or_else(PoisonError::into_inner);
         let checked = catch_unwind(AssertUnwindSafe(&check));
-        drop(open);
         let checked = checked.unwrap_or_else(|_| Err("checking it panicked".to_owned()));
         match checked {
             Err(problem) if problem.contains("already open") && Instant::now() < until => {
@@ -334,44 +318,31 @@ pub(crate) fn copy_folder(from: &Path, to: &Path) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
-    /// How often a store that was just closed still looks open, while other
-    /// threads start programs.
-    fn refused(name: &str, guarded: bool) -> (u32, u32) {
-        let folder = std::env::temp_dir().join(format!("manjo-{name}-{}", std::process::id()));
+    /// On Linux a new process has a copy of every open file for a moment, and so of
+    /// some kinds of lock. The checks here rely on redb's not being such a kind.
+    #[test]
+    fn a_closed_store_does_not_look_open_while_programs_start() {
+        let folder = std::env::temp_dir().join(format!("manjo-closed-{}", std::process::id()));
         let stop = AtomicBool::new(false);
-        let (mut tries, mut refused) = (0, 0);
+        let mut tries = 0;
         std::thread::scope(|scope| {
             for _ in 0..4 {
                 scope.spawn(|| {
                     while !stop.load(Ordering::SeqCst) {
-                        let mut program = Command::new("/bin/true");
-                        let started = match guarded {
-                            true => start(&mut program),
-                            false => program.spawn(),
-                        };
-                        started.unwrap().wait().unwrap();
+                        Command::new("/bin/true").status().unwrap();
                     }
                 });
             }
             let until = Instant::now() + Duration::from_secs(2);
-            while Instant::now() < until {
-                let _open = STARTING.read().unwrap();
+            let mut opened = Ok(());
+            while opened.is_ok() && Instant::now() < until {
                 tries += 1;
-                refused += u32::from(crate::open_lmdb(&folder).is_err());
+                opened = crate::open(&folder).map(drop);
             }
             stop.store(true, Ordering::SeqCst);
+            opened.unwrap();
         });
         std::fs::remove_dir_all(&folder).unwrap();
-        println!("{name}: {refused} of {tries} refused");
-        (tries, refused)
-    }
-
-    #[test]
-    fn a_closed_store_does_not_look_open() {
-        let (tries, refusals) = refused("guarded", true);
         assert!(tries > 20, "only {tries} tries");
-        assert_eq!(refusals, 0);
-        // Without the lock it does, or this test shows nothing.
-        assert!(refused("unguarded", false).1 > 0);
     }
 }

@@ -11,8 +11,8 @@ mod memory;
 
 pub use memory::Memory;
 
-/// The longest key every store takes. LMDB's limit is the lowest of the
-/// candidates; the longest key of RFC-0001 is 493 bytes.
+/// The longest key a store has to take. The longest key of RFC-0001 is 493 bytes,
+/// and some libraries take no more than this.
 pub const KEY_BYTES: usize = 511;
 
 /// Why a store could not do something.

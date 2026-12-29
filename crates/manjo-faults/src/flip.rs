@@ -1,7 +1,7 @@
 //! Flips one bit in copies of a store, and sees who notices.
 //!
-//! Neither store promises to: redb checks its checksums only when it repairs a
-//! file, and LMDB has none. So this measures what the graph layer must do itself.
+//! redb checks its checksums only when it repairs a file or is asked to. So in
+//! ordinary reads, the graph layer has to notice by itself.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -16,9 +16,9 @@ use manjo_graph::Graph;
 use manjo_graph::layout::{Direction, PropertyKey};
 use manjo_graph::store::{Read, Store};
 
-use crate::kill::{copy_folder, start};
+use crate::kill::copy_folder;
 use crate::workload::State;
-use crate::{Candidate, Dice, graph, open_lmdb, open_redb};
+use crate::{Dice, graph, open};
 
 /// Commits in the store that is damaged.
 const COMMITS: u64 = 60;
@@ -30,8 +30,6 @@ const PATIENCE: Duration = Duration::from_secs(20);
 pub struct Settings {
     /// The `crash` program, which is run again as each child.
     pub program: PathBuf,
-    /// The store to test.
-    pub candidate: Candidate,
     /// How many copies are damaged.
     pub flips: u32,
     /// How many children at once.
@@ -60,12 +58,7 @@ impl fmt::Display for Report {
     }
 }
 
-fn data(candidate: Candidate) -> &'static str {
-    match candidate {
-        Candidate::Redb => "data.redb",
-        Candidate::Lmdb => "data.mdb",
-    }
-}
+const DATA: &str = "data.redb";
 
 /// Damages copies of one store.
 ///
@@ -77,17 +70,17 @@ pub fn run(settings: &Settings) -> Result<Report, String> {
     let whole = settings.folder.join("whole");
     let child = |folder: &Path, end: &str| {
         let mut child = Command::new(&settings.program);
-        child.args(["flipped", &settings.candidate.to_string()]);
+        child.arg("flipped");
         child.arg(folder).arg(settings.seed.to_string()).arg(end);
         child.stdin(Stdio::null());
         child.stdout(Stdio::piped()).stderr(Stdio::null());
-        start(&mut child).map_err(text)
+        child.spawn().map_err(text)
     };
     let end = if settings.killed { "die" } else { "make" };
     child(&whole, end)?.wait().map_err(text)?;
     let look = if settings.verify { "verify" } else { "look" };
 
-    let bytes = std::fs::read(whole.join(data(settings.candidate))).map_err(text)?;
+    let bytes = std::fs::read(whole.join(DATA)).map_err(text)?;
     let next = AtomicU32::new(0);
     let report = Mutex::new(Report::default());
     let one = |number: u32| -> Result<String, String> {
@@ -106,7 +99,7 @@ pub fn run(settings: &Settings) -> Result<Report, String> {
             };
             bytes[at] ^= 1 << dice.roll(8);
         }
-        std::fs::write(copy.join(data(settings.candidate)), bytes).map_err(text)?;
+        std::fs::write(copy.join(DATA), bytes).map_err(text)?;
         let mut child = child(&copy, look)?;
         let until = Instant::now() + PATIENCE;
         let status = loop {
@@ -163,16 +156,13 @@ const HARMLESS: &str = "nothing changed that is in use";
 /// # Errors
 ///
 /// When the store cannot be made.
-pub fn child(candidate: Candidate, folder: &Path, seed: u64, what: &str) -> Result<(), String> {
+pub fn child(folder: &Path, seed: u64, what: &str) -> Result<(), String> {
     if matches!(what, "make" | "die") {
         let text = |error: manjo_graph::store::Error| error.to_string();
-        return match candidate {
-            Candidate::Redb => make(open_redb(folder).map_err(text)?, seed, what == "die"),
-            Candidate::Lmdb => make(open_lmdb(folder).map_err(text)?, seed, what == "die"),
-        };
+        return make(open(folder).map_err(text)?, seed, what == "die");
     }
-    if what == "verify" && candidate == Candidate::Redb {
-        let whole = redb::Database::open(folder.join(data(candidate)))
+    if what == "verify" {
+        let whole = redb::Database::open(folder.join(DATA))
             .map_err(|_| ())
             .and_then(|mut database| database.check_integrity().map_err(|_| ()));
         if whole != Ok(true) {
@@ -180,10 +170,7 @@ pub fn child(candidate: Candidate, folder: &Path, seed: u64, what: &str) -> Resu
             return Ok(());
         }
     }
-    let said = match candidate {
-        Candidate::Redb => open_redb(folder).map(|store| look(store, seed)),
-        Candidate::Lmdb => open_lmdb(folder).map(|store| look(store, seed)),
-    };
+    let said = open(folder).map(|store| look(store, seed));
     println!("{}", said.unwrap_or("the store notices, on opening"));
     Ok(())
 }

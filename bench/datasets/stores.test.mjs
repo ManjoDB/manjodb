@@ -22,7 +22,7 @@ test('each store holds the adversarial sets just as the evaluator does', { timeo
       ['d1', 'd2'].flatMap((app) => {
         const data = join(folder, app);
         write(app, 'adversarial', data);
-        return ['redb', 'lmdb'].map(async (store) => {
+        return ['redb'].map(async (store) => {
           const { stdout } = await run(lab, ['load', data, store, '--compare']);
           assert.match(stdout, /sound .*same as the reference evaluator/, `${app} ${store}`);
         });

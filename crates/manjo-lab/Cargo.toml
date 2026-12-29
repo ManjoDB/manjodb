@@ -13,7 +13,6 @@ workspace = true
 manjo-core.workspace = true
 manjo-graph = { workspace = true, features = ["lab"] }
 manjo-ref.workspace = true
-manjo-store-lmdb = { path = "../manjo-store-lmdb" }
 manjo-store-redb = { path = "../manjo-store-redb" }
 serde_json.workspace = true
 

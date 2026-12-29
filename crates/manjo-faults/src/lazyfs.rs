@@ -14,8 +14,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use crate::kill::start;
-
 /// A file that is there once the disk is.
 const MARK: &str = "mounted";
 
@@ -72,7 +70,7 @@ impl Disk {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        let process = start(&mut command)?;
+        let process = command.spawn()?;
         let mut mounted = Mounted {
             disk: self,
             process,
@@ -102,7 +100,7 @@ impl Drop for Mounted<'_> {
         // The name stays taken until then, even with nothing behind it.
         let mut unmount = Command::new("fusermount3");
         unmount.args(["-u", "-z"]).arg(&self.disk.seen);
-        let started = start(unmount.stderr(Stdio::null()));
+        let started = unmount.stderr(Stdio::null()).spawn();
         let _ = started.and_then(|mut process| process.wait());
     }
 }

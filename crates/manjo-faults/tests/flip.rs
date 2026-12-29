@@ -3,17 +3,15 @@
 
 use std::path::{Path, PathBuf};
 
-use manjo_faults::Candidate::{self, Lmdb, Redb};
 use manjo_faults::flip::{Report, Settings, run};
 
-fn flips(candidate: Candidate, verify: bool) -> Report {
+fn flips(verify: bool) -> Report {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join(env!("CARGO_PKG_NAME"))
-        .join(format!("flip-{candidate}-{verify}"));
+        .join(format!("flip-{verify}"));
     let _ = std::fs::remove_dir_all(&folder);
     let settings = Settings {
         program: PathBuf::from(env!("CARGO_BIN_EXE_crash")),
-        candidate,
         flips: 40,
         jobs: 2,
         seed: 1,
@@ -26,18 +24,16 @@ fn flips(candidate: Candidate, verify: bool) -> Report {
 
 #[test]
 fn damage_is_sorted_by_who_notices() {
-    for candidate in [Redb, Lmdb] {
-        let report = flips(candidate, false);
-        assert_eq!(report.0.values().sum::<u32>(), 40, "{report}");
-        assert!(report.0.len() > 1, "{report}");
-        // The checksums of the graph layer are for this.
-        assert!(!report.0.contains_key("nobody notices"), "{report}");
-    }
+    let report = flips(false);
+    assert_eq!(report.0.values().sum::<u32>(), 40, "{report}");
+    assert!(report.0.len() > 1, "{report}");
+    // The checksums of the graph layer are for this.
+    assert!(!report.0.contains_key("nobody notices"), "{report}");
 }
 
 #[test]
 fn redb_finds_damage_when_it_is_asked_to() {
-    let report = flips(Redb, true);
+    let report = flips(true);
     let answers: Vec<&String> = report.0.keys().collect();
     assert!(answers.iter().any(|a| a.contains("asked")), "{report}");
     assert!(
