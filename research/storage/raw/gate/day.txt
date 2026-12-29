@@ -1,0 +1,1 @@
+8640000 receipts and log entries take 3.91 GiB, 486 bytes each; S11 allows 20 GiB for 8640000 (429 s)

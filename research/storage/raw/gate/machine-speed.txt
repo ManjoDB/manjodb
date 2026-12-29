@@ -1,0 +1,16 @@
+model name	: Intel(R) Xeon(R) 6975P-C
+               total        used        free      shared  buff/cache   available
+Mem:           15700        1278       13118          43        1637       14422
+Swap:           3071           0        3071
+NAME           SIZE MODEL                            TRAN   MOUNTPOINTS
+loop0           74M                                         /snap/core22/3177
+loop1         32.5M                                         /snap/snapd/28332
+zram0            3G                                         [SWAP]
+nvme0n1        150G Amazon Elastic Block Store       nvme   
+├─nvme0n1p1  148.9G                                  nvme   
+│ └─cow-root 148.9G                                         /
+├─nvme0n1p13  1023M                                  nvme   /boot
+├─nvme0n1p14     4M                                  nvme   
+└─nvme0n1p15   106M                                  nvme   /boot/efi
+nvme1n1      220.7G Amazon EC2 NVMe Instance Storage nvme   
+└─cow-root   148.9G                                         /

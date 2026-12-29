@@ -1,0 +1,14 @@
+                       samples     p50 µs     p95 µs     p99 µs  rounds apart  gate
+lookup                   20000       3.52       4.37       5.26  1.06 / 1.04   S2: at most 5 ms, passes
+hop                       5000       7.93      22.35      47.12  1.07 / 1.06   S3: at most 10 ms, passes
+traverse 10000             500     552.99    1277.42    1754.32  1.04 / 1.05   S4: at most 100 ms, passes
+traverse 100000            300    5467.33   11450.82   18877.72  1.02 / 1.01   S5: at most 1000 ms, passes
+write                     2000     300.26     954.09     981.05  1.06 / 1.04   S8: 18.71 times, at most 3, FAILS
+flush                     2000      35.03      43.68      52.42  1.02 / 1.74   
+                       samples     p50 µs     p95 µs     p99 µs  rounds apart  gate
+lookup                   20000       3.55       4.39       5.22  1.04 / 1.04   S2: at most 5 ms, passes
+hop                       5000       7.85      22.11      44.57  1.08 / 1.07   S3: at most 10 ms, passes
+traverse 10000             500     565.13    1248.30    1710.13  1.03 / 1.08   S4: at most 100 ms, passes
+traverse 100000            300    5293.87   13344.91   15436.05  1.03 / 1.15   S5: at most 1000 ms, passes
+write                     2000     315.23     684.94     943.44  1.12 / 1.12   S8: 14.01 times, at most 3, FAILS
+flush                     2000      36.33      54.15      67.33  1.20 / 1.78   

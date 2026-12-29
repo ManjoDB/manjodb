@@ -1,0 +1,1 @@
+redb honest graph: 10000 kills, 378523 commits, 53 kills while opening, 4151 just after a commit, 0 failures, 245 s

@@ -1,0 +1,12 @@
+                          p50 µs    p95 µs    p99 µs  KB written
+neither                    616.3     661.1     726.3        86.6
+receipts                   680.3     737.4     792.1        95.1
+log                        677.3     719.6     770.8        94.8
+both                       742.0     797.9     859.2       103.3
+both add 21% to the mean and 20% to the median; S11 allows 25%
+                          p50 µs    p95 µs    p99 µs  KB written
+neither                    642.3     672.4     723.4        86.6
+receipts                   706.7     740.3     794.5        95.1
+log                        677.4     718.3     750.4        94.8
+both                       742.1     796.7     840.3       103.3
+both add 18% to the mean and 16% to the median; S11 allows 25%
