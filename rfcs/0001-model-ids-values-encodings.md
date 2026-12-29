@@ -7,7 +7,7 @@
 
 Every crate from `manjo-core` to `manjo-graph` needs to agree on what an ID, a value, and a stored record look like. This RFC fixes them to the byte, so that the storage experiments (M3) measure one well-defined layout.
 
-The layout is **a candidate until G-STORAGE**. Experiments S1 and S2 may change it; after that gate it is frozen for v0.1.
+The layout was a candidate until G-STORAGE, and experiment S2 changed it. **It is frozen for v0.1 since 2026-12-29** (§14).
 
 **Non-goals:** choosing the substrate; MQL semantics (RFC-0002); the schema document (RFC-0003); commit, receipts, and retention behaviour (RFC-0004); wire values (RFC-0005).
 
@@ -156,7 +156,7 @@ The string form is self-delimiting and keeps code-point order, including strings
 
 **Unique indexes use the same key as equality indexes**, with the node ID in it (plan §12). Constraints are checked at the end of the document, so two nodes may briefly hold one value. At that check, a unique index must hold at most one node per value. Before it, a `by` step that matches two nodes fails (plan §8.9).
 
-**Size limit.** An indexed or unique value must encode to **at most 480 bytes**; a longer one fails the write with `value_too_long_for_index`. One candidate substrate, LMDB, limits keys to 511 bytes unless built otherwise. Unindexed strings keep the 64 KiB limit.
+**Size limit.** An indexed or unique value must encode to **at most 480 bytes**; a longer one fails the write with `value_too_long_for_index`. Some substrates limit keys to 511 bytes, and the longest key here has 493. Unindexed strings keep the 64 KiB limit.
 
 ## 8. Examples
 
@@ -229,3 +229,4 @@ For `manjo-core` (M1.1) and `manjo-graph` (M3.3):
 ## 14. Changes
 
 - **2026-12-28, after experiment S2** ([layouts](../research/storage/layouts.md)). Values have a checksum. Adjacency is stored in blocks rather than one entry per edge. There are no degree counters: counting 100,000 edges in blocks takes about 0.05 ms. `format` stays 0, because the layout is not frozen before G-STORAGE.
+- **2026-12-29, G-STORAGE.** The key layout and the value formats are frozen for v0.1, on redb. `format` becomes 1 with the first engine that stores the catalog (§6.2), because a store without one cannot be read by itself. A store with `format` 0 is a prototype and is not carried over.

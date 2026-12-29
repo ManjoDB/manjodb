@@ -1,6 +1,6 @@
 # ManjoDB core: the grand implementation plan
 
-**Status:** proposed, 2026-12-13. **Spec:** [`ManjoDB-Grand-Plan.md`](ManjoDB-Grand-Plan.md) (revision 4.15); section numbers below (§) refer to it. **Informed by:** every note in [`research/`](research/).
+**Status:** proposed, 2026-12-13. **Spec:** [`ManjoDB-Grand-Plan.md`](ManjoDB-Grand-Plan.md) (revision 4.16); section numbers below (§) refer to it. **Informed by:** every note in [`research/`](research/).
 
 This plan says in what order the core gets built, what proves each step, and where it can change course. It does not restate the semantics: the spec owns them. It is not a task list either: each stage gets its own task-level plan when it starts (see [Plans to write](#10-plans-to-write)).
 
@@ -130,6 +130,8 @@ M1 and M3 run side by side: they share only the value encodings. M4 waits for G-
 M2.5 is the one part that code cannot do. It was postponed on 2026-12-24, and G-PRODUCT cannot pass without it.
 
 ### M3 — Storage experiments
+
+**Done 2026-12-29:** redb, with adjacency in blocks and a checksum in each value ([results](research/storage/gate.md)). The table below is what was planned.
 
 **Question:** which substrate and key layout, at what cost?
 
