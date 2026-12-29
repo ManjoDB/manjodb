@@ -1,6 +1,6 @@
 # Research note: the competitive landscape
 
-**Date:** 2026-11-15. **Status:** research input for the product gate (plan §26) and for positioning. **Relates to:** `ManjoDB-Grand-Plan.md` §1.5, §8.12, §23, §29; `research/scaling-path.md`; `research/developer-adoption-strategy.md`.
+**Date:** 2026-11-15; §4.5 updated 2026-12-29. **Status:** research input for the product gate (plan §26) and for positioning. **Relates to:** `ManjoDB-Grand-Plan.md` §1.5, §8.12, §23, §29; `research/scaling-path.md`; `research/developer-adoption-strategy.md`.
 
 > **Update, 2026-12-13.** Neo4j has since declared the Infinigraph Edition, property sharding included, [generally available](https://neo4j.com/blog/graph-database/infinigraph-is-generally-available/) (the post's byline and metadata give different dates, January and June 2026), so the "early access" wording below is out of date. The announcement does not say whether the shard count is still fixed.
 
@@ -97,7 +97,9 @@ The Linked Data Benchmark Council (LDBC) publishes the Social Network Benchmark 
 
 ### 4.5 AI positioning is crowded
 
-SurrealDB 3.0 markets agent memory and "context graphs" [C18]; FalkorDB markets GraphRAG [C12]; ArcadeDB is listed as an MCP server in at least one directory [C10]; Neo4j markets vectors in the graph [C8]. **Implication:** "AI-native" is table stakes. ManjoDB's defensible AI angle is *safety and verifiability* (validate loop, preview then apply, scoped tokens, no bypass), which is a claim that has to be demonstrated, not asserted (plan §18).
+SurrealDB 3.0 markets agent memory and "context graphs" [C18]; FalkorDB markets GraphRAG [C12]; ArcadeDB is listed as an MCP server in at least one directory [C10]; Neo4j markets vectors in the graph [C8]. **Implication:** "AI-native" is table stakes. **Update, 2026-12-29: Relate by Neo4j** is the closest competitor. It is an embedded graph database in Rust under Apache-2.0, launched on 2026-11-11 ([Neo4j](https://neo4j.com/blog/agentic-ai/meet-relate-by-neo4j-an-embedded-database-for-ai-agents/), [repository](https://github.com/relatedb/relate)). Its documentation lists an MCP server, a read-only mode, limits, structured errors, skills, vector search, and Cypher. By its [own list of limits](https://relatedb.ai/docs/reference/limitations.md), the graph must fit in memory, one process writes, and there are no users or roles. We have not run it.
+
+So a validator, limits, scoped access, and structured errors no longer set ManjoDB apart. **Three things may, and none is proven yet:** a strict schema that is always on, answers that show their path, and a preview that is tied to a safe write. The agent experiment (plan §25.2) measures right answers and silent wrong ones, which the first two should improve. The evidence is in [`ai-agents.md`](ai-agents.md).
 
 ### 4.6 The default database is PostgreSQL
 
