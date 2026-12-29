@@ -7,7 +7,7 @@
 
 Every crate from `manjo-core` to `manjo-graph` needs to agree on what an ID, a value, and a stored record look like. This RFC fixes them to the byte, so that the storage experiments (M3) measure one well-defined layout.
 
-The layout was a candidate until G-STORAGE, and experiment S2 changed it. **It is frozen for v0.1 since 2026-12-29** (§14).
+The layout was a candidate until G-STORAGE, and experiment S2 changed it. **It is frozen for v0.1 since 2026-12-29,** except for the additions named in §14.
 
 **Non-goals:** choosing the substrate; MQL semantics (RFC-0002); the schema document (RFC-0003); commit, receipts, and retention behaviour (RFC-0004); wire values (RFC-0005).
 
@@ -230,3 +230,4 @@ For `manjo-core` (M1.1) and `manjo-graph` (M3.3):
 
 - **2026-12-28, after experiment S2** ([layouts](../research/storage/layouts.md)). Values have a checksum. Adjacency is stored in blocks rather than one entry per edge. There are no degree counters: counting 100,000 edges in blocks takes about 0.05 ms. `format` stays 0, because the layout is not frozen before G-STORAGE.
 - **2026-12-29, G-STORAGE.** The key layout and the value formats are frozen for v0.1, on redb. `format` becomes 1 with the first engine that stores the catalog (§6.2), because a store without one cannot be read by itself. A store with `format` 0 is a prototype and is not carried over.
+- **2026-12-29, what may still be added.** The owner allows the additions of task T2 in the [M4 plan](m4-implementation-plan.md) before `format` becomes 1: a timeline ID for a restored database, an ID for each index in the catalog, and a limit on the size of a migration's log entry. How nodes, edges, properties, and values are stored does not change.
