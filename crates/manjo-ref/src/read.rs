@@ -160,7 +160,7 @@ impl Query<'_> {
         let mut examined = 0;
         for op in &plan.ops {
             match op {
-                Op::Filter(expr) => {
+                Op::Filter { expr, .. } => {
                     limits.in_time(plan.span)?;
                     records.retain(|record| self.truth(record, expr).is_true());
                 }
@@ -345,7 +345,7 @@ fn position(record: &Record, plan: &ReadPlan) -> Vec<u64> {
     };
     let edges = plan.ops.iter().filter_map(|op| match op {
         Op::Expand { edge, .. } => Some(id(*edge)),
-        Op::Filter(_) => None,
+        Op::Filter { .. } => None,
     });
     std::iter::once(id(0)).chain(edges).collect()
 }

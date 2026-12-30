@@ -68,6 +68,12 @@ pub struct Options {
     pub write_time: Duration,
     /// How many objects a write document may create, change, or remove.
     pub changed_objects: usize,
+    /// How long a read may run.
+    pub read_time: Duration,
+    /// How many edges a read may look at, whether or not they match.
+    pub examined_edges: u64,
+    /// How large the rows of a read may be, as compact JSON.
+    pub output_bytes: usize,
     /// Where the time comes from.
     pub clock: Clock,
 }
@@ -78,6 +84,9 @@ impl Default for Options {
             writer_wait: Duration::from_secs(5),
             write_time: Duration::from_secs(5),
             changed_objects: 10_000,
+            read_time: Duration::from_secs(10),
+            examined_edges: 100_000,
+            output_bytes: 10 << 20,
             clock: Clock::default(),
         }
     }

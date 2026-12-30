@@ -26,7 +26,7 @@ pub use migrate::Limits;
 /// The layout this code reads and writes. 0 was a prototype.
 const FORMAT: u32 = 1;
 /// The most an indexed value may take in its ordered form (RFC-0001 §7).
-const INDEXED_BYTES: usize = 480;
+pub const INDEXED_BYTES: usize = 480;
 
 /// A node or an edge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -276,6 +276,32 @@ pub(crate) fn sides(record: &EdgeRecord) -> [(Side, NodeId); 2] {
     ]
 }
 
+/// Where a list of nodes starts, whose keys end in the ID of the node.
+fn starting(prefix: &[u8], from: Option<NodeId>) -> Vec<u8> {
+    let mut start = prefix.to_vec();
+    start.extend(from.iter().flat_map(|node| node.get().to_be_bytes()));
+    start
+}
+
+/// The start of the keys of a node's blocks, and the key where to begin.
+fn blocks(
+    node: NodeId,
+    direction: Direction,
+    type_id: CatalogId,
+    from: Option<EdgeId>,
+) -> (Vec<u8>, Vec<u8>) {
+    let prefix = layout::adjacent(node, Some((direction, Some(type_id))));
+    // A block is named after its last edge.
+    let block = |last| Key::Block {
+        node,
+        direction,
+        type_id,
+        last: Some(last),
+    };
+    let start = from.map_or_else(|| prefix.clone(), |edge| block(edge).encode());
+    (prefix, start)
+}
+
 /// The nodes that hold a value in an index.
 fn holders<'r, R: Read>(
     read: &'r R,
@@ -489,6 +515,31 @@ impl<S: Store> Graph<S> {
         })
     }
 
+    /// Runs `work` and everything a commit checks and writes, and then undoes it all.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Graph::write_unrecorded`].
+    pub fn dry_run<T, E: From<Error>>(
+        &self,
+        request: &Request,
+        work: impl FnOnce(&mut Transaction<'_, S::Writer<'_>>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let mut kept = None;
+        let undone = self.run(|transaction| -> Result<Done<()>, E> {
+            let done = work(transaction)?;
+            transaction.commit(request)?;
+            kept = Some(done);
+            // Any error undoes it. Nobody sees this one.
+            Err(Error::Conflict.into())
+        });
+        match (kept, undone) {
+            (Some(done), _) => Ok(done),
+            (None, Err(error)) => Err(error),
+            (None, Ok(())) => unreachable!("it never commits"),
+        }
+    }
+
     fn run<T, E: From<Error>>(
         &self,
         work: impl FnOnce(&mut Transaction<'_, S::Writer<'_>>) -> Result<Done<T>, E>,
@@ -594,6 +645,13 @@ impl<R: Read> Snapshot<R> {
         number(&self.read, "commit_seq")
     }
 
+    /// The ID of the database.
+    pub fn database(&self) -> Result<[u8; 16]> {
+        let bytes = sum::get(&self.read, &meta("database_uuid"))?;
+        let id = bytes.and_then(|bytes| bytes.as_ref().strip_prefix(EMPTY)?.try_into().ok());
+        id.ok_or_else(|| Error::Corrupt("the ID of the database".to_owned()))
+    }
+
     /// The highest node ID given out so far, or 0. The node may be gone.
     pub fn highest_node(&self) -> Result<u64> {
         Ok(number(&self.read, "next_node_id")?.saturating_sub(1))
@@ -641,11 +699,20 @@ impl<R: Read> Snapshot<R> {
         direction: Direction,
         type_id: CatalogId,
     ) -> Result<impl Iterator<Item = Result<(EdgeId, NodeId)>> + use<'_, R>> {
-        let entries = scan(
-            &self.read,
-            &layout::adjacent(node, Some((direction, Some(type_id)))),
-        )?;
-        Ok(entries.flat_map(|entry| {
+        self.neighbors_from(node, direction, type_id, None)
+    }
+
+    /// The same, from this edge on. What comes before it is mostly not read.
+    pub fn neighbors_from(
+        &self,
+        node: NodeId,
+        direction: Direction,
+        type_id: CatalogId,
+        from: Option<EdgeId>,
+    ) -> Result<impl Iterator<Item = Result<(EdgeId, NodeId)>> + use<'_, R>> {
+        let (prefix, start) = blocks(node, direction, type_id, from);
+        let entries = scan_from(&self.read, &prefix, &start)?;
+        let ends = entries.flat_map(|entry| {
             let block = entry.and_then(|(key, bytes)| {
                 let ends = decode_block(bytes.as_ref());
                 ends.map_err(|_| Error::Corrupt(format!("the block {key:?}")))
@@ -655,7 +722,41 @@ impl<R: Read> Snapshot<R> {
                 Err(error) => (Vec::new(), Some(Err(error))),
             };
             ends.into_iter().map(Ok).chain(error)
-        }))
+        });
+        Ok(ends.skip_while(move |end| matches!(end, Ok((edge, _)) if Some(*edge) < from)))
+    }
+
+    /// How many edges [`Snapshot::neighbors_from`] would give. It reads the blocks
+    /// and not the edges in them, and stops once it is sure of more than `most`.
+    pub fn degree_from(
+        &self,
+        node: NodeId,
+        direction: Direction,
+        type_id: CatalogId,
+        from: Option<EdgeId>,
+        most: u64,
+    ) -> Result<u64> {
+        let (prefix, start) = blocks(node, direction, type_id, from);
+        let mut count = 0;
+        for entry in scan_from(&self.read, &prefix, &start)? {
+            let (key, bytes) = entry?;
+            let ends = layout::block_length(bytes.as_ref());
+            let ends = ends.map_err(|_| Error::Corrupt(format!("the block {key:?}")))?;
+            // The cursor can be anywhere in the first block.
+            let first = count == 0 && from.is_some();
+            count += match first {
+                true => {
+                    let ends = decode_block(bytes.as_ref());
+                    let ends = ends.map_err(|_| Error::Corrupt(format!("the block {key:?}")))?;
+                    ends.iter().filter(|(edge, _)| Some(*edge) >= from).count() as u64
+                }
+                false => ends as u64,
+            };
+            if count > most {
+                break;
+            }
+        }
+        Ok(count)
     }
 
     /// The nodes of a type, by ID.
@@ -663,7 +764,17 @@ impl<R: Read> Snapshot<R> {
         &self,
         type_id: CatalogId,
     ) -> Result<impl Iterator<Item = Result<NodeId>> + use<'_, R>> {
-        let entries = scan(&self.read, &layout::members(type_id))?;
+        self.members_from(type_id, None)
+    }
+
+    /// The same, from this node on.
+    pub fn members_from(
+        &self,
+        type_id: CatalogId,
+        from: Option<NodeId>,
+    ) -> Result<impl Iterator<Item = Result<NodeId>> + use<'_, R>> {
+        let prefix = layout::members(type_id);
+        let entries = scan_from(&self.read, &prefix, &starting(&prefix, from))?;
         Ok(entries.map(|entry| match entry?.0 {
             Key::Member { node, .. } => Ok(node),
             _ => Err(Error::Corrupt("a membership entry".to_owned())),
@@ -678,6 +789,25 @@ impl<R: Read> Snapshot<R> {
         let index = self.schema.rules.index_on(property);
         let index = index.ok_or(Error::NotAllowed)?;
         holders(&self.read, index, &ordered)?.next().transpose()
+    }
+
+    /// The nodes that hold this value of an indexed property, by ID, from this one
+    /// on. A property without an index is [`Error::NotAllowed`].
+    pub fn holders_from(
+        &self,
+        property: CatalogId,
+        value: &Value,
+        from: Option<NodeId>,
+    ) -> Result<impl Iterator<Item = Result<NodeId>> + use<'_, R>> {
+        let mut ordered = Vec::new();
+        encode_ordered(value, &mut ordered);
+        let index = self.schema.rules.index_on(property);
+        let prefix = layout::indexed(index.ok_or(Error::NotAllowed)?, &ordered);
+        let entries = scan_from(&self.read, &prefix, &starting(&prefix, from))?;
+        Ok(entries.map(|entry| match entry?.0 {
+            Key::Index { node, .. } => Ok(node),
+            _ => Err(Error::Corrupt("an index entry".to_owned())),
+        }))
     }
 
     /// What became of a request.

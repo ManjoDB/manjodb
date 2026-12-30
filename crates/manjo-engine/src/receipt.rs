@@ -31,11 +31,11 @@ pub struct Created {
 /// What a write did. Asking again with the same request ID gives the same receipt.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Receipt {
-    /// The ID of the request.
-    pub request_id: String,
+    /// The ID of the request. `None` for a dry run, which nobody can ask for again.
+    pub request_id: Option<String>,
     /// The number of the latest commit that changed something: this one, unless it
-    /// changed nothing.
-    pub commit_seq: u64,
+    /// changed nothing. `None` for a dry run.
+    pub commit_seq: Option<u64>,
     /// The epoch of the schema that the write ran against.
     pub catalog_epoch: u64,
     /// The node types that have something to report.
@@ -55,6 +55,11 @@ const NODE: u8 = 0;
 const EDGE: u8 = 1;
 
 impl Receipt {
+    /// Whether nothing was kept. The IDs in it may later belong to other objects.
+    pub fn is_dry_run(&self) -> bool {
+        self.request_id.is_none()
+    }
+
     /// The `counts` object: only types with something to report.
     pub fn counts_json(&self) -> Json {
         let mut counts = Map::new();
@@ -89,17 +94,23 @@ impl Receipt {
             let kind = if made.is_edge { "edge" } else { "node" };
             json!({"alias": made.alias, "kind": kind, "id": made.id.to_string()})
         });
-        json!({
-            "request_id": self.request_id,
-            "commit_outcome": "committed",
-            "dry_run": false,
-            "ids_provisional": false,
-            "commit_seq": number(self.commit_seq),
+        let dry = self.is_dry_run();
+        let mut body = json!({
+            "commit_outcome": if dry { "not_committed" } else { "committed" },
+            "dry_run": dry,
+            "ids_provisional": dry,
             "catalog_epoch": number(self.catalog_epoch),
             "counts": self.counts_json(),
             "created": created.collect::<Vec<_>>(),
             "row": self.row_json(),
-        })
+        });
+        if let Some(id) = &self.request_id {
+            body["request_id"] = json!(id);
+        }
+        if let Some(commit_seq) = self.commit_seq {
+            body["commit_seq"] = number(commit_seq);
+        }
+        body
     }
 
     /// The stored body: all but the request ID and the commit.
@@ -185,8 +196,8 @@ impl Receipt {
         }
         match input.0 {
             [] => Ok(Self {
-                request_id: String::new(),
-                commit_seq: 0,
+                request_id: None,
+                commit_seq: None,
                 catalog_epoch,
                 nodes,
                 edges,
@@ -240,8 +251,8 @@ mod tests {
             removed,
         };
         Receipt {
-            request_id: String::new(),
-            commit_seq: 0,
+            request_id: None,
+            commit_seq: None,
             catalog_epoch: 3,
             nodes: [("T".to_owned(), counts(1, 0, 0))].into(),
             edges: [("R".to_owned(), counts(0, 2, 5))].into(),

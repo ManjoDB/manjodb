@@ -541,6 +541,19 @@ pub fn encode_block(ends: &[(EdgeId, NodeId)]) -> Vec<u8> {
     out
 }
 
+/// How many ends a block has, without reading them.
+///
+/// # Errors
+///
+/// For bytes that cannot be a block.
+pub fn block_length(bytes: &[u8]) -> Result<usize> {
+    let ends = Input::value(bytes)?.0.len();
+    match ends % 16 == 0 && (16..=BLOCK * 16).contains(&ends) {
+        true => Ok(ends / 16),
+        false => Err(Corrupt),
+    }
+}
+
 /// Reads a block.
 ///
 /// # Errors

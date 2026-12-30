@@ -605,11 +605,21 @@ impl Binder<'_> {
         let mut ops = Vec::with_capacity(read.clauses.len());
         for clause in &read.clauses {
             ops.push(match clause {
-                Clause::Where(predicate) => Op::Filter(self.expr(predicate)?),
+                Clause::Where(predicate) => Op::Filter {
+                    expr: self.expr(predicate)?,
+                    span: predicate.span(),
+                },
                 Clause::Follow(follow) => self.follow(follow)?,
             });
         }
         let columns = self.columns(&read.fields)?;
+        let written = |field: Option<&Field>| {
+            let field = field?;
+            let last = field.rename.as_ref().unwrap_or(&field.property.property);
+            Some((field.property.alias.span.start, last.span.end))
+        };
+        let start = written(read.fields.first()).map_or(0, |(start, _)| start);
+        let end = written(read.fields.last()).map_or(0, |(_, end)| end);
         let mut limit = DEFAULT_TAKE;
         let mut after = None;
         if let Some(take) = &read.take {
@@ -623,7 +633,9 @@ impl Binder<'_> {
             ops,
             distinct: read.distinct,
             columns,
+            show: Span { start, end },
             limit,
+            take: read.take.as_ref().map(|take| take.span),
             after,
         })
     }

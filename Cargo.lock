@@ -264,6 +264,7 @@ dependencies = [
  "manjo-ref",
  "manjo-store-redb",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

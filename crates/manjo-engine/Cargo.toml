@@ -16,6 +16,7 @@ manjo-graph.workspace = true
 manjo-mql.workspace = true
 manjo-store-redb = { path = "../manjo-store-redb" }
 serde_json.workspace = true
+sha2.workspace = true
 
 [dev-dependencies]
 manjo-ref.workspace = true

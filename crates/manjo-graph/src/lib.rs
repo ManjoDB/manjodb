@@ -14,6 +14,6 @@ pub mod store;
 pub mod sum;
 
 pub use graph::{
-    Effect, Element, Error, Graph, Identity, Limits, Request, Result, Snapshot, Transaction,
-    unrecorded_id,
+    Effect, Element, Error, Graph, INDEXED_BYTES, Identity, Limits, Request, Result, Snapshot,
+    Transaction, unrecorded_id,
 };
