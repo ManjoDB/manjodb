@@ -1,6 +1,6 @@
 # RFC-0001: Data model, IDs, values, and encodings
 
-**Date:** 2026-12-13. **Status:** accepted 2026-12-13; §6.2 amended the same day, adding the undeclared flag to relationship types ([RFC-0003](0003-schema-document-and-catalog.md) needs it). Amended 2026-12-28 after experiment S2 (§14): checksums (§5) and adjacency blocks (§6.5). **Milestone:** M0 (M0.1 in [`ManjoDB-Core-Plan.md`](../ManjoDB-Core-Plan.md)).
+**Date:** 2026-12-13. **Status:** accepted 2026-12-13; §6.2 amended the same day, adding the undeclared flag to relationship types ([RFC-0003](0003-schema-document-and-catalog.md) needs it). Amended 2026-12-28 after experiment S2 (§14): checksums (§5) and adjacency blocks (§6.5). **Amendment of 2026-12-30 proposed, waiting for the owner:** the timeline (§6.1), index IDs (§6.2), and the size of a log entry (§6.4); see §14. **Milestone:** M0 (M0.1 in [`ManjoDB-Core-Plan.md`](../ManjoDB-Core-Plan.md)).
 **Builds on:** plan §6, §10.2, §10.3, §12, and §28 ([`ManjoDB-Grand-Plan.md`](../ManjoDB-Grand-Plan.md)).
 
 ## 1. Motivation and scope
@@ -94,13 +94,16 @@ Declared properties are stored by ID, so renaming one changes only the catalog. 
 | Name | Content |
 | --- | --- |
 | `format` | `u32`. 0 while the layout is unfrozen |
-| `database_uuid` | 16 bytes |
+| `database_uuid` | 16 bytes. A restore keeps it |
+| `timeline_id` | 16 random bytes. Made with the database, and **made anew by every restore** |
 | `next_node_id`, `next_edge_id` | `u64`, the next unallocated ID |
 | `next_catalog_id` | `u32` |
 | `catalog_epoch` | `u64` |
 | `commit_seq` | `u64`, the latest committed; 0 in an empty database |
 | `log_floor` | `u64`, the oldest log entry still kept |
 | `receipt_floor` | `u64`, the millisecond time at or before which request IDs are refused (added with [RFC-0004](0004-transactions-receipts-faults.md)) |
+
+**The timeline.** After a restore, the database gives out `commit_seq` values again that other commits had before. So a commit is named by its timeline **and** its `commit_seq`. A program that follows the log and finds another timeline than the one it knows starts over from a full copy. How a restore sets it, and where clients see it, belongs to RFC-0008.
 
 ### 6.2 Catalog objects
 
@@ -112,6 +115,8 @@ Declared properties are stored by ID, so renaming one changes only the catalog. 
 | `04` | Endpoint pair | `u32` relationship type, `u32` from type, `u32` to type |
 | `05` | Index | `u32` property, `u8` unique |
 | `06` | Migration record | `u32` number, 32-byte checksum, `u64` epoch it produced |
+
+**An index has an ID of its own,** from the shared counter, and index entries (family `07`) carry that ID, not the property's. An index that is dropped and made again gets a new ID, so it never meets old entries. Making an index unique, or no longer unique, keeps its ID: the entries are the same (§7).
 
 ### 6.3 Receipts
 
@@ -129,6 +134,8 @@ Declared properties are stored by ID, so renaming one changes only the catalog. 
 - Values in the log are without their own checksum; the log entry has one.
 - The entry records **final state, not statements**, so a consumer never re-plans a query.
 - Each object appears at most once, ordered by key. An object created and removed in one document does not appear.
+- **A log entry is at most 256 MiB** (268,435,456 bytes, without its key and checksum). A transaction that would need more fails with `budget_exceeded`, and changes nothing. In practice this concerns migrations: a write document changes at most 10,000 objects.
+- The entry of a migration carries the epoch that the migration produced.
 - A consumer applies one entry as one transaction. Adjacency, type membership, and index entries are derived, so they are not logged.
 
 ### 6.5 Adjacency blocks
@@ -181,6 +188,30 @@ out block     05 00 00 00 00 00 00 00 01 00 00 00 00 02 ff ff ff ff ff ff ff ff 
 in block      05 00 00 00 00 00 00 00 02 01 00 00 00 02 ff ff ff ff ff ff ff ff  →  01 00 00 00 00 00 00 00 07 00 00 00 00 00 00 00 01
 ```
 
+A timeline, with its checksum:
+
+```text
+key    01 74 69 6d 65 6c 69 6e 65 5f 69 64                      timeline_id
+value  01 3f 9a 0c 5d e1 7b 42 68 8d 01 c2 f4 a6 57 3b e9       version, 16 random bytes
+       30 12 ad dd                                              checksum
+```
+
+Index 6, on property 3 (`name`), unique:
+
+```text
+key    02 05 00 00 00 06
+value  01 00 00 00 03 01                                        version, property 3, unique
+       d4 b7 04 d8                                              checksum
+```
+
+The same index as a change in the log, 21 bytes:
+
+```text
+05                                                              put catalog object
+00 00 00 06 02 05 00 00 00 06                                   its key
+00 00 00 06 01 00 00 00 03 01                                   its value, without the checksum
+```
+
 Ordered values: Int −1 is `7f ff ff ff ff ff ff ff`; Float −1.5 is `40 07 ff ff ff ff ff ff`; the string `a` followed by NUL is `61 00 ff 00 00`. In index 6, `"George"` on node 1 is `07 00 00 00 06 47 65 6f 72 67 65 00 00 00 00 00 00 00 00 00 01`.
 
 ## 9. Failure modes
@@ -190,6 +221,7 @@ Ordered values: Int −1 is `7f ff ff ff ff ff ff ff`; Float −1.5 is `40 07 ff
 | Malformed or unknown bytes | `corrupt`; the decoder never panics or over-allocates |
 | Counter exhausted | The write fails; nothing is stored |
 | Indexed value over 480 bytes | The write fails with `value_too_long_for_index` |
+| A log entry over 256 MiB | The write fails with `budget_exceeded`; nothing is stored |
 | `format` unknown to the binary | The database is not opened |
 
 ## 10. Compatibility
@@ -224,10 +256,11 @@ For `manjo-core` (M1.1) and `manjo-graph` (M3.3):
 | Do records need their own checksum, or does the substrate's cover it (plan §11.3)? | Settled: they do ([faults](../research/storage/faults.md)) |
 | Should adjacency values also hold the neighbor's type, saving a record read per edge? | Settled: not now. For a relationship type with one endpoint pair, the schema already says it |
 | Should long strings move out of the record? | S2 |
-| What does a large changeset cost as a single value? | S3 |
+| What does a large changeset cost as a single value? | Settled: memory of 3.5 to 6 times its size, so it is limited ([entries](../research/storage/entries.md)) |
 
 ## 14. Changes
 
 - **2026-12-28, after experiment S2** ([layouts](../research/storage/layouts.md)). Values have a checksum. Adjacency is stored in blocks rather than one entry per edge. There are no degree counters: counting 100,000 edges in blocks takes about 0.05 ms. `format` stays 0, because the layout is not frozen before G-STORAGE.
 - **2026-12-29, G-STORAGE.** The key layout and the value formats are frozen for v0.1, on redb. `format` becomes 1 with the first engine that stores the catalog (§6.2), because a store without one cannot be read by itself. A store with `format` 0 is a prototype and is not carried over.
 - **2026-12-29, what may still be added.** The owner allows the additions of task T2 in the [M4 plan](m4-implementation-plan.md) before `format` becomes 1: a timeline ID for a restored database, an ID for each index in the catalog, and a limit on the size of a migration's log entry. How nodes, edges, properties, and values are stored does not change.
+- **2026-12-30, the additions of task T2** (*proposed; the owner decides*). A timeline ID (§6.1), a clear rule for index IDs (§6.2), and a limit of 256 MiB on a log entry (§6.4), after measuring [what large migrations cost](../research/storage/entries.md). With these, the list of what may still be added is done. From `format` 1 on, any change to the bytes needs a new `format`.
