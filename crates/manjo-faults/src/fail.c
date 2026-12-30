@@ -34,6 +34,8 @@ static int turn(const char *call, const char *path) {
   long now = atomic_fetch_add(&calls, 1) + 1;
   const char *text = getenv("MANJO_FAIL_AT");
   long at = text ? atol(text) : 0;
+  // The first run fails nothing, and says when the file grows.
+  if (!at && (!strcmp(call, "reserve") || !strcmp(call, "resize"))) fprintf(stderr, "grows %ld\n", now);
   if (!at || now < at || (now > at && !getenv("MANJO_FAIL_STAY"))) return 0;
   const char *ended = getenv("MANJO_FAIL_END");
   if (ended && !access(ended, F_OK)) return 0;
