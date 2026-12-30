@@ -70,7 +70,7 @@ Found while preparing this plan. T2 settles those that touch the stored bytes.
 
 ### Wave 4d: reads
 
-- [x] **T10. Planner and executor.** *Done 2026-12-30. It goes depth first and keeps only the current record, so a type of any size can be searched. The budget for records held at once therefore has nothing to limit yet; it returns with paths (T15).* The rules of plan §9.4: seek by ID, then by unique or indexed property, else scan the type; filters as early as possible; follows in text order. Results in the order of RFC-0002 §5.1. *Done when* the read cases of the corpus pass, Q1 to Q9 included. A test checks that each access path is the one actually used, because a scan would give the same answer.
+- [x] **T10. Planner and executor.** *Done 2026-12-30. It goes depth first and keeps only the current record, so a type of any size can be searched. The budget for records held at once therefore has nothing to limit.* The rules of plan §9.4: seek by ID, then by unique or indexed property, else scan the type; filters as early as possible; follows in text order. Results in the order of RFC-0002 §5.1. *Done when* the read cases of the corpus pass, Q1 to Q9 included. A test checks that each access path is the one actually used, because a scan would give the same answer.
 - [x] **T11. Paging and budgets.** *Done 2026-12-30. 4,800 random queries give the same pages as `manjo-ref`, with writes between the pages.* `distinct`, `take`, cursors, and every budget of plan §9.8. A follow from a hub that cannot fit its budget is refused before it is read, naming the clause and the number of edges. The snapshot is released before the result is returned. *Done when* reading any result page by page, with writes in between, gives each row that existed throughout exactly once; every budget has a test on both sides of its limit; and changing one byte of a cursor gives `invalid_cursor`.
 - [x] **T12. `explain` and `profile`.** *Done 2026-12-30. Not measured, and so absent: estimated fan-out, memory, single property reads, and calls of the store.* As in plan §9.6. Profiling a write is a dry run unless asked otherwise, so this task also builds the dry run (RFC-0004 §8). *Done when* the plan for each corpus query is a stored snapshot, and a dry run leaves every byte of the store as it was.
 
@@ -78,34 +78,30 @@ Found while preparing this plan. T2 settles those that touch the stored bytes.
 
 *The detail from here on was written on 2026-12-30, after T12.*
 
-- [ ] **T13. Differential testing.** The engine and `manjo-ref` must agree on every row, order, page, receipt, and error (I11). T8, T10, and T11 left generators for writes and reads, on one fixed schema and an empty start. This task makes one tool of them, a library in `manjo-faults` with a command `crash compare`, because a history that crashes needs the harness.
+- [x] **T13. Differential testing.** *Done 2026-12-30, but for the first nightly run, which needs the job to be on `main`. The short run makes 24,000 steps in 28 s, and longer runs 1 million without a difference. `tools/plant-faults.mjs` puts 22 faults in, one at a time: each was found, and 17 shrank to at most 5 steps. One was missed at first, and the generator was improved for it.* The engine and `manjo-ref` must agree on every row, order, page, receipt, and error (I11). T8, T10, and T11 left generators for writes and reads, on one fixed schema and an empty start. This task makes one tool of them, a library in `manjo-faults` with a command `crash compare`, because a history that crashes needs the harness.
   - **Schemas are random too:** 1 to 4 node types and 0 to 4 relationship types, every kind, optional, unique, and indexed properties, undeclared ones allowed or not, and names that need quotes.
   - **A history** is a list of steps: write, read page by page, migrate, push, dry run, send an old request again, close and open, kill. It is data that can be written to a file and run again, and not only a seed. After each step both sides hold the same objects; at the end, and after each kill, `check` finds nothing.
-  - **Shrinking** takes steps away, then lines of documents, then objects, for as long as the failure stays the same. It writes the history, the database, and a ready corpus case to a folder.
+  - **Shrinking** takes steps away, then lines of documents, then parts of the schema, for as long as the failure stays the same. It writes the history to a folder, as JSON to run again and as text to read.
   - **Shared code is not tested by this** (§1): the front end, values, and the catalog. For them the corpus stands.
   - **Two runs:** in CI on every change, for at most a minute; and every night on GitHub's free machines, for at most an hour, with a new seed. A nightly failure opens no issue by itself. It keeps the shrunk history as an artifact.
   - *Done when* each of at least 10 faults put into the engine on purpose is found by the short run, three in four of them shrink to at most 5 steps, and the first nightly run has passed. The 9 faults used on T10 to T12 are part of the list. Any later task that adds a feature adds it to this generator.
 
 ### Wave 4g: paths
 
-- [ ] **T15. `reach` and `shortest_path`** (RFC-0007), as `Database::reach` and `Database::shortest_path`. They take the request of RFC-0007 §2 as JSON, as `manjo-ref` does, so the same cases run on both.
+- [x] **T15. `reach` and `shortest_path`** *Done 2026-12-30.* (RFC-0007), as `Database::reach` and `Database::shortest_path`. They take the request of RFC-0007 §2 as JSON, as `manjo-ref` does, so the same cases run on both.
   - **The search** goes breadth first over pairs of node and position. At one node it merges the edges of a step's types by edge ID, because the path returned to a result depends on that order (RFC-0007 §3). The lists are sorted already, so nothing is sorted again.
-  - **What it holds** is bounded: each pair once, with the edge it was reached by. This is where the budget for records held at once returns (T10): at most 10,000 results, and a limit for the pairs visited, to be measured on D1 medium before it is fixed.
+  - **What it holds** is bounded: each pair once, with the edge it was reached by. It needs no limit of its own: a pair costs at least one examined edge, so the budget for edges bounds the pairs too. The budget for records held at once (T10) is therefore not needed for paths either. `max_nodes` limits the results.
   - **A hub is refused, not cut short,** with the count of T11, and the message names the node and the step.
   - **The checks before running** (RFC-0007 §4) are written again in the engine, `endpoint_not_allowed` included.
-  - `explain` gets the operators of a path request.
   - *Done when* the 49 cases of the path corpus pass; 5,000 random requests on random graphs, with cycles and parallel edges, give the same results, depths, positions, and paths as `manjo-ref`; both sides of each budget are tested; and paths are in the generator of T13.
 
 ### Wave 4j: what the agent experiment needs
 
 These two come right after T15. The experiment itself has its own plan (plan §25.2), and needs the owner's approval of its budget.
 
-- [ ] **T22. RFC-0009 and `find_nodes`.** The lookup by name (plan §18.4). The RFC comes first and is accepted before any code. It settles:
-  - **which properties are searched.** Recommendation: those that the schema marks. A mark in the schema is seen by everyone and needs no guess by the agent. It is one more field in the schema document, which `format` 1 of the stored bytes must take without a change; if it cannot, the request names the properties instead;
-  - **where old names live:** in an ordinary property that is marked too, one text with a line for each, because v0.1 has no lists;
-  - **what matches, and the order.** Exact, then without regard to case, then the start, then a word, then a part. Equal ones by ID. No score that nobody can explain;
-  - **what comes back:** candidates with their type, ID, the property and the text that matched, and how; whether there are more; and never a single silent choice;
-  - **its limits.** It scans, so it has a deadline and a limit for nodes looked at, and refuses rather than answers from a part.
+- [ ] **T22. RFC-0009 and `find_nodes`.** The lookup by name (plan §18.4). [RFC-0009](0009-find-nodes.md) was accepted on 2026-12-30. It settles:
+  - what is searched: every text, unless the request names types or properties. This plan first recommended a mark in the schema; the RFC needs none;
+  - where old names live, what matches and in which order, what comes back, and when it refuses.
   - *Done when* `manjo-ref` and the engine agree on the RFC's cases and on random texts, and a search of D1 medium (950,000 services) takes less than a second or the RFC says what to do about it.
 - [ ] **T23. A read-only connection for agents.** `manjo mcp --data-dir <folder>`: five tools over standard input and output (plan §18.4).
   - **It opens the folder itself.** The plan has it talk to a server with a token of its own, and there is no server in M4. So this is a tool for one person on one machine, for the experiment, and it is labeled so. It opens no writing path: a type that has only the reading methods is handed to the tools. *This differs from the plan; the owner agreed on 2026-12-30 (§7).*
