@@ -177,6 +177,6 @@ The fingerprint scheme byte and the record version bytes allow change. Receipts 
 
 | Question | Settled by |
 | --- | --- |
-| After a restore, `commit_seq` values are used again for different commits. Does a restored database need a timeline number? | The backup RFC, before M5 |
+| After a restore, `commit_seq` values are used again for different commits. Does a restored database need a timeline number? | Settled in M4 (T2): yes, a random ID ([RFC-0001](0001-model-ids-values-encodings.md) §6.1). What a restore does with it follows in RFC-0008 |
 | Does the substrate's commit error tell "nothing written" apart from "unknown"? | Settled in M4 (T1): redb's does not. The adapter watches the file instead: before the header is written, nothing is committed |
 | Are 24 hours right for both windows? | S3, pilots |
