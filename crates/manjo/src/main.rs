@@ -1,6 +1,7 @@
 //! The `manjo` binary.
 
 mod cli;
+mod data;
 mod paths;
 
 use std::io::Write as _;

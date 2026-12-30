@@ -39,3 +39,12 @@ for (const app of ['d1', 'd2']) {
     assert.deepEqual(report.filter((result) => result.wrong.length).map((r) => [r.task, r.wrong[0]]), []);
   });
 }
+
+for (const app of ['d1', 'd2']) {
+  test(`every ${app} question can be answered through the tools for agents`, { timeout: 240_000 }, async () => {
+    const report = await check(app, 'adversarial', { tools: true });
+    assert.deepEqual(report.filter((result) => result.wrong.length).map((r) => [r.task, r.wrong[0]]), []);
+    // Only a hub has more than a tool shows, and the tool says so.
+    for (const { task, refused, inputs } of report) assert.ok(refused <= 1 && refused < inputs, `${task}: ${refused} refused`);
+  });
+}
