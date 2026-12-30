@@ -1,6 +1,6 @@
 # RFC-0009: Finding nodes by name
 
-**Date:** 2026-12-30. **Status:** proposed. **Milestone:** M4 (T22 in the [plan](m4-implementation-plan.md)).
+**Date:** 2026-12-30. **Status:** accepted 2026-12-30. **Milestone:** M4 (T22 in the [plan](m4-implementation-plan.md)).
 **Builds on:** plan §18.4 ([`ManjoDB-Grand-Plan.md`](../ManjoDB-Grand-Plan.md)), RFC-0001, [RFC-0005](0005-protocol-v1-values-errors.md), and the shape of [RFC-0007](0007-paths.md).
 
 ## 1. Motivation and scope
@@ -87,7 +87,9 @@ Reading 1,000,000 nodes and comparing one text of each in lower case took 0.42 t
 - Cases in `spec/corpus/find/`, with the answers worked out by hand: each kind of match, ties, old names on several lines, quotes and other scripts, no match with `words`, and each error.
 - `manjo-ref` and the engine agree on random names and texts, in the comparison of T13.
 
-## 9. Questions for the owner
+## 9. Questions, settled on acceptance
+
+The owner accepted both recommendations.
 
 | Question | Recommendation |
 | --- | --- |
