@@ -1,9 +1,10 @@
 // Runs the reference tasks in MQL and compares every answer with expected.mjs.
 //
-//   node bench/tasks/check.mjs [adversarial|small] [--release]
+//   node bench/tasks/check.mjs [adversarial|small] [--release] [--tools]
 //
 // A task that a budget refuses is run again with larger budgets, and both
-// outcomes are reported.
+// outcomes are reported. With `--tools` the questions go through the tools for
+// agents, to the engine, and nothing has larger budgets.
 import { execFile, spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,6 +16,7 @@ import { promisify } from 'node:util';
 import { write } from '../datasets/generate.mjs';
 import { chains, expected, inputs, load } from './expected.mjs';
 import { tasks } from './mql.mjs';
+import { openTools } from './tools.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -76,22 +78,26 @@ export function compare(g, task, input, answer) {
 }
 
 /** Runs one application's tasks on one dataset. */
-export async function check(app, scale, { release = false } = {}) {
+export async function check(app, scale, { release = false, tools = false } = {}) {
   const profile = release ? ['--release'] : [];
-  await promisify(execFile)('cargo', ['build', '-q', '-p', 'manjo-ref', '--example', 'ask', ...profile], { cwd: root });
-  const name = process.platform === 'win32' ? 'ask.exe' : 'ask';
-  const program = join(root, 'target', release ? 'release' : 'debug', 'examples', name);
+  const what = tools ? ['-p', 'manjo'] : ['-p', 'manjo-ref', '--example', 'ask'];
+  await promisify(execFile)('cargo', ['build', '-q', ...what, ...profile], { cwd: root });
+  const file = process.platform === 'win32' ? '.exe' : '';
+  const target = join(root, 'target', release ? 'release' : 'debug');
+  const program = tools ? join(target, `manjo${file}`) : join(target, 'examples', `ask${file}`);
   const folder = mkdtempSync(join(tmpdir(), 'manjo-tasks-'));
   const opened = [];
   try {
     write(app, scale, folder);
     const g = load(app, scale);
-    const start = (limits) => {
-      const db = open(program, folder, limits);
+    const database = join(folder, 'database');
+    if (tools) await promisify(execFile)(program, ['load', folder, '--data-dir', database]);
+    const start = async (limits) => {
+      const db = tools ? await openTools(program, database, Refused) : open(program, folder, limits);
       opened.push(db);
       return db;
     };
-    const usual = start([]);
+    const usual = await start([]);
     let larger;
     const report = [];
     for (const [task, { run, client = [], wholeType = false }] of Object.entries(tasks)) {
@@ -112,8 +118,12 @@ export async function check(app, scale, { release = false } = {}) {
         } catch (error) {
           if (!(error instanceof Refused)) throw new Error(`${task} ${JSON.stringify(input)}: ${error.message}`);
           result.refused += 1;
+          if (tools) {
+            result.stillRefused += 1;
+            continue;
+          }
           try {
-            await attempt((larger ??= start(LARGER)), input);
+            await attempt((larger ??= await start(LARGER)), input);
           } catch (again) {
             if (!(again instanceof Refused)) throw again;
             result.stillRefused += 1;
@@ -131,8 +141,9 @@ export async function check(app, scale, { release = false } = {}) {
 
 async function main(argv) {
   const release = argv.includes('--release');
+  const tools = argv.includes('--tools');
   const scale = argv.find((arg) => !arg.startsWith('--')) ?? 'adversarial';
-  const reports = await Promise.all(['d1', 'd2'].map((app) => check(app, scale, { release })));
+  const reports = await Promise.all(['d1', 'd2'].map((app) => check(app, scale, { release, tools })));
   const rows = reports.flat().map((r) => ({
     task: r.task,
     inputs: r.inputs,

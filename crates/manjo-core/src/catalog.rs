@@ -49,6 +49,18 @@ pub enum Kind {
     String,
 }
 
+impl Kind {
+    /// The name in schema documents.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Boolean => "boolean",
+            Self::Int => "int",
+            Self::Float => "float",
+            Self::String => "string",
+        }
+    }
+}
+
 /// A declared property.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Property {

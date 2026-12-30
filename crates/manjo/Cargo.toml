@@ -10,6 +10,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+manjo-engine.workspace = true
+manjo-mcp.workspace = true
 manjo-mql.workspace = true
 manjo-ref.workspace = true
 manjo-lsp.workspace = true

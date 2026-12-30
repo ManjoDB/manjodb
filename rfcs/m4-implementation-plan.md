@@ -78,7 +78,7 @@ Found while preparing this plan. T2 settles those that touch the stored bytes.
 
 *The detail from here on was written on 2026-12-30, after T12.*
 
-- [x] **T13. Differential testing.** *Done 2026-12-30, but for the first nightly run, which needs the job to be on `main`. The short run makes 24,000 steps in 28 s, and longer runs 1 million without a difference. `tools/plant-faults.mjs` puts 22 faults in, one at a time: each is found. 15 shrink to at most 5 steps, and the longest to 12: that is 68%, and this plan asked for 75%. One fault was missed at first, and the generator was improved for it.* The engine and `manjo-ref` must agree on every row, order, page, receipt, and error (I11). T8, T10, and T11 left generators for writes and reads, on one fixed schema and an empty start. This task makes one tool of them, a library in `manjo-faults` with a command `crash compare`, because a history that crashes needs the harness.
+- [x] **T13. Differential testing.** *Done 2026-12-30. The first run of the nightly job, ten minutes long and started by hand, made 6 million steps without a difference. The short run makes 24,000 steps in 28 s, and longer runs 1 million without a difference. `tools/plant-faults.mjs` puts 22 faults in, one at a time: each is found. 15 shrink to at most 5 steps, and the longest to 12: that is 68%, and this plan asked for 75%. One fault was missed at first, and the generator was improved for it.* The engine and `manjo-ref` must agree on every row, order, page, receipt, and error (I11). T8, T10, and T11 left generators for writes and reads, on one fixed schema and an empty start. This task makes one tool of them, a library in `manjo-faults` with a command `crash compare`, because a history that crashes needs the harness.
   - **Schemas are random too:** 1 to 4 node types and 0 to 4 relationship types, every kind, optional, unique, and indexed properties, undeclared ones allowed or not, and names that need quotes.
   - **A history** is a list of steps: write, read page by page, migrate, push, dry run, send an old request again, close and open, kill. It is data that can be written to a file and run again, and not only a seed. After each step both sides hold the same objects; at the end, and after each kill, `check` finds nothing.
   - **Shrinking** takes steps away, then lines of documents, then parts of the schema, for as long as the failure stays the same. It writes the history to a folder, as JSON to run again and as text to read.
@@ -103,14 +103,19 @@ These two come right after T15. The experiment itself has its own plan (plan §2
   - what is searched: every text, unless the request names types or properties. This plan first recommended a mark in the schema; the RFC needs none;
   - where old names live, what matches and in which order, what comes back, and when it refuses.
   - *Done when* `manjo-ref` and the engine agree on the RFC's cases and on random texts, and a search of D1 medium (950,000 services) takes less than a second or the RFC says what to do about it.
-- [ ] **T23. A read-only connection for agents.** `manjo mcp --data-dir <folder>`: five tools over standard input and output (plan §18.4).
+- [ ] **T23. A read-only connection for agents.** *Built 2026-12-30. Two points are open, see the end.* `manjo mcp --data-dir <folder>`: five tools over standard input and output (plan §18.4).
   - **It opens the folder itself.** The plan has it talk to a server with a token of its own, and there is no server in M4. So this is a tool for one person on one machine, for the experiment, and it is labeled so. It opens no writing path: a type that has only the reading methods is handed to the tools. *This differs from the plan; the owner agreed on 2026-12-30 (§7).*
   - **The tools:** `describe_schema`, `find_nodes`, `run_read_query`, `reach`, `shortest_path`. Each has an output schema. Results have smaller limits than the engine's, and say when they were cut. A failed query returns its diagnostics.
   - **An empty result explains itself** where that is cheap: rows in the other direction, a value of another kind, a start that is not there.
   - **The same descriptions for PostgreSQL.** The experiment also puts these tools on top of PostgreSQL, so their texts and schemas live in one place that both use.
-  - **Which revision of the MCP specification,** and which library, is looked up when the task starts, because both change quickly.
-  - **Commands it needs from T20:** `manjo init`, `schema push`, and `run` on a data folder, and a way to load a dataset. They are built here, and T20 completes them.
+  - **Which revision of the MCP specification:** 2026-07-28, and older clients that still say `initialize` are served too. The library is the official one, `rmcp` 3.17.1. The descriptions are in [`spec/mcp/`](../spec/mcp/README.md).
+  - **Commands it needs from T20:** `manjo init`, `schema push`, and `run` on a data folder, and a way to load a dataset. They are built here, and T20 completes them. The dataset loader is `manjo load`.
   - *Done when* the 27 frozen task questions can be answered by hand through the tools on D1 and D2 small; no sequence of 10,000 random calls changes a byte of the store or ends the program; and one agent host lists and calls all five.
+  - **Measured with `check.mjs --tools`,** which sends each question through the real program. No answer was wrong.
+    - On the adversarial sets every question is answered. In a few, one input is refused: a hub with more than 1,000 neighbors.
+    - On the small sets the answers have up to 9,485 rows, and a tool for agents shows about 700 at most, with exact totals. So D2-05, D2-08, and D2-09 to D2-12 have no input there that is answered in full. **Open:** the first condition asks for all of them. The owner decides whether questions with answers of a readable size are enough.
+  - **Random calls:** 10,000, and not one stored byte changed.
+  - **Open: an agent host.** Two test clients list and call all five tools, one with the current protocol and one with an older one. No agent has used them yet, because that would call a model, and no such run is approved. The first run of the [agent experiment](../research/agent-experiment.md) would settle it.
 
 ### Wave 4f: retry safety
 

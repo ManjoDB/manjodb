@@ -7,6 +7,7 @@ The 27 frozen [reference tasks](../../research/product-proof/reference-tasks.md)
 | [`mql.mjs`](mql.mjs) | Each task in MQL and the path API, as an application would write it |
 | [`expected.mjs`](expected.mjs) | The right answers, worked out from the data without any query language, and the inputs |
 | [`check.mjs`](check.mjs) | Runs one against the other on the in-memory evaluator |
+| [`tools.mjs`](tools.mjs) | The same questions through the tools for AI agents (`manjo mcp`), with `check.mjs --tools` |
 
 ```sh
 node bench/tasks/check.mjs adversarial

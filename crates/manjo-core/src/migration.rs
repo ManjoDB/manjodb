@@ -266,12 +266,7 @@ impl Change {
                 kind,
                 ..
             } => {
-                let kind = match kind {
-                    Kind::Boolean => "boolean",
-                    Kind::Int => "int",
-                    Kind::Float => "float",
-                    Kind::String => "string",
-                };
+                let kind = kind.name();
                 json!({"op": "add_property", "on": on(target), "name": name, "kind": kind})
             }
             Self::RelaxProperty { on: target, name } => {
