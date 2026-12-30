@@ -269,6 +269,7 @@ dependencies = [
  "manjo-graph",
  "manjo-store-redb",
  "redb",
+ "serde_json",
 ]
 
 [[package]]
@@ -277,7 +278,9 @@ version = "0.0.0"
 dependencies = [
  "crc32c",
  "manjo-core",
+ "manjo-ref",
  "proptest",
+ "serde_json",
 ]
 
 [[package]]

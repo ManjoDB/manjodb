@@ -294,7 +294,7 @@ impl<R: Read> Check<'_, R> {
             Err(error) => return Err(error),
         };
         match put_together(epoch, objects, next) {
-            Ok(catalog) => Ok(whole.then(|| Schema::new(epoch, catalog))),
+            Ok((catalog, migrations)) => Ok(whole.then(|| Schema::new(epoch, catalog, migrations))),
             Err(problems) => {
                 problems
                     .into_iter()

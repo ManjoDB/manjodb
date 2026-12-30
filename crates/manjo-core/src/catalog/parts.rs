@@ -264,6 +264,11 @@ impl Catalog {
         Ok(())
     }
 
+    /// Uses up an ID, for an object that is no part of the schema itself.
+    pub fn take_id(&mut self) -> CatalogId {
+        self.new_id()
+    }
+
     /// The ID that the next new object gets.
     ///
     /// # Panics

@@ -9,9 +9,10 @@ use manjo_faults::workload::{Mode, Work, child};
 use manjo_faults::{disk, flip, full, power};
 
 const USAGE: &str = "usage: crash kill [--kills n] [--jobs n] [--seed n] \
-                     [--mode honest|early|split|unflushed] [--work plain|graph] \
+                     [--mode honest|early|split|unflushed] \
+                     [--work plain|graph|migrations] \
                      [--lazyfs program] [--folder empty-folder]\n       \
-                     crash power [--cuts n] [--jobs n] [--seed n]\n       \
+                     crash power [--work plain|graph|migrations] [--cuts n] [--jobs n] [--seed n]\n       \
                      crash disk [--jobs n] [--seed n] [--folder empty-folder]\n       \
                      crash flip [--flips n] [--jobs n] [--seed n] [--killed yes] \
                      [--verify yes] [--folder empty-folder]\n       \
@@ -114,6 +115,7 @@ fn start(arguments: &[String]) -> Result<bool, String> {
 fn cut_power(options: &[&str]) -> Result<bool, String> {
     let mut settings = power::Settings {
         mode: Mode::Honest,
+        work: Work::Plain,
         flushes: power::Flushes::Kept,
         cuts: 1000,
         jobs: 4,
@@ -123,11 +125,12 @@ fn cut_power(options: &[&str]) -> Result<bool, String> {
         let [name, value] = option else {
             return Err(USAGE.to_owned());
         };
-        let number = value.parse::<u32>().map_err(|_| USAGE)?;
+        let number = || value.parse::<u32>().map_err(|_| USAGE);
         match *name {
-            "--cuts" => settings.cuts = number,
-            "--jobs" => settings.jobs = number.max(1),
-            "--seed" => settings.seed = number.into(),
+            "--work" => settings.work = value.parse()?,
+            "--cuts" => settings.cuts = number()?,
+            "--jobs" => settings.jobs = number()?.max(1),
+            "--seed" => settings.seed = number()?.into(),
             _ => return Err(USAGE.to_owned()),
         }
     }

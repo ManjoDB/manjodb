@@ -5,7 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
-use manjo_core::{Catalog, CatalogId, Corrupt, EdgeId, NodeId, Part, Value, encode_ordered};
+use manjo_core::{
+    Catalog, CatalogError, CatalogId, Corrupt, EdgeId, NodeId, Part, Value, encode_ordered,
+};
 
 use crate::ends::{self, Side};
 use crate::layout::{
@@ -13,9 +15,13 @@ use crate::layout::{
     Properties, PropertyKey, Receipt, State, decode_block, decode_number, encode_next_catalog_id,
     encode_number,
 };
-use crate::schema::{Schema, Schemas};
+use crate::schema::{Migrations, Schema, Schemas};
 use crate::store::{self, Read, Store, Write};
 use crate::sum::{self, Sound};
+
+mod migrate;
+
+pub use migrate::Limits;
 
 /// The layout this code reads and writes. 0 was a prototype.
 const FORMAT: u32 = 1;
@@ -84,6 +90,8 @@ pub enum Error {
     Exhausted,
     /// One write changes more than a log entry can hold.
     TooMuch,
+    /// A change of the schema was refused.
+    Schema(Box<CatalogError>),
 }
 
 impl fmt::Display for Error {
@@ -123,6 +131,7 @@ impl fmt::Display for Error {
                 let limit = LogEntry::LIMIT >> 20;
                 write!(f, "one write changes more than {limit} MiB")
             }
+            Self::Schema(error) => error.fmt(f),
         }
     }
 }
@@ -132,6 +141,12 @@ impl std::error::Error for Error {}
 impl From<store::Error> for Error {
     fn from(error: store::Error) -> Self {
         Self::Store(error)
+    }
+}
+
+impl From<CatalogError> for Error {
+    fn from(error: CatalogError) -> Self {
+        Self::Schema(Box::new(error))
     }
 }
 
@@ -214,7 +229,16 @@ pub(crate) fn scan<'r, R: Read>(
     read: &'r R,
     prefix: &[u8],
 ) -> Result<impl Iterator<Item = Result<(Key, Sound<R::Bytes<'r>>)>> + use<'r, R>> {
-    let entries = read.range(prefix, layout::after(prefix).as_deref())?;
+    scan_from(read, prefix, prefix)
+}
+
+/// The same, from a key on.
+fn scan_from<'r, R: Read>(
+    read: &'r R,
+    prefix: &[u8],
+    from: &[u8],
+) -> Result<impl Iterator<Item = Result<(Key, Sound<R::Bytes<'r>>)>> + use<'r, R>> {
+    let entries = read.range(from, layout::after(prefix).as_deref())?;
     Ok(entries.map(|entry| {
         let (key, value) = entry?;
         let bytes = key.as_ref();
@@ -252,7 +276,7 @@ fn holders<'r, R: Read>(
 
 impl<S: Store> Graph<S> {
     /// Opens the graph in this store, or makes an empty one with these IDs. An
-    /// empty one has no types: [`Transaction::set_catalog`] gives it some.
+    /// empty one has no types: [`Graph::migrate`] and [`Graph::push`] give it some.
     ///
     /// # Errors
     ///
@@ -309,8 +333,8 @@ impl<S: Store> Graph<S> {
     }
 
     /// Gives a database without a schema this one, as its first commit. A
-    /// database that has a schema must have this one. For tests and tools:
-    /// migrations are how a schema changes.
+    /// database that has a schema must have this one. Unlike [`Graph::push`], it
+    /// keeps the IDs that the catalog has. For tests and tools.
     ///
     /// # Errors
     ///
@@ -329,7 +353,8 @@ impl<S: Store> Graph<S> {
                     time: 0,
                 };
                 self.write(&request, |tx| {
-                    tx.set_catalog(catalog.clone())?;
+                    // There is no data yet that could break it.
+                    tx.set_catalog(catalog.clone(), Migrations::new())?;
                     Ok(Vec::new())
                 })?;
                 Ok(self)
@@ -396,10 +421,12 @@ impl<S: Store> Graph<S> {
                     _ => Err(Error::Conflict),
                 };
             }
+            let schema = self.schemas.of(write)?;
             let mut transaction = Transaction {
                 next_node: number(write, "next_node_id")?,
                 next_edge: number(write, "next_edge_id")?,
-                schema: self.schemas.of(write)?,
+                epoch: schema.epoch,
+                schema,
                 write,
                 limit: self.limit,
                 keeps: self.keeps,
@@ -429,6 +456,11 @@ impl<R: Read> Snapshot<R> {
     /// The schema.
     pub fn catalog(&self) -> &Catalog {
         &self.schema.catalog
+    }
+
+    /// How many migrations were applied.
+    pub fn migrations(&self) -> usize {
+        self.schema.migrations.len()
     }
 
     /// How often the schema has changed.
@@ -557,6 +589,8 @@ fn few(properties: &Properties) -> Result {
 pub struct Transaction<'a, W> {
     write: &'a mut W,
     schema: Arc<Schema>,
+    /// The epoch before this write.
+    epoch: u64,
     limit: usize,
     keeps: Keeps,
     next_node: u64,
@@ -603,20 +637,11 @@ impl<W: Write> Transaction<'_, W> {
         &self.schema.catalog
     }
 
-    /// Changes the schema. The new one must be made from [`Self::catalog`], so that
-    /// what stays keeps its ID and what is new gets one never used before.
-    ///
-    /// **It does not look at the data,** which must fit already. Making it fit is
-    /// what the steps of a migration are for.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::NotAllowed`] for a catalog that gives out IDs again, and any error
-    /// of the store.
-    pub fn set_catalog(&mut self, catalog: Catalog) -> Result {
-        if catalog.next_id() < self.schema.catalog.next_id() {
-            return Err(Error::NotAllowed);
-        }
+    /// Stores a schema. It must be made from the one before, so that what stays
+    /// keeps its ID and what is new gets one never used before. The data must fit
+    /// it already.
+    fn set_catalog(&mut self, catalog: Catalog, migrations: Migrations) -> Result {
+        debug_assert!(catalog.next_id() >= self.schema.catalog.next_id());
         let (old, new) = (self.schema.catalog.to_parts(), catalog.to_parts());
         let object = |id: CatalogId, part: &Part| {
             let record = CatalogRecord::Part(part.clone());
@@ -636,7 +661,8 @@ impl<W: Write> Transaction<'_, W> {
                 self.save(key, Some(&value))?;
             }
         }
-        self.schema = Arc::new(Schema::new(self.schema.epoch + 1, catalog));
+        // One write is one epoch, however often it changes the schema.
+        self.schema = Arc::new(Schema::new(self.epoch + 1, catalog, migrations));
         Ok(())
     }
 

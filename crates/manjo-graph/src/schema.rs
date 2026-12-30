@@ -16,7 +16,11 @@ pub(crate) struct Schema {
     pub epoch: u64,
     pub catalog: Catalog,
     pub rules: Rules,
+    /// The checksums of the migrations that were applied, by number, from 1.
+    pub migrations: Migrations,
 }
+
+pub(crate) type Migrations = BTreeMap<u32, [u8; 32]>;
 
 /// An index of a node type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,10 +44,19 @@ pub(crate) struct Declared {
     pub unique: Option<CatalogId>,
 }
 
+pub(crate) fn kind_of(value: &Value) -> Kind {
+    match value {
+        Value::Bool(_) => Kind::Boolean,
+        Value::Int(_) => Kind::Int,
+        Value::Float(_) => Kind::Float,
+        Value::String(_) => Kind::String,
+    }
+}
+
 /// What a node type or a relationship type demands of its properties.
 #[derive(Debug, Default)]
 pub(crate) struct TypeRules {
-    allows_undeclared: bool,
+    pub allows_undeclared: bool,
     /// By ID, which is the order in which failures are reported.
     pub declared: BTreeMap<CatalogId, Declared>,
     names: HashSet<String>,
@@ -91,16 +104,10 @@ impl TypeRules {
         if !self.has(key) {
             return Err(Error::NotAllowed);
         }
-        if let PropertyKey::Declared(property) = *key {
-            let kind = match value {
-                Value::Bool(_) => Kind::Boolean,
-                Value::Int(_) => Kind::Int,
-                Value::Float(_) => Kind::Float,
-                Value::String(_) => Kind::String,
-            };
-            if self.declared[&property].kind != kind {
-                return Err(Error::WrongKind { property });
-            }
+        if let PropertyKey::Declared(property) = *key
+            && self.declared[&property].kind != kind_of(value)
+        {
+            return Err(Error::WrongKind { property });
         }
         match value {
             Value::String(text) if text.len() > STRING_BYTES => Err(Error::TooLong),
@@ -121,11 +128,11 @@ pub(crate) struct Rules {
     /// Every index, by its ID.
     pub indexes: HashMap<CatalogId, Indexed>,
     /// The index on each property that has one.
-    on: HashMap<CatalogId, CatalogId>,
+    pub on: HashMap<CatalogId, CatalogId>,
 }
 
 impl Rules {
-    fn new(catalog: &Catalog) -> Self {
+    pub fn new(catalog: &Catalog) -> Self {
         let mut rules = Self::default();
         for (_, node_type) in catalog.node_types() {
             let mut indexes = Vec::new();
@@ -178,12 +185,13 @@ impl Rules {
 }
 
 impl Schema {
-    pub fn new(epoch: u64, catalog: Catalog) -> Self {
+    pub fn new(epoch: u64, catalog: Catalog, migrations: Migrations) -> Self {
         let rules = Rules::new(&catalog);
         Self {
             epoch,
             catalog,
             rules,
+            migrations,
         }
     }
 
@@ -200,11 +208,11 @@ impl Schema {
             objects.push((id, object.map_err(damaged)?));
         }
         let catalog = put_together(epoch, objects, next_id(read)?);
-        let catalog = catalog.map_err(|problems| {
+        let (catalog, migrations) = catalog.map_err(|problems| {
             let first = problems.into_iter().next().unwrap_or_default();
             Error::Corrupt(first)
         })?;
-        Ok(Self::new(epoch, catalog))
+        Ok(Self::new(epoch, catalog, migrations))
     }
 }
 
@@ -221,12 +229,13 @@ pub(crate) fn put_together(
     epoch: u64,
     objects: Vec<(CatalogId, CatalogRecord)>,
     next_id: u32,
-) -> std::result::Result<Catalog, Vec<String>> {
+) -> std::result::Result<(Catalog, Migrations), Vec<String>> {
     let mut problems = Vec::new();
     if epoch == 0 && !objects.is_empty() {
         problems.push("there is a schema, and no change ever made one".to_owned());
     }
-    let (mut parts, mut ids, mut numbers) = (Parts::new(), HashSet::new(), HashSet::new());
+    let (mut parts, mut ids) = (Parts::new(), HashSet::new());
+    let mut migrations = Migrations::new();
     for (id, object) in objects {
         // The same ID can be there once for each sort of object.
         if !ids.insert(id) {
@@ -236,8 +245,8 @@ pub(crate) fn put_together(
             CatalogRecord::Part(part) => drop(parts.insert(id, part)),
             CatalogRecord::Migration(migration) => {
                 let (number, made) = (migration.number, migration.epoch);
-                if number == 0 || !numbers.insert(number) {
-                    problems.push(format!("there cannot be another migration {number}"));
+                if migrations.insert(number, migration.checksum).is_some() {
+                    problems.push(format!("there are two migrations {number}"));
                 }
                 if made == 0 || made > epoch {
                     problems.push(format!(
@@ -250,8 +259,11 @@ pub(crate) fn put_together(
             }
         }
     }
+    if let Some((number, _)) = (1..).zip(migrations.keys()).find(|(n, found)| n != *found) {
+        problems.push(format!("migration {number} is missing"));
+    }
     match Catalog::from_parts(&parts, next_id) {
-        Ok(catalog) if problems.is_empty() => Ok(catalog),
+        Ok(catalog) if problems.is_empty() => Ok((catalog, migrations)),
         Ok(_) => Err(problems),
         Err(more) => {
             problems.extend(more);

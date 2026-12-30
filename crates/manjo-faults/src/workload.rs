@@ -9,6 +9,7 @@ use std::io::{self, Write as _};
 use std::path::Path;
 use std::str::FromStr;
 
+use manjo_graph::Graph;
 use manjo_graph::store::{Error, Memory, Read, Result, Store, Write};
 
 use crate::{Dice, graph, open, open_unflushed};
@@ -38,6 +39,8 @@ pub enum Work {
     Plain,
     /// Nodes and edges, through `manjo-graph`.
     Graph,
+    /// The same, with a migration in every fourth commit.
+    Migrations,
 }
 
 impl fmt::Display for Work {
@@ -45,6 +48,7 @@ impl fmt::Display for Work {
         f.write_str(match self {
             Self::Plain => "plain",
             Self::Graph => "graph",
+            Self::Migrations => "migrations",
         })
     }
 }
@@ -56,7 +60,10 @@ impl FromStr for Work {
         match text {
             "plain" => Ok(Self::Plain),
             "graph" => Ok(Self::Graph),
-            _ => Err(format!("no work `{text}`: it is plain or graph")),
+            "migrations" => Ok(Self::Migrations),
+            _ => Err(format!(
+                "no work `{text}`: it is plain, graph, or migrations"
+            )),
         }
     }
 }
@@ -159,26 +166,41 @@ fn live<S: Store>(store: S, seed: u64, mode: Mode, work: Work) -> Result<(), Str
             commits(&store, seed, mode, None, &mut |n| line(&format!("{n}\n")))?;
             Ok(())
         }
-        Work::Graph => {
+        Work::Graph | Work::Migrations => {
             let graph = graph::open(store)?;
             line("ready\n")?;
-            let mut n = graph::last(&graph.store().read().map_err(|error| error.to_string())?)?;
-            loop {
-                n += 1;
-                match mode {
-                    Mode::Early => {
-                        line(&format!("{n}\n"))?;
-                        graph::commit(&graph, seed, n)?;
-                    }
-                    Mode::Split => return Err("the graph makes no split commits".to_owned()),
-                    Mode::Honest | Mode::Unflushed => {
-                        graph::commit(&graph, seed, n)?;
-                        line(&format!("{n}\n"))?;
-                    }
-                }
+            graph_commits(&graph, seed, mode, work, None, &mut |n| {
+                line(&format!("{n}\n"))
+            })
+        }
+    }
+}
+
+/// The same as [`commits`], through the graph.
+pub(crate) fn graph_commits<S: Store>(
+    graph: &Graph<S>,
+    seed: u64,
+    mode: Mode,
+    work: Work,
+    until: Option<u64>,
+    report: &mut dyn FnMut(u64) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut n = graph::last(&graph.store().read().map_err(|error| error.to_string())?)?;
+    while until.is_none_or(|until| n < until) {
+        n += 1;
+        match mode {
+            Mode::Early => {
+                report(n)?;
+                graph::commit(graph, seed, work, n)?;
+            }
+            Mode::Split => return Err("the graph makes no split commits".to_owned()),
+            Mode::Honest | Mode::Unflushed => {
+                graph::commit(graph, seed, work, n)?;
+                report(n)?;
             }
         }
     }
+    Ok(())
 }
 
 /// The commit that failed, and why.
@@ -273,7 +295,7 @@ impl State {
     }
 
     /// Makes the graph's commits up to `last`, in memory.
-    pub(crate) fn advance_graph(&mut self, seed: u64, last: u64) -> Result<(), String> {
+    pub(crate) fn advance_graph(&mut self, seed: u64, work: Work, last: u64) -> Result<(), String> {
         let text = |error: Error| error.to_string();
         let memory = Memory::default();
         let copied = memory.write(|write| {
@@ -284,7 +306,7 @@ impl State {
         let graph = graph::open(memory)?;
         while self.commits < last {
             self.commits += 1;
-            graph::commit(&graph, seed, self.commits)?;
+            graph::commit(&graph, seed, work, self.commits)?;
         }
         let read = graph.store().read().map_err(text)?;
         let entries = read.range(&[], None).map_err(text)?;
@@ -313,7 +335,7 @@ pub fn check(
     check_store(store, seed, work, before, reported)
 }
 
-fn check_store<S: Store>(
+pub(crate) fn check_store<S: Store>(
     store: S,
     seed: u64,
     work: Work,
@@ -328,7 +350,7 @@ fn check_store<S: Store>(
     let last = graph::last(&read)?;
     in_range(last, reported)?;
     graph::sound(&graph)?;
-    state.advance_graph(seed, last)?;
+    state.advance_graph(seed, work, last)?;
     same(&read, &state)?;
     Ok(state)
 }
@@ -349,7 +371,7 @@ fn in_range(last: u64, reported: u64) -> Result<(), String> {
 }
 
 /// Compares all of a store with what it must hold. See [`check`].
-pub(crate) fn compare<S: Store>(
+fn compare<S: Store>(
     store: &S,
     seed: u64,
     mut state: State,

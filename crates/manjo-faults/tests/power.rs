@@ -1,11 +1,12 @@
 //! Power cuts on a simulated disk, and proof that they find a missing flush.
 
 use manjo_faults::power::{Flushes, Settings, run};
-use manjo_faults::workload::Mode;
+use manjo_faults::workload::{Mode, Work};
 
 fn settings(mode: Mode, flushes: Flushes) -> Settings {
     Settings {
         mode,
+        work: Work::Plain,
         flushes,
         cuts: 300,
         jobs: 2,
@@ -21,6 +22,17 @@ fn redb_survives_power_cuts() {
     // Otherwise the cuts would test nothing.
     assert!(report.with_unflushed > 100, "{report}");
     assert!(report.while_opening > 5, "{report}");
+}
+
+#[test]
+fn migrations_survive_power_cuts() {
+    let report = run(&Settings {
+        work: Work::Migrations,
+        cuts: 100,
+        ..settings(Mode::Honest, Flushes::Kept)
+    });
+    assert_eq!(report.failures, Vec::<String>::new(), "{report}");
+    assert!(report.with_unflushed > 30, "{report}");
 }
 
 /// The first sign of trouble must be this one.

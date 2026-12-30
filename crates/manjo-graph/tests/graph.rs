@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use manjo_core::{Catalog, CatalogId, Change, EdgeId, Kind, NodeId, Part, Target, Value};
+use manjo_core::{Catalog, CatalogId, Change, EdgeId, Kind, NodeId, Part, Step, Target, Value};
 use manjo_graph::check::check;
 use manjo_graph::layout::{
     BLOCK, CatalogRecord, Direction, Key, MigrationRecord, Properties, PropertyKey, Sort, State,
@@ -10,7 +10,7 @@ use manjo_graph::layout::{
 };
 use manjo_graph::store::{Memory, Read, Store, Write};
 use manjo_graph::sum::seal;
-use manjo_graph::{Element, Error, Graph, Identity, Request, Transaction};
+use manjo_graph::{Element, Error, Graph, Identity, Limits, Request, Transaction};
 
 const SCHEMA: &str = r#"{"format": 1,
   "nodeTypes": {
@@ -353,17 +353,20 @@ fn a_database_is_opened_again_as_it_was_left() {
     }
 }
 
-/// A change of the schema, made from the one before.
+/// A change of the schema.
 fn migrate(db: &Db, n: u64, changes: &[Change]) -> manjo_graph::Result<u64> {
     let receipt = db.write(&request(n), |tx| {
-        let mut catalog = tx.catalog().clone();
-        for change in changes {
-            catalog.apply(change).unwrap();
-        }
-        tx.set_catalog(catalog)?;
+        tx.change_schema(&steps(changes), Limits::default())?;
         Ok(vec![])
     })?;
     Ok(receipt.commit_seq)
+}
+fn steps(changes: &[Change]) -> Vec<Step> {
+    let steps = changes.iter().map(|change| Step {
+        change: change.clone(),
+        accept_data_loss: false,
+    });
+    steps.collect()
 }
 fn new_type(name: &str) -> Change {
     Change::CreateNodeType {
@@ -472,10 +475,8 @@ fn a_schema_is_read_from_the_store_only_once() {
 fn a_schema_change_that_fails_changes_nothing() {
     let (db, n) = database();
     let failed = db.write(&request(1), |tx| {
-        let mut catalog = tx.catalog().clone();
-        catalog.apply(&new_type("Team")).unwrap();
-        let team = catalog.node_type("Team").unwrap().id;
-        tx.set_catalog(catalog)?;
+        tx.change_schema(&steps(&[new_type("Team")]), Limits::default())?;
+        let team = tx.catalog().node_type("Team").unwrap().id;
         // It counts at once for this write.
         tx.add_node(team, Properties::new())?;
         Err(Error::Conflict)
@@ -492,15 +493,9 @@ fn a_schema_change_that_fails_changes_nothing() {
     assert!(read.catalog().node_type("Group").is_some());
     assert!(read.catalog().node_type("Team").is_none());
     sound(&db);
-    // A schema made from nothing would give IDs out again.
-    let refused = db.write(&request(3), |tx| {
-        tx.set_catalog(Catalog::default())?;
-        Ok(vec![])
-    });
-    assert_eq!(refused, Err(Error::NotAllowed));
     // The same schema is no change.
     let same = db.write(&request(4), |tx| {
-        tx.set_catalog(tx.catalog().clone())?;
+        tx.change_schema(&[], Limits::default())?;
         tx.add_node(n.place, Properties::new())?;
         Ok(vec![])
     });
