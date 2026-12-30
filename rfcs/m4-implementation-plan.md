@@ -103,7 +103,7 @@ These two come right after T15. The experiment itself has its own plan (plan §2
   - what is searched: every text, unless the request names types or properties. This plan first recommended a mark in the schema; the RFC needs none;
   - where old names live, what matches and in which order, what comes back, and when it refuses.
   - *Done when* `manjo-ref` and the engine agree on the RFC's cases and on random texts, and a search of D1 medium (950,000 services) takes less than a second or the RFC says what to do about it.
-- [ ] **T23. A read-only connection for agents.** *Built 2026-12-30. One point is open, see the end.* `manjo mcp --data-dir <folder>`: five tools over standard input and output (plan §18.4).
+- [x] **T23. A read-only connection for agents.** *Done 2026-12-31.* `manjo mcp --data-dir <folder>`: five tools over standard input and output (plan §18.4).
   - **It opens the folder itself.** The plan has it talk to a server with a token of its own, and there is no server in M4. So this is a tool for one person on one machine, for the experiment, and it is labeled so. It opens no writing path: a type that has only the reading methods is handed to the tools. *This differs from the plan; the owner agreed on 2026-12-30 (§7).*
   - **The tools:** `describe_schema`, `find_nodes`, `run_read_query`, `reach`, `shortest_path`. Each has an output schema. Results have smaller limits than the engine's, and say when they were cut. A failed query returns its diagnostics.
   - **An empty result explains itself** where that is cheap: rows in the other direction, a value of another kind, a start that is not there.
@@ -115,7 +115,7 @@ These two come right after T15. The experiment itself has its own plan (plan §2
     - On the adversarial sets every question is answered. In a few, one input is refused: a hub with more than 1,000 neighbors.
     - On the small sets the answers have up to 9,485 rows, and a tool for agents shows about 700 at most, with exact totals. So D2-05, D2-08, and D2-09 to D2-12 have no input there that is answered in full. The first condition asked for all of them. The owner decided on 2026-12-31 that cutting such answers is fine, as long as the tools say so.
   - **Random calls:** 10,000, and not one stored byte changed.
-  - **Open: an agent host.** Two test clients list and call all five tools, one with the current protocol and one with an older one. No agent has used them yet, because that would call a model, and no such run is approved. The first run of the [agent experiment](../research/agent-experiment.md) would settle it.
+  - **An agent host:** Claude Code listed and called all five tools in the first runs of the [agent experiment](../research/agent-experiment.md) §8. Two test clients do the same, one with the current protocol and one with an older one.
 
 ### Wave 4f: retry safety
 

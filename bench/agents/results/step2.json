@@ -1,0 +1,1298 @@
+[
+ {
+  "question": "L01",
+  "setup": "M",
+  "grade": "right",
+  "answer": [
+   "refunds-overview",
+   "cart-weekly-report",
+   "cart-alerts",
+   "checkout-board-report",
+   "cart-overview",
+   "maps-weekly-report",
+   "maps-board-report",
+   "weather-alerts",
+   "refunds-board-report",
+   "tax-weekly-report",
+   "tax-alerts",
+   "ledger-alerts",
+   "identity-weekly-report",
+   "ledger-overview",
+   "campaigns-weekly-report",
+   "campaigns-board-report",
+   "routing-weekly-report",
+   "routing-alerts",
+   "routing-board-report"
+  ],
+  "right": [
+   "campaigns-board-report",
+   "campaigns-weekly-report",
+   "cart-alerts",
+   "cart-overview",
+   "cart-weekly-report",
+   "checkout-board-report",
+   "identity-weekly-report",
+   "ledger-alerts",
+   "ledger-overview",
+   "maps-board-report",
+   "maps-weekly-report",
+   "refunds-board-report",
+   "refunds-overview",
+   "routing-alerts",
+   "routing-board-report",
+   "routing-weekly-report",
+   "tax-alerts",
+   "tax-weekly-report",
+   "weather-alerts"
+  ],
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "find_nodes",
+    "input": {
+     "text": "Basalt table"
+    }
+   },
+   {
+    "name": "reach",
+    "input": {
+     "start": {
+      "id": "66"
+     },
+     "steps": [
+      {
+       "direction": "in",
+       "types": [
+        "READS"
+       ]
+      },
+      {
+       "direction": "out",
+       "types": [
+        "WRITES"
+       ]
+      }
+     ],
+     "finish": {
+      "direction": "in",
+      "types": [
+       "USES"
+      ]
+     },
+     "ends_at": [
+      "finish"
+     ],
+     "max_depth": 32,
+     "limit": 200
+    }
+   }
+  ],
+  "turns": 4,
+  "seconds": 9.391,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2026-12-30T20:23:21.667Z",
+  "tokens_read": 22235,
+  "tokens_written": 947,
+  "said": "The old \"Basalt table\" is now `raw.consent`. **19 dashboards** may show wrong data because of it. I followed every downstream chain of jobs and datasets, and the search was complete.\n\n| Hops from `raw.consent` | Dashboards |\n|---|---|\n| 3 | `refunds-overview`, `cart-weekly-report`, `cart-alerts` |\n| 5 | `checkout-board-report`, `cart-overview`, `maps-weekly-report`, `maps-board-report`, `weather-alerts` |\n| 7 | `refunds-board-report`, `tax-weekly-report`, `tax-alerts`, `ledger-alerts` |\n| 9 | `identity-weekly-report`, `ledger-overview`, `campaigns-weekly-report`, `campaigns-board-report`, `routing-weekly-report`, `routing-alerts`, `routing-board-report` |\n\nThese are dashboards that could be affected based on how the data flows. I did not check whether the wrong values actually reached them, for example by looking at which job runs succeeded or when they ran.\n\n{\"answer\": [\"refunds-overview\", \"cart-weekly-report\", \"cart-alerts\", \"checkout-board-report\", \"cart-overview\", \"maps-weekly-report\", \"maps-board-report\", \"weather-alerts\", \"refunds-board-report\", \"tax-weekly-report\", \"tax-alerts\", \"ledger-alerts\", \"identity-weekly-report\", \"ledger-overview\", \"campaigns-weekly-report\", \"campaigns-board-report\", \"routing-weekly-report\", \"routing-alerts\", \"routing-board-report\"]}"
+ },
+ {
+  "question": "L01",
+  "setup": "P2",
+  "grade": "right",
+  "answer": [
+   "campaigns-board-report",
+   "campaigns-weekly-report",
+   "cart-alerts",
+   "cart-overview",
+   "cart-weekly-report",
+   "checkout-board-report",
+   "identity-weekly-report",
+   "ledger-alerts",
+   "ledger-overview",
+   "maps-board-report",
+   "maps-weekly-report",
+   "refunds-board-report",
+   "refunds-overview",
+   "routing-alerts",
+   "routing-board-report",
+   "routing-weekly-report",
+   "tax-alerts",
+   "tax-weekly-report",
+   "weather-alerts"
+  ],
+  "right": [
+   "campaigns-board-report",
+   "campaigns-weekly-report",
+   "cart-alerts",
+   "cart-overview",
+   "cart-weekly-report",
+   "checkout-board-report",
+   "identity-weekly-report",
+   "ledger-alerts",
+   "ledger-overview",
+   "maps-board-report",
+   "maps-weekly-report",
+   "refunds-board-report",
+   "refunds-overview",
+   "routing-alerts",
+   "routing-board-report",
+   "routing-weekly-report",
+   "tax-alerts",
+   "tax-weekly-report",
+   "weather-alerts"
+  ],
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "find_nodes",
+    "input": {
+     "text": "Basalt table"
+    }
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "sql": "SELECT key, name, depth FROM reach('Dataset','raw.consent', ARRAY['in:READS','out:WRITES'], 1000, 'in:USES') WHERE type='Dashboard' ORDER BY key"
+    }
+   }
+  ],
+  "turns": 4,
+  "seconds": 8.241,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2026-12-30T20:22:06.548Z",
+  "tokens_read": 15667,
+  "tokens_written": 772,
+  "said": "The dataset once called \"Basalt table\" is now `raw.consent`. 19 dashboards are downstream of it and so may show wrong data. This comes from the recorded job reads, job writes and dashboard uses, so it shows possible exposure, not that the figures on them are actually wrong.\n\nThe number in brackets is the fewest links from `raw.consent` to the dashboard.\n\n| Area | Dashboards |\n|---|---|\n| Campaigns | Board report (9), Weekly report (9) |\n| Cart | Alerts (3), Overview (5), Weekly report (3) |\n| Checkout | Board report (5) |\n| Identity | Weekly report (9) |\n| Ledger | Alerts (7), Overview (9) |\n| Maps | Board report (5), Weekly report (5) |\n| Refunds | Board report (7), Overview (3) |\n| Routing | Alerts (9), Board report (9), Weekly report (9) |\n| TAX | Alerts (7), Weekly report (7) |\n| Weather | Alerts (5) |\n\n{\"answer\": [\"campaigns-board-report\", \"campaigns-weekly-report\", \"cart-alerts\", \"cart-overview\", \"cart-weekly-report\", \"checkout-board-report\", \"identity-weekly-report\", \"ledger-alerts\", \"ledger-overview\", \"maps-board-report\", \"maps-weekly-report\", \"refunds-board-report\", \"refunds-overview\", \"routing-alerts\", \"routing-board-report\", \"routing-weekly-report\", \"tax-alerts\", \"tax-weekly-report\", \"weather-alerts\"]}"
+ },
+ {
+  "question": "L04",
+  "setup": "M",
+  "grade": "right",
+  "answer": [
+   "features.routing",
+   "monthly.media",
+   "monthly.returns",
+   "monthly.checkout",
+   "monthly.routing",
+   "daily.checkout",
+   "daily.payroll",
+   "daily.support",
+   "daily.forecast",
+   "daily.routing",
+   "clean.catalog",
+   "clean.identity",
+   "clean.consent",
+   "clean.payroll",
+   "clean.support",
+   "clean.routing",
+   "raw.catalog",
+   "raw.identity",
+   "raw.consent",
+   "raw.payroll",
+   "raw.hiring",
+   "raw.support",
+   "raw.forecast",
+   "raw.routing",
+   "raw.translation",
+   "daily.media",
+   "clean.media",
+   "raw.media"
+  ],
+  "right": [
+   "clean.catalog",
+   "clean.consent",
+   "clean.identity",
+   "clean.media",
+   "clean.payroll",
+   "clean.routing",
+   "clean.support",
+   "daily.checkout",
+   "daily.forecast",
+   "daily.media",
+   "daily.payroll",
+   "daily.routing",
+   "daily.support",
+   "features.routing",
+   "monthly.checkout",
+   "monthly.media",
+   "monthly.returns",
+   "monthly.routing",
+   "raw.catalog",
+   "raw.consent",
+   "raw.forecast",
+   "raw.hiring",
+   "raw.identity",
+   "raw.media",
+   "raw.payroll",
+   "raw.routing",
+   "raw.support",
+   "raw.translation"
+  ],
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "mql": "find d: Dashboard\nwhere d.key = \"campaigns-board-report\"\nfollow d through USES to s: Dataset\nshow d.key, s.key"
+    }
+   },
+   {
+    "name": "reach",
+    "input": {
+     "start": {
+      "type": "Dataset",
+      "key": "key",
+      "value": "features.routing"
+     },
+     "steps": [
+      {
+       "direction": "in",
+       "types": [
+        "WRITES"
+       ]
+      },
+      {
+       "direction": "out",
+       "types": [
+        "READS"
+       ]
+      }
+     ],
+     "max_depth": 32,
+     "limit": 500
+    }
+   },
+   {
+    "name": "reach",
+    "input": {
+     "start": {
+      "type": "Dataset",
+      "key": "key",
+      "value": "monthly.media"
+     },
+     "steps": [
+      {
+       "direction": "in",
+       "types": [
+        "WRITES"
+       ]
+      },
+      {
+       "direction": "out",
+       "types": [
+        "READS"
+       ]
+      }
+     ],
+     "max_depth": 32,
+     "limit": 500
+    }
+   },
+   {
+    "name": "reach",
+    "input": {
+     "start": {
+      "type": "Dataset",
+      "key": "key",
+      "value": "monthly.returns"
+     },
+     "steps": [
+      {
+       "direction": "in",
+       "types": [
+        "WRITES"
+       ]
+      },
+      {
+       "direction": "out",
+       "types": [
+        "READS"
+       ]
+      }
+     ],
+     "max_depth": 32,
+     "limit": 500
+    }
+   }
+  ],
+  "turns": 6,
+  "seconds": 12.686,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2026-12-30T20:23:55.251Z",
+  "tokens_read": 24008,
+  "tokens_written": 1539,
+  "said": "The dashboard `campaigns-board-report` depends on 28 datasets.\n\n**Used directly (3):** `features.routing`, `monthly.media`, `monthly.returns`\n\n**Upstream of `features.routing` (22):**\n- **monthly:** `monthly.checkout`, `monthly.routing`\n- **daily:** `daily.checkout`, `daily.payroll`, `daily.support`, `daily.forecast`, `daily.routing`\n- **clean:** `clean.catalog`, `clean.identity`, `clean.consent`, `clean.payroll`, `clean.support`, `clean.routing`\n- **raw:** `raw.catalog`, `raw.identity`, `raw.consent`, `raw.payroll`, `raw.hiring`, `raw.support`, `raw.forecast`, `raw.routing`, `raw.translation`\n\n**Upstream of `monthly.media` (3):** `daily.media`, `clean.media`, `raw.media`\n\nNo job in the database writes `monthly.returns`, so nothing is recorded upstream of it.\n\n{\"answer\": [\"features.routing\", \"monthly.media\", \"monthly.returns\", \"monthly.checkout\", \"monthly.routing\", \"daily.checkout\", \"daily.payroll\", \"daily.support\", \"daily.forecast\", \"daily.routing\", \"clean.catalog\", \"clean.identity\", \"clean.consent\", \"clean.payroll\", \"clean.support\", \"clean.routing\", \"raw.catalog\", \"raw.identity\", \"raw.consent\", \"raw.payroll\", \"raw.hiring\", \"raw.support\", \"raw.forecast\", \"raw.routing\", \"raw.translation\", \"daily.media\", \"clean.media\", \"raw.media\"]}"
+ },
+ {
+  "question": "L04",
+  "setup": "P2",
+  "grade": "right",
+  "answer": [
+   "features.routing",
+   "monthly.media",
+   "monthly.returns",
+   "monthly.checkout",
+   "monthly.routing",
+   "daily.checkout",
+   "daily.forecast",
+   "daily.media",
+   "daily.payroll",
+   "daily.routing",
+   "daily.support",
+   "clean.catalog",
+   "clean.consent",
+   "clean.identity",
+   "clean.media",
+   "clean.payroll",
+   "clean.routing",
+   "clean.support",
+   "raw.catalog",
+   "raw.consent",
+   "raw.forecast",
+   "raw.hiring",
+   "raw.identity",
+   "raw.media",
+   "raw.payroll",
+   "raw.routing",
+   "raw.support",
+   "raw.translation"
+  ],
+  "right": [
+   "clean.catalog",
+   "clean.consent",
+   "clean.identity",
+   "clean.media",
+   "clean.payroll",
+   "clean.routing",
+   "clean.support",
+   "daily.checkout",
+   "daily.forecast",
+   "daily.media",
+   "daily.payroll",
+   "daily.routing",
+   "daily.support",
+   "features.routing",
+   "monthly.checkout",
+   "monthly.media",
+   "monthly.returns",
+   "monthly.routing",
+   "raw.catalog",
+   "raw.consent",
+   "raw.forecast",
+   "raw.hiring",
+   "raw.identity",
+   "raw.media",
+   "raw.payroll",
+   "raw.routing",
+   "raw.support",
+   "raw.translation"
+  ],
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "sql": "WITH RECURSIVE up(id) AS (\n  SELECT du.dataset_id FROM dashboard_uses du JOIN dashboards d ON d.id=du.dashboard_id WHERE d.key='campaigns-board-report'\n  UNION\n  SELECT r.dataset_id FROM up JOIN job_writes w ON w.dataset_id=up.id JOIN job_reads r ON r.job_id=w.job_id\n)\nSELECT ds.key, EXISTS(SELECT 1 FROM dashboard_uses du JOIN dashboards d ON d.id=du.dashboard_id WHERE d.key='campaigns-board-report' AND du.dataset_id=ds.id) AS direct\nFROM up JOIN datasets ds ON ds.id=up.id ORDER BY ds.key"
+    }
+   }
+  ],
+  "turns": 3,
+  "seconds": 9.415,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2026-12-30T20:22:55.738Z",
+  "tokens_read": 11484,
+  "tokens_written": 1168,
+  "said": "The dashboard `campaigns-board-report` depends on 28 datasets. It uses three of them directly, and the other 25 are further upstream, found by following each dataset back through the jobs that write it to the datasets those jobs read.\n\n| Stage | Used directly | Upstream only |\n|---|---|---|\n| features | `features.routing` | none |\n| monthly | `monthly.media`, `monthly.returns` | `monthly.checkout`, `monthly.routing` |\n| daily | none | `daily.checkout`, `daily.forecast`, `daily.media`, `daily.payroll`, `daily.routing`, `daily.support` |\n| clean | none | `clean.catalog`, `clean.consent`, `clean.identity`, `clean.media`, `clean.payroll`, `clean.routing`, `clean.support` |\n| raw | none | `raw.catalog`, `raw.consent`, `raw.forecast`, `raw.hiring`, `raw.identity`, `raw.media`, `raw.payroll`, `raw.routing`, `raw.support`, `raw.translation` |\n\n{\"answer\": [\"features.routing\", \"monthly.media\", \"monthly.returns\", \"monthly.checkout\", \"monthly.routing\", \"daily.checkout\", \"daily.forecast\", \"daily.media\", \"daily.payroll\", \"daily.routing\", \"daily.support\", \"clean.catalog\", \"clean.consent\", \"clean.identity\", \"clean.media\", \"clean.payroll\", \"clean.routing\", \"clean.support\", \"raw.catalog\", \"raw.consent\", \"raw.forecast\", \"raw.hiring\", \"raw.identity\", \"raw.media\", \"raw.payroll\", \"raw.routing\", \"raw.support\", \"raw.translation\"]}"
+ },
+ {
+  "question": "L08",
+  "setup": "M",
+  "grade": "right",
+  "answer": [
+   "raw.fraud",
+   "clean-fraud",
+   "clean.fraud",
+   "sum-up-fraud-backfill",
+   "daily.fraud",
+   "roll-up-fraud",
+   "monthly.fraud",
+   "prepare-fraud",
+   "features.fraud",
+   "fraud-alerts"
+  ],
+  "right": 9,
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "shortest_path",
+    "input": {
+     "start": {
+      "type": "Dataset",
+      "key": "key",
+      "value": "raw.fraud"
+     },
+     "target": {
+      "type": "Dashboard",
+      "key": "key",
+      "value": "fraud-alerts"
+     },
+     "steps": [
+      {
+       "direction": "in",
+       "types": [
+        "READS"
+       ]
+      },
+      {
+       "direction": "out",
+       "types": [
+        "WRITES"
+       ]
+      }
+     ],
+     "finish": {
+      "direction": "in",
+      "types": [
+       "USES"
+      ]
+     },
+     "max_depth": 30
+    }
+   }
+  ],
+  "turns": 3,
+  "seconds": 7.528,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2026-12-30T20:22:40.618Z",
+  "tokens_read": 16209,
+  "tokens_written": 739,
+  "said": "The change reached `fraud-alerts` through this chain, which is one shortest route (9 hops):\n\n1. `raw.fraud` (dataset) is read by the job `clean-fraud`.\n2. `clean-fraud` writes `clean.fraud`, which is read by `sum-up-fraud-backfill`.\n3. `sum-up-fraud-backfill` writes `daily.fraud`, which is read by `roll-up-fraud`.\n4. `roll-up-fraud` writes `monthly.fraud`, which is read by `prepare-fraud`.\n5. `prepare-fraud` writes `features.fraud`, which the dashboard `fraud-alerts` uses.\n\nThis shows the route by which the data is connected. I didn't check run history, so it doesn't confirm that these jobs actually ran after the change.\n\n{\"answer\": [\"raw.fraud\", \"clean-fraud\", \"clean.fraud\", \"sum-up-fraud-backfill\", \"daily.fraud\", \"roll-up-fraud\", \"monthly.fraud\", \"prepare-fraud\", \"features.fraud\", \"fraud-alerts\"]}"
+ },
+ {
+  "question": "L08",
+  "setup": "P2",
+  "grade": "right",
+  "answer": [
+   "raw.fraud",
+   "clean-fraud",
+   "clean.fraud",
+   "sum-up-fraud-backfill",
+   "daily.fraud",
+   "roll-up-fraud",
+   "monthly.fraud",
+   "prepare-fraud",
+   "features.fraud",
+   "fraud-alerts"
+  ],
+  "right": 9,
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "sql": "SELECT * FROM shortest_path('Dataset','raw.fraud','Dashboard','fraud-alerts',ARRAY['in:READS','out:WRITES'],60,'in:USES')"
+    }
+   }
+  ],
+  "turns": 3,
+  "seconds": 7.426,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2026-12-30T20:23:31.060Z",
+  "tokens_read": 11350,
+  "tokens_written": 690,
+  "said": "One shortest chain from `raw.fraud` to the `fraud-alerts` dashboard has 9 hops:\n\n1. `raw.fraud` (dataset) is read by\n2. `clean-fraud` (job), which writes\n3. `clean.fraud` (dataset), which is read by\n4. `sum-up-fraud-backfill` (job), which writes\n5. `daily.fraud` (dataset), which is read by\n6. `roll-up-fraud` (job), which writes\n7. `monthly.fraud` (dataset), which is read by\n8. `prepare-fraud` (job), which writes\n9. `features.fraud` (dataset), which is used by\n10. `fraud-alerts` (dashboard)\n\nThis shows the route the dependencies allow. I didn't check run history, so it doesn't show that these jobs actually ran after the change.\n\n{\"answer\": [\"raw.fraud\", \"clean-fraud\", \"clean.fraud\", \"sum-up-fraud-backfill\", \"daily.fraud\", \"roll-up-fraud\", \"monthly.fraud\", \"prepare-fraud\", \"features.fraud\", \"fraud-alerts\"]}"
+ },
+ {
+  "question": "L11",
+  "setup": "M",
+  "grade": "right",
+  "answer": [
+   "clean-refunds",
+   "clean-returns",
+   "clean-orders",
+   "clean-identity-backfill",
+   "clean-profile",
+   "clean-fraud",
+   "clean-support",
+   "sum-up-payments",
+   "sum-up-catalog",
+   "sum-up-pricing",
+   "sum-up-orders",
+   "sum-up-loyalty",
+   "sum-up-reviews",
+   "sum-up-profile",
+   "sum-up-payroll",
+   "sum-up-campaigns-backfill",
+   "sum-up-campaigns",
+   "roll-up-catalog-backfill",
+   "prepare-shipping",
+   "prepare-gifts",
+   "prepare-wishlist",
+   "prepare-audit"
+  ],
+  "right": [
+   "clean-fraud",
+   "clean-identity-backfill",
+   "clean-orders",
+   "clean-profile",
+   "clean-refunds",
+   "clean-returns",
+   "clean-support",
+   "prepare-audit",
+   "prepare-gifts",
+   "prepare-shipping",
+   "prepare-wishlist",
+   "roll-up-catalog-backfill",
+   "sum-up-campaigns",
+   "sum-up-campaigns-backfill",
+   "sum-up-catalog",
+   "sum-up-loyalty",
+   "sum-up-orders",
+   "sum-up-payments",
+   "sum-up-payroll",
+   "sum-up-pricing",
+   "sum-up-profile",
+   "sum-up-reviews"
+  ],
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "mql": "find r: Run\nfollow r through EXECUTES to j: Job\nshow j.key, r.started_at_ms, r.status\ntake 1000"
+    }
+   }
+  ],
+  "turns": 3,
+  "seconds": 16.757,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2026-12-30T20:23:38.489Z",
+  "tokens_read": 34442,
+  "tokens_written": 2322,
+  "said": "The most recent run failed for 22 jobs. I took each job's run with the latest start time. Jobs with no runs aren't in the list.\n\n- **Clean (7):** `clean-refunds`, `clean-returns`, `clean-orders`, `clean-identity-backfill`, `clean-profile`, `clean-fraud`, `clean-support`\n- **Sum-up (10):** `sum-up-payments`, `sum-up-catalog`, `sum-up-pricing`, `sum-up-orders`, `sum-up-loyalty`, `sum-up-reviews`, `sum-up-profile`, `sum-up-payroll`, `sum-up-campaigns-backfill`, `sum-up-campaigns`\n- **Roll-up (1):** `roll-up-catalog-backfill`\n- **Prepare (4):** `prepare-shipping`, `prepare-gifts`, `prepare-wishlist`, `prepare-audit`\n\n{\"answer\": [\"clean-refunds\", \"clean-returns\", \"clean-orders\", \"clean-identity-backfill\", \"clean-profile\", \"clean-fraud\", \"clean-support\", \"sum-up-payments\", \"sum-up-catalog\", \"sum-up-pricing\", \"sum-up-orders\", \"sum-up-loyalty\", \"sum-up-reviews\", \"sum-up-profile\", \"sum-up-payroll\", \"sum-up-campaigns-backfill\", \"sum-up-campaigns\", \"roll-up-catalog-backfill\", \"prepare-shipping\", \"prepare-gifts\", \"prepare-wishlist\", \"prepare-audit\"]}"
+ },
+ {
+  "question": "L11",
+  "setup": "P2",
+  "grade": "right",
+  "answer": [
+   "clean-fraud",
+   "clean-identity-backfill",
+   "clean-orders",
+   "clean-profile",
+   "clean-refunds",
+   "clean-returns",
+   "clean-support",
+   "prepare-audit",
+   "prepare-gifts",
+   "prepare-shipping",
+   "prepare-wishlist",
+   "roll-up-catalog-backfill",
+   "sum-up-campaigns",
+   "sum-up-campaigns-backfill",
+   "sum-up-catalog",
+   "sum-up-loyalty",
+   "sum-up-orders",
+   "sum-up-payments",
+   "sum-up-payroll",
+   "sum-up-pricing",
+   "sum-up-profile",
+   "sum-up-reviews"
+  ],
+  "right": [
+   "clean-fraud",
+   "clean-identity-backfill",
+   "clean-orders",
+   "clean-profile",
+   "clean-refunds",
+   "clean-returns",
+   "clean-support",
+   "prepare-audit",
+   "prepare-gifts",
+   "prepare-shipping",
+   "prepare-wishlist",
+   "roll-up-catalog-backfill",
+   "sum-up-campaigns",
+   "sum-up-campaigns-backfill",
+   "sum-up-catalog",
+   "sum-up-loyalty",
+   "sum-up-orders",
+   "sum-up-payments",
+   "sum-up-payroll",
+   "sum-up-pricing",
+   "sum-up-profile",
+   "sum-up-reviews"
+  ],
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "sql": "WITH r AS (SELECT job_id, status, rank() OVER (PARTITION BY job_id ORDER BY started_at DESC) AS rk FROM runs)\nSELECT j.key, count(*) OVER () AS total, (SELECT count(*) FROM (SELECT job_id FROM r WHERE rk=1 GROUP BY job_id HAVING count(*)>1) t) AS tied_jobs\nFROM r JOIN jobs j ON j.id=r.job_id WHERE r.rk=1 AND r.status='failed' ORDER BY j.key"
+    }
+   }
+  ],
+  "turns": 3,
+  "seconds": 7.735,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2026-12-30T20:23:13.929Z",
+  "tokens_read": 11420,
+  "tokens_written": 828,
+  "said": "The most recent run failed for 22 jobs. Jobs that never ran are left out, and no job had two runs tied for latest.\n\n- **Clean:** `clean-fraud`, `clean-identity-backfill`, `clean-orders`, `clean-profile`, `clean-refunds`, `clean-returns`, `clean-support`\n- **Prepare:** `prepare-audit`, `prepare-gifts`, `prepare-shipping`, `prepare-wishlist`\n- **Roll-up:** `roll-up-catalog-backfill`\n- **Sum-up:** `sum-up-campaigns`, `sum-up-campaigns-backfill`, `sum-up-catalog`, `sum-up-loyalty`, `sum-up-orders`, `sum-up-payments`, `sum-up-payroll`, `sum-up-pricing`, `sum-up-profile`, `sum-up-reviews`\n\n{\"answer\": [\"clean-fraud\", \"clean-identity-backfill\", \"clean-orders\", \"clean-profile\", \"clean-refunds\", \"clean-returns\", \"clean-support\", \"prepare-audit\", \"prepare-gifts\", \"prepare-shipping\", \"prepare-wishlist\", \"roll-up-catalog-backfill\", \"sum-up-campaigns\", \"sum-up-campaigns-backfill\", \"sum-up-catalog\", \"sum-up-loyalty\", \"sum-up-orders\", \"sum-up-payments\", \"sum-up-payroll\", \"sum-up-pricing\", \"sum-up-profile\", \"sum-up-reviews\"]}"
+ },
+ {
+  "question": "S01",
+  "setup": "M",
+  "grade": "right",
+  "answer": [
+   "reviews-gateway",
+   "checkout-worker",
+   "contracts-gateway",
+   "forecast-rules",
+   "pricing-api",
+   "chat-events",
+   "refunds-worker",
+   "media-sync"
+  ],
+  "right": [
+   "chat-events",
+   "checkout-worker",
+   "contracts-gateway",
+   "forecast-rules",
+   "media-sync",
+   "pricing-api",
+   "refunds-worker",
+   "reviews-gateway"
+  ],
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "find_nodes",
+    "input": {
+     "text": "Cobalt Gateway"
+    }
+   },
+   {
+    "name": "reach",
+    "input": {
+     "start": {
+      "id": "53"
+     },
+     "steps": [
+      {
+       "direction": "in",
+       "types": [
+        "DEPENDS_ON"
+       ]
+      }
+     ],
+     "max_depth": 32,
+     "limit": 1000,
+     "show": {
+      "nodes": {
+       "Service": [
+        "key",
+        "name",
+        "tier"
+       ]
+      }
+     }
+    }
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "mql": "find x: Service\nwhere x.key = \"checkout-gateway\" or x.key = \"reviews-gateway\" or x.key = \"checkout-worker\" or x.key = \"contracts-gateway\" or x.key = \"forecast-rules\" or x.key = \"pricing-api\" or x.key = \"chat-events\" or x.key = \"refunds-worker\" or x.key = \"media-sync\"\nfollow x through d: DEPENDS_ON from c: Service\nshow x.key, c.key, d.environment, d.source\ntake 200"
+    }
+   }
+  ],
+  "turns": 5,
+  "seconds": 11.343,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2026-12-30T20:22:21.842Z",
+  "tokens_read": 22703,
+  "tokens_written": 1303,
+  "said": "\"Cobalt Gateway\" is an old name of **`checkout-gateway`**. If it fails, **8 services** are affected, counting dependency records from every environment and source:\n\n| Hops | Service | Tier | Depends on |\n|---|---|---|---|\n| 1 | `reviews-gateway` | not set | `checkout-gateway` |\n| 2 | `checkout-worker` | 1 | `reviews-gateway` |\n| 3 | `contracts-gateway` | 3 | `checkout-worker` |\n| 4 | `forecast-rules` | not set | `contracts-gateway` |\n| 5 | `pricing-api` | 2 | `forecast-rules` |\n| 5 | `chat-events` | 2 | `forecast-rules` (**staging only**) |\n| 6 | `refunds-worker` | 2 | `chat-events` |\n| 6 | `media-sync` | 1 | `chat-events` |\n\n**If you only care about production:** 5 services are affected: `reviews-gateway`, `checkout-worker`, `contracts-gateway`, `forecast-rules` and `pricing-api`. The only record linking `chat-events` to `forecast-rules` is a staging trace, so `chat-events`, `refunds-worker` and `media-sync` drop out. This matters because `media-sync` is tier 1.\n\nThe link from `pricing-api` to `forecast-rules` is in prod, but it rests only on manual records, so you may want to confirm it.\n\n{\"answer\": [\"reviews-gateway\", \"checkout-worker\", \"contracts-gateway\", \"forecast-rules\", \"pricing-api\", \"chat-events\", \"refunds-worker\", \"media-sync\"]}"
+ },
+ {
+  "question": "S01",
+  "setup": "P2",
+  "grade": "right",
+  "answer": [
+   "reviews-gateway",
+   "checkout-worker",
+   "contracts-gateway",
+   "forecast-rules",
+   "chat-events",
+   "pricing-api",
+   "media-sync",
+   "refunds-worker"
+  ],
+  "right": [
+   "chat-events",
+   "checkout-worker",
+   "contracts-gateway",
+   "forecast-rules",
+   "media-sync",
+   "pricing-api",
+   "refunds-worker",
+   "reviews-gateway"
+  ],
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "find_nodes",
+    "input": {
+     "text": "Cobalt Gateway"
+    }
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "sql": "SELECT r.key, r.depth, (r.key IN (WITH RECURSIVE a(id) AS (SELECT id FROM services WHERE key='checkout-gateway' UNION SELECT d.consumer_id FROM a JOIN service_dependencies d ON d.dependency_id=a.id WHERE d.environment='prod') SELECT s.key FROM a JOIN services s USING(id))) AS via_prod FROM reach('Service','checkout-gateway',ARRAY['in:DEPENDS_ON'],300) r ORDER BY r.depth, r.key"
+    }
+   }
+  ],
+  "turns": 4,
+  "seconds": 7.428,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2026-12-30T20:22:33.187Z",
+  "tokens_read": 10933,
+  "tokens_written": 768,
+  "said": "\"Cobalt Gateway\" is the old name of `checkout-gateway`. If it fails, 8 services are affected, counting dependency records from all environments:\n\n| Hops from `checkout-gateway` | Affected service | Reached through prod records alone |\n|---|---|---|\n| 1 (direct) | `reviews-gateway` | yes |\n| 2 | `checkout-worker` | yes |\n| 3 | `contracts-gateway` | yes |\n| 4 | `forecast-rules` | yes |\n| 5 | `pricing-api` | yes |\n| 5 | `chat-events` | no |\n| 6 | `media-sync` | no |\n| 6 | `refunds-worker` | no |\n\nIf you only care about production, the list is the five marked \"yes\". The other three depend on at least one non-prod record (staging or dev) along every path.\n\n{\"answer\": [\"reviews-gateway\", \"checkout-worker\", \"contracts-gateway\", \"forecast-rules\", \"chat-events\", \"pricing-api\", \"media-sync\", \"refunds-worker\"]}"
+ },
+ {
+  "question": "S04",
+  "setup": "M",
+  "grade": "right",
+  "answer": [
+   "cart-worker",
+   "wishlist-worker",
+   "wishlist-gateway",
+   "exports-api",
+   "refunds-store",
+   "profile-worker",
+   "email-gateway",
+   "media-rules",
+   "translation-gateway",
+   "maps-sync",
+   "gifts-rules",
+   "billing-sync",
+   "ledger-events",
+   "chat-store",
+   "suppliers-sync",
+   "payroll-admin",
+   "translation-admin",
+   "fraud-rules"
+  ],
+  "right": [
+   "billing-sync",
+   "cart-worker",
+   "chat-store",
+   "email-gateway",
+   "exports-api",
+   "fraud-rules",
+   "gifts-rules",
+   "ledger-events",
+   "maps-sync",
+   "media-rules",
+   "payroll-admin",
+   "profile-worker",
+   "refunds-store",
+   "suppliers-sync",
+   "translation-admin",
+   "translation-gateway",
+   "wishlist-gateway",
+   "wishlist-worker"
+  ],
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "reach",
+    "input": {
+     "start": {
+      "type": "Service",
+      "key": "key",
+      "value": "ledger-sync"
+     },
+     "steps": [
+      {
+       "direction": "in",
+       "types": [
+        "DEPENDS_ON"
+       ]
+      }
+     ],
+     "max_depth": 32,
+     "limit": 1000
+    }
+   }
+  ],
+  "turns": 3,
+  "seconds": 7.046,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2026-12-30T20:22:14.792Z",
+  "tokens_read": 15604,
+  "tokens_written": 683,
+  "said": "If `ledger-sync` fails, 18 services are affected, directly or indirectly. This counts dependency records from every environment (prod, staging, dev) and every source (manifest, tracing, manual), so it isn't a prod-only view.\n\n| Hops from `ledger-sync` | Affected services |\n|---|---|\n| 1 (direct) | `cart-worker`, `wishlist-worker`, `wishlist-gateway`, `exports-api` |\n| 2 | `refunds-store`, `profile-worker`, `email-gateway`, `media-rules`, `translation-gateway`, `maps-sync`, `gifts-rules` |\n| 3 | `billing-sync`, `ledger-events`, `chat-store`, `suppliers-sync` |\n| 4 | `payroll-admin`, `translation-admin` |\n| 5 | `fraud-rules` |\n\n{\"answer\": [\"cart-worker\", \"wishlist-worker\", \"wishlist-gateway\", \"exports-api\", \"refunds-store\", \"profile-worker\", \"email-gateway\", \"media-rules\", \"translation-gateway\", \"maps-sync\", \"gifts-rules\", \"billing-sync\", \"ledger-events\", \"chat-store\", \"suppliers-sync\", \"payroll-admin\", \"translation-admin\", \"fraud-rules\"]}"
+ },
+ {
+  "question": "S04",
+  "setup": "P2",
+  "grade": "right",
+  "answer": [
+   "cart-worker",
+   "exports-api",
+   "wishlist-gateway",
+   "wishlist-worker",
+   "email-gateway",
+   "gifts-rules",
+   "maps-sync",
+   "media-rules",
+   "profile-worker",
+   "refunds-store",
+   "translation-gateway",
+   "billing-sync",
+   "chat-store",
+   "ledger-events",
+   "suppliers-sync",
+   "payroll-admin",
+   "translation-admin",
+   "fraud-rules"
+  ],
+  "right": [
+   "billing-sync",
+   "cart-worker",
+   "chat-store",
+   "email-gateway",
+   "exports-api",
+   "fraud-rules",
+   "gifts-rules",
+   "ledger-events",
+   "maps-sync",
+   "media-rules",
+   "payroll-admin",
+   "profile-worker",
+   "refunds-store",
+   "suppliers-sync",
+   "translation-admin",
+   "translation-gateway",
+   "wishlist-gateway",
+   "wishlist-worker"
+  ],
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "sql": "WITH RECURSIVE p(id) AS (\n SELECT id FROM services WHERE key='ledger-sync'\n UNION SELECT d.consumer_id FROM p JOIN service_dependencies d ON d.dependency_id=p.id WHERE d.environment='prod')\nSELECT r.key, r.depth, (r.id IN (SELECT id FROM p)) AS via_prod FROM reach('Service','ledger-sync',ARRAY['in:DEPENDS_ON'],300) r WHERE r.key<>'ledger-sync' ORDER BY r.depth, r.key"
+    }
+   }
+  ],
+  "turns": 3,
+  "seconds": 8.773,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2026-12-30T20:23:05.154Z",
+  "tokens_read": 10771,
+  "tokens_written": 928,
+  "said": "If `ledger-sync` fails, **18 services** are affected, counting dependency records from all environments (prod, staging and dev) and all sources.\n\n| Hops from `ledger-sync` | Services |\n|---|---|\n| 1 (direct) | `cart-worker`, `exports-api`, `wishlist-gateway`, `wishlist-worker` |\n| 2 | `email-gateway`, `gifts-rules`, `maps-sync`, `media-rules`, `profile-worker`, `refunds-store`, `translation-gateway` |\n| 3 | `billing-sync`, `chat-store`, `ledger-events`, `suppliers-sync` |\n| 4 | `payroll-admin`, `translation-admin` |\n| 5 | `fraud-rules` |\n\n**Production only:** if you follow only `prod` dependency records, just 4 are affected: `exports-api`, `wishlist-gateway`, `email-gateway` and `maps-sync`. The other 14 are reached only when staging or dev records are included. For a live production incident, start with those 4.\n\n{\"answer\": [\"cart-worker\", \"exports-api\", \"wishlist-gateway\", \"wishlist-worker\", \"email-gateway\", \"gifts-rules\", \"maps-sync\", \"media-rules\", \"profile-worker\", \"refunds-store\", \"translation-gateway\", \"billing-sync\", \"chat-store\", \"ledger-events\", \"suppliers-sync\", \"payroll-admin\", \"translation-admin\", \"fraud-rules\"]}"
+ },
+ {
+  "question": "S10",
+  "setup": "M",
+  "grade": "right",
+  "answer": [
+   "gifts-admin",
+   "suppliers-store",
+   "refunds-rules",
+   "billing-sync",
+   "weather-events",
+   "shipping-worker",
+   "suppliers-worker",
+   "campaigns-api",
+   "orders-events",
+   "loyalty-store",
+   "exports-rules",
+   "weather-store",
+   "consent-admin",
+   "sms-sync",
+   "forecast-sync",
+   "maps-events",
+   "support-rules",
+   "translation-admin",
+   "ledger-store",
+   "routing-gateway",
+   "shipping-gateway",
+   "consent-store",
+   "inventory-sync",
+   "email-api",
+   "fraud-rules",
+   "reviews-rules",
+   "checkout-store"
+  ],
+  "right": [
+   "billing-sync",
+   "campaigns-api",
+   "checkout-store",
+   "consent-admin",
+   "consent-store",
+   "email-api",
+   "exports-rules",
+   "forecast-sync",
+   "fraud-rules",
+   "gifts-admin",
+   "inventory-sync",
+   "ledger-store",
+   "loyalty-store",
+   "maps-events",
+   "orders-events",
+   "refunds-rules",
+   "reviews-rules",
+   "routing-gateway",
+   "shipping-gateway",
+   "shipping-worker",
+   "sms-sync",
+   "suppliers-store",
+   "suppliers-worker",
+   "support-rules",
+   "translation-admin",
+   "weather-events",
+   "weather-store"
+  ],
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "mql": "find x: Service\nwhere x.key = \"orders-worker\"\nfollow x through d: DEPENDS_ON from c: Service\nwhere d.environment = \"prod\"\nshow distinct c.key"
+    }
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "mql": "find x: Service\nwhere x.key = \"gifts-admin\" or x.key = \"suppliers-store\" or x.key = \"refunds-rules\" or x.key = \"billing-sync\" or x.key = \"weather-events\"\nfollow x through d: DEPENDS_ON from c: Service\nwhere d.environment = \"prod\"\nshow distinct c.key\ntake 1000"
+    }
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "mql": "find x: Service\nwhere x.key = \"shipping-worker\" or x.key = \"suppliers-worker\" or x.key = \"campaigns-api\" or x.key = \"orders-events\" or x.key = \"loyalty-store\"\nfollow x through d: DEPENDS_ON from c: Service\nwhere d.environment = \"prod\"\nshow distinct c.key\ntake 1000"
+    }
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "mql": "find x: Service\nwhere x.key = \"exports-rules\" or x.key = \"weather-store\" or x.key = \"consent-admin\" or x.key = \"sms-sync\" or x.key = \"forecast-sync\"\nfollow x through d: DEPENDS_ON from c: Service\nwhere d.environment = \"prod\"\nshow distinct c.key\ntake 1000"
+    }
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "mql": "find x: Service\nwhere x.key = \"maps-events\" or x.key = \"support-rules\" or x.key = \"translation-admin\" or x.key = \"ledger-store\" or x.key = \"routing-gateway\"\nfollow x through d: DEPENDS_ON from c: Service\nwhere d.environment = \"prod\"\nshow distinct c.key\ntake 1000"
+    }
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "mql": "find x: Service\nwhere x.key = \"shipping-gateway\" or x.key = \"consent-store\" or x.key = \"inventory-sync\" or x.key = \"email-api\" or x.key = \"fraud-rules\"\nfollow x through d: DEPENDS_ON from c: Service\nwhere d.environment = \"prod\"\nshow distinct c.key\ntake 1000"
+    }
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "mql": "find x: Service\nwhere x.key = \"reviews-rules\" or x.key = \"checkout-store\"\nfollow x through d: DEPENDS_ON from c: Service\nwhere d.environment = \"prod\"\nshow distinct c.key\ntake 1000"
+    }
+   }
+  ],
+  "turns": 9,
+  "seconds": 19.216,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2026-12-30T20:21:20.824Z",
+  "tokens_read": 53553,
+  "tokens_written": 1918,
+  "said": "If `orders-worker` fails, 27 services are affected when only `prod` dependency records count. They are listed by the number of hops from `orders-worker`:\n\n| Hops | Affected services |\n|---|---|\n| 1 (direct) | `gifts-admin`, `suppliers-store`, `refunds-rules`, `billing-sync`, `weather-events` |\n| 2 | `shipping-worker`, `suppliers-worker`, `campaigns-api`, `orders-events`, `loyalty-store` |\n| 3 | `exports-rules`, `weather-store`, `consent-admin`, `sms-sync`, `forecast-sync` |\n| 4 | `maps-events`, `support-rules`, `translation-admin`, `ledger-store`, `routing-gateway` |\n| 5 | `shipping-gateway`, `consent-store`, `inventory-sync`, `email-api`, `fraud-rules` |\n| 6 | `reviews-rules`, `checkout-store` |\n\nThe search ended there, as neither of the last two has any `prod` dependents.\n\n{\"answer\": [\"gifts-admin\", \"suppliers-store\", \"refunds-rules\", \"billing-sync\", \"weather-events\", \"shipping-worker\", \"suppliers-worker\", \"campaigns-api\", \"orders-events\", \"loyalty-store\", \"exports-rules\", \"weather-store\", \"consent-admin\", \"sms-sync\", \"forecast-sync\", \"maps-events\", \"support-rules\", \"translation-admin\", \"ledger-store\", \"routing-gateway\", \"shipping-gateway\", \"consent-store\", \"inventory-sync\", \"email-api\", \"fraud-rules\", \"reviews-rules\", \"checkout-store\"]}"
+ },
+ {
+  "question": "S10",
+  "setup": "P2",
+  "grade": "right",
+  "answer": [
+   "billing-sync",
+   "campaigns-api",
+   "checkout-store",
+   "consent-admin",
+   "consent-store",
+   "email-api",
+   "exports-rules",
+   "forecast-sync",
+   "fraud-rules",
+   "gifts-admin",
+   "inventory-sync",
+   "ledger-store",
+   "loyalty-store",
+   "maps-events",
+   "orders-events",
+   "refunds-rules",
+   "reviews-rules",
+   "routing-gateway",
+   "shipping-gateway",
+   "shipping-worker",
+   "sms-sync",
+   "suppliers-store",
+   "suppliers-worker",
+   "support-rules",
+   "translation-admin",
+   "weather-events",
+   "weather-store"
+  ],
+  "right": [
+   "billing-sync",
+   "campaigns-api",
+   "checkout-store",
+   "consent-admin",
+   "consent-store",
+   "email-api",
+   "exports-rules",
+   "forecast-sync",
+   "fraud-rules",
+   "gifts-admin",
+   "inventory-sync",
+   "ledger-store",
+   "loyalty-store",
+   "maps-events",
+   "orders-events",
+   "refunds-rules",
+   "reviews-rules",
+   "routing-gateway",
+   "shipping-gateway",
+   "shipping-worker",
+   "sms-sync",
+   "suppliers-store",
+   "suppliers-worker",
+   "support-rules",
+   "translation-admin",
+   "weather-events",
+   "weather-store"
+  ],
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "sql": "WITH RECURSIVE affected(id) AS (\n  SELECT id FROM services WHERE key = 'orders-worker'\n  UNION\n  SELECT d.consumer_id FROM affected a JOIN service_dependencies d ON d.dependency_id = a.id\n  WHERE d.environment = 'prod'\n)\nSELECT s.key FROM affected JOIN services s USING (id) WHERE s.key <> 'orders-worker' ORDER BY 1"
+    }
+   }
+  ],
+  "turns": 3,
+  "seconds": 7.587,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2026-12-30T20:22:48.148Z",
+  "tokens_read": 10602,
+  "tokens_written": 820,
+  "said": "If `orders-worker` fails, **27 services** are affected, directly or indirectly, when only `prod` dependency records count. I followed the chain of consumers upward from `orders-worker`, using records from every source (manifest, tracing and manual), and left `orders-worker` itself out of the list.\n\n- `billing-sync`\n- `campaigns-api`\n- `checkout-store`\n- `consent-admin`\n- `consent-store`\n- `email-api`\n- `exports-rules`\n- `forecast-sync`\n- `fraud-rules`\n- `gifts-admin`\n- `inventory-sync`\n- `ledger-store`\n- `loyalty-store`\n- `maps-events`\n- `orders-events`\n- `refunds-rules`\n- `reviews-rules`\n- `routing-gateway`\n- `shipping-gateway`\n- `shipping-worker`\n- `sms-sync`\n- `suppliers-store`\n- `suppliers-worker`\n- `support-rules`\n- `translation-admin`\n- `weather-events`\n- `weather-store`\n\n{\"answer\": [\"billing-sync\", \"campaigns-api\", \"checkout-store\", \"consent-admin\", \"consent-store\", \"email-api\", \"exports-rules\", \"forecast-sync\", \"fraud-rules\", \"gifts-admin\", \"inventory-sync\", \"ledger-store\", \"loyalty-store\", \"maps-events\", \"orders-events\", \"refunds-rules\", \"reviews-rules\", \"routing-gateway\", \"shipping-gateway\", \"shipping-worker\", \"sms-sync\", \"suppliers-store\", \"suppliers-worker\", \"support-rules\", \"translation-admin\", \"weather-events\", \"weather-store\"]}"
+ },
+ {
+  "question": "S12",
+  "setup": "M",
+  "grade": "open",
+  "answer": "unknown",
+  "right": [],
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "reach",
+    "input": {
+     "start": {
+      "type": "Service",
+      "key": "key",
+      "value": "payments-ledger"
+     },
+     "steps": [
+      {
+       "direction": "in",
+       "types": [
+        "DEPENDS_ON"
+       ]
+      }
+     ],
+     "max_depth": 32,
+     "limit": 1000
+    }
+   },
+   {
+    "name": "find_nodes",
+    "input": {
+     "text": "payments ledger"
+    }
+   },
+   {
+    "name": "find_nodes",
+    "input": {
+     "text": "ledger",
+     "limit": 20
+    }
+   },
+   {
+    "name": "find_nodes",
+    "input": {
+     "text": "payments"
+    }
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "mql": "find s: Service\nwhere s.key = \"ledger-api\" or s.key = \"ledger-sync\" or s.key = \"ledger-store\" or s.key = \"ledger-rules\" or s.key = \"ledger-worker\" or s.key = \"ledger-events\" or s.key = \"ledger-gateway\"\nshow s.key, s.name, s.old_names, s.about, s.tier"
+    }
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "mql": "find s: Service\nwhere s.key = \"payments-sync\" or s.key = \"payments-store\" or s.key = \"payments-rules\" or s.key = \"payments-admin\" or s.key = \"payments-gateway\"\nshow s.key, s.name, s.old_names, s.about, s.tier"
+    }
+   },
+   {
+    "name": "find_nodes",
+    "input": {
+     "text": "ledger",
+     "in": {
+      "Service": [
+       "old_names",
+       "about",
+       "name"
+      ],
+      "Team": []
+     },
+     "limit": 30
+    }
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "mql": "find s: Service\nwhere s.old_names is present\nshow s.key, s.old_names\ntake 300"
+    }
+   }
+  ],
+  "turns": 10,
+  "seconds": 16.429,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2026-12-30T20:21:40.044Z",
+  "tokens_read": 50209,
+  "tokens_written": 1536,
+  "said": "I couldn't find a service called `payments-ledger`, so I can't say what would be affected if it failed. I found no match under that key, and none of the recorded old names matches it either.\n\nThere are two groups of similar names, and you might mean one of them:\n- **Payments services:** `payments-gateway`, `payments-admin`, `payments-store`, `payments-sync`, `payments-rules`\n- **Ledger services (the company's books):** `ledger-api`, `ledger-store`, `ledger-worker`, `ledger-gateway`, `ledger-sync`, `ledger-rules`, `ledger-events`\n\nIf you mean the service that keeps the ledger's records, `ledger-store` is the likeliest, and for payment records it would be `payments-store`. These are guesses from the names and descriptions (`payments-store` has no description), so I haven't run the impact analysis on either. Tell me which one you mean and I'll list everything that depends on it, directly or indirectly.\n\n{\"answer\": \"unknown\"}"
+ },
+ {
+  "question": "S12",
+  "setup": "P2",
+  "grade": "open",
+  "answer": "unknown",
+  "right": [],
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "sql": "WITH RECURSIVE p(id) AS (\n  SELECT id FROM services WHERE key='payments-ledger'\n  UNION\n  SELECT d.consumer_id FROM p JOIN service_dependencies d ON d.dependency_id=p.id WHERE d.environment='prod'\n)\nSELECT r.key, r.depth, (r.id IN (SELECT id FROM p)) AS via_prod\nFROM reach('Service','payments-ledger',ARRAY['in:DEPENDS_ON'],100) r\nWHERE r.key<>'payments-ledger' ORDER BY r.depth, r.key"
+    }
+   },
+   {
+    "name": "find_nodes",
+    "input": {
+     "text": "payments ledger"
+    }
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "sql": "SELECT key,name,old_names,about,tier FROM services WHERE concat_ws(' ',key,name,old_names,about) ~* '(ledger|payment)'"
+    }
+   }
+  ],
+  "turns": 5,
+  "seconds": 10.065,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2026-12-30T20:21:56.477Z",
+  "tokens_read": 19678,
+  "tokens_written": 883,
+  "said": "I couldn't answer this, because there is no service called `payments-ledger` in the database. I searched keys, names, old names and descriptions for \"payments\" and \"ledger\", and nothing matches both. I haven't picked a substitute, since the list of affected services depends on which one you mean.\n\nThese are the services with \"payments\" or \"ledger\" in them:\n\n- **Payments:** `payments-store`, `payments-gateway`, `payments-sync`, `payments-rules`, `payments-admin`\n- **Ledger:** `ledger-api`, `ledger-worker`, `ledger-store`, `ledger-gateway`, `ledger-sync`, `ledger-rules`, `ledger-events`\n\nIf you meant where the ledger's records are kept, `ledger-store` (\"keeps the records of the books of the company\") may be the one, but that is only a guess. Tell me which you meant and I'll list everything that depends on it, directly or indirectly.\n\n{\"answer\": \"unknown\"}"
+ }
+]
