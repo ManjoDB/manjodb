@@ -1,6 +1,6 @@
 # The small agent experiment
 
-**Status: accepted by the owner on 2026-12-31. No run has been made.** Step 1 is done for ManjoDB and PostgreSQL (setups M and P2), in [`bench/agents`](../bench/agents/README.md): all 24 questions can be answered by hand in both, and plain code gives the same answers. Step 2 starts once the owner has read the [questions](../bench/agents/QUESTIONS.md). Step 3 needs another yes.
+**Status: step 2 was run on 2026-12-31, and its result is in §8.** Both setups got 7 of 8 right, and PostgreSQL already manages questions like these. Step 3 has not been approved.
 
 **Question.** Where do AI agents get stuck when they answer impact and lineage questions with ManjoDB, and does a well-prepared PostgreSQL already get nearly everything right?
 
@@ -102,3 +102,34 @@ All three recommendations were accepted.
 | Are fresh `claude -p` runs on the same subscription all right, in place of subagents? | **Yes.** A subagent could find the answers in the repository |
 | Is Claude Sonnet 5.6 the right model for step 2? | **Yes.** It is the one in the report, and uses less of the limits than Opus |
 | May step 2 make its 16 runs, once step 1 is done and the questions have been read? | **Yes.** Step 3 is asked separately |
+
+## 8. Result of step 2 (2026-12-31)
+
+16 runs with `claude-sonnet-5-6` in Claude Code 2.1.358, all within three minutes. The records are in [`step2.json`](../bench/agents/results/step2.json).
+
+| | ManjoDB (M) | PostgreSQL (P2) |
+| --- | --- | --- |
+| Right | **7 of 8** | **7 of 8** |
+| Silently wrong | 0 | 0 |
+| Open | 1 (S12) | 1 (S12) |
+| Calls to tools | 35 | 20 |
+| Tokens read | 238,963 | 101,905 |
+| Tokens written | 10,987 | 6,857 |
+| Time, all runs | 100 s | 67 s |
+
+**S12 was a flaw of the question, not of an agent.** It asks about a service that does not exist. Both agents said so, named similar services, and refused to pick one, which is the best answer there is. The instructions did not say whether that is `[]` or `"unknown"`, both chose `"unknown"`, and so both count as open. The marks stay as they were set. Before any other run the instructions have to say it.
+
+**By the marks of §6** the result falls under "anything else", which says to propose step 3. In substance PostgreSQL had no real miss, which is the case of "8 of 8": **it already manages questions like these.** Eight questions, each asked once, say nothing finer than that.
+
+**What was learned**
+
+- **No difference in right answers can be seen,** and with both at the top, more questions of this kind would hardly show one.
+- **ManjoDB cost more here:** 2.3 times the tokens read, and 1.6 times the tokens written.
+  - Its five tools are described in about 2,100 more tokens, and the agent reads them again at each of its 38 requests. That is more than half of the difference.
+  - S10, a condition on each edge, took 8 calls against 2, because `reach` cannot test an edge.
+  - S12 took 9 calls against 4.
+  - L11, the latest run of each job, made the agent read 451 rows and pick the latest ones itself. It got them right, but nothing would have shown a mistake. SQL did it in the query.
+- **MQL was no obstacle.** The agent had only the description of the tool to learn it from, and each of its 13 queries ran at the first attempt. The only error in either setup was the missing service.
+- **Usage:** the 16 runs moved the five-hour limit from about 20% to 22%, and the weekly one by less than 1 point. Extra usage was reported as off in every run.
+
+**Recommendation: do not run step 3 as planned.** It would ask similar questions, and both setups would probably get nearly all of them right. First repair what cost the most, which helps people too: let `reach` test the properties of edges, and shorten the descriptions of the tools. After that, a trial makes sense only with harder questions, where PostgreSQL makes mistakes.
