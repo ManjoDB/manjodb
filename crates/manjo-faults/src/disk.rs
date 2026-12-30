@@ -37,7 +37,7 @@ pub struct Settings {
     pub program: PathBuf,
     /// How many children at once.
     pub jobs: usize,
-    /// Fails only one call in this many.
+    /// Fails only one call in this many, and each one that makes the file grow.
     pub every: usize,
     /// Decides what is written.
     pub seed: u64,
@@ -122,13 +122,17 @@ pub fn run(settings: &Settings) -> Result<Report, String> {
             stay: false,
             at: 0,
         };
-        let (calls, _) = attempt(settings, &folder, &library, &none)?;
-        if calls < 20 {
-            return Err(format!("only {calls} calls were seen"));
+        let seen = attempt(settings, &folder, &library, &none)?;
+        if seen.calls < 20 || seen.growing.is_empty() {
+            let (calls, growing) = (seen.calls, seen.growing.len());
+            return Err(format!(
+                "only {calls} calls were seen, {growing} of them growing"
+            ));
         }
         for way in WAYS {
             for stay in [false, true] {
-                let calls = (1..=calls).step_by(settings.every);
+                let sampled = |at: &u32| (*at as usize - 1).is_multiple_of(settings.every);
+                let calls = (1..=seen.calls).filter(|at| sampled(at) || seen.growing.contains(at));
                 cases.extend(calls.map(|at| Case { new, way, stay, at }));
             }
         }
@@ -143,7 +147,7 @@ pub fn run(settings: &Settings) -> Result<Report, String> {
                     let mut report = report.lock().unwrap();
                     report.calls += 1;
                     match done {
-                        Ok((_, answer)) => *report.answers.entry(answer).or_default() += 1,
+                        Ok(seen) => *report.answers.entry(seen.answer).or_default() += 1,
                         Err(problem) => report.failures.push(format!(
                             "{problem} (new store: {}, {}{}, call {})",
                             case.new,
@@ -159,14 +163,22 @@ pub fn run(settings: &Settings) -> Result<Report, String> {
     Ok(report.into_inner().unwrap())
 }
 
-/// Runs one child, and checks what it left. Returns how many calls it made, and
-/// what the store answered.
+/// What one child did.
+struct Seen {
+    calls: u32,
+    /// The calls that made the file grow, if none was to fail.
+    growing: Vec<u32>,
+    /// What the store answered.
+    answer: String,
+}
+
+/// Runs one child, and checks what it left.
 fn attempt(
     settings: &Settings,
     folder: &Path,
     library: &Path,
     case: &Case,
-) -> Result<(u32, String), String> {
+) -> Result<Seen, String> {
     let text = |error: std::io::Error| error.to_string();
     let name = format!("{}-{}-{}-{}", case.new, case.way, case.stay, case.at);
     let store = folder.join(name);
@@ -205,6 +217,10 @@ fn attempt(
         lines.find_map(|line| line.strip_prefix(word)).unwrap_or("")
     };
     let calls = after("calls ").parse().unwrap_or(0);
+    let growing = errors
+        .lines()
+        .filter_map(|line| line.strip_prefix("grows ")?.parse().ok());
+    let growing = growing.collect();
     // `<reported> <perhaps one more> <answer>`
     let mut words = said.trim().splitn(3, ' ');
     let mut word = || words.next().unwrap_or("");
@@ -239,7 +255,11 @@ fn attempt(
     }
     std::fs::remove_dir_all(&store).map_err(text)?;
     let _ = std::fs::remove_file(space(&store));
-    Ok((calls, answer))
+    Ok(Seen {
+        calls,
+        growing,
+        answer,
+    })
 }
 
 /// The file whose existence means that the disk works again.
