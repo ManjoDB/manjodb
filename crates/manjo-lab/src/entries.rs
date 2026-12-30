@@ -6,9 +6,9 @@ use std::time::Instant;
 use manjo_core::{Catalog, NodeId, Value};
 use manjo_graph::layout::{Key, Properties, PropertyKey};
 use manjo_graph::store::{Read as _, Store};
-use manjo_graph::{Element, Graph, Request};
+use manjo_graph::{Element, Request};
 
-use crate::place::{Job, Kind, Place, Result, open, written};
+use crate::place::{Job, Kind, Place, Result, graph, open, written};
 
 const SCHEMA: &str = r#"{"format": 1, "nodeTypes": {"Item": {"properties": {
   "key": {"kind": "string"},
@@ -44,7 +44,7 @@ impl Job for Rewrite {
             PropertyKey::Declared(item.properties[name].id)
         });
         let (key, note, size) = (id("key"), id("note"), id("size"));
-        let graph = Graph::open(store, catalog.clone(), [0; 16])?.keeping(true, self.log);
+        let graph = graph(store, &catalog)?.keeping(true, self.log);
         let request = |n: u64| Request {
             id: u128::from(n).to_be_bytes(),
             fingerprint: [7; 32],

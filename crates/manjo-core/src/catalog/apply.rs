@@ -1,6 +1,6 @@
 //! What each migration step does to the catalog, without looking at data.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use super::{
     Catalog, CatalogId, ENDPOINTS, NodeType, PROPERTIES, Property, RelationshipType, TYPES,
@@ -99,14 +99,16 @@ impl Catalog {
                 if endpoints.len() > ENDPOINTS {
                     return Err(full("endpoint pairs", ENDPOINTS));
                 }
-                let mut pairs = BTreeSet::new();
+                let id = self.new_id();
+                let mut pairs = BTreeMap::new();
                 for (from, to) in endpoints {
-                    if !pairs.insert((self.node_id(from)?, self.node_id(to)?)) {
+                    let pair = (self.node_id(from)?, self.node_id(to)?);
+                    if pairs.insert(pair, self.new_id()).is_some() {
                         return Err(taken(format!("the pair {from} → {to}")));
                     }
                 }
                 let relationship_type = RelationshipType {
-                    id: self.new_id(),
+                    id,
                     allows_undeclared: *allows_undeclared,
                     properties: BTreeMap::new(),
                     endpoints: pairs,
@@ -116,17 +118,19 @@ impl Catalog {
             }
             Change::AddEndpoint { name, from, to } => {
                 let pair = (self.node_id(from)?, self.node_id(to)?);
+                let id = self.new_id();
                 let relationship = self.relationship(name)?;
                 if relationship.endpoints.len() == ENDPOINTS {
                     return Err(full("endpoint pairs", ENDPOINTS));
                 }
-                if !relationship.endpoints.insert(pair) {
+                if relationship.endpoints.insert(pair, id).is_some() {
                     return Err(taken(format!("the pair {from} → {to}")));
                 }
             }
             Change::RemoveEndpoint { name, from, to } => {
                 let pair = (self.node_id(from)?, self.node_id(to)?);
-                if !self.relationship(name)?.endpoints.remove(&pair) {
+                let removed = self.relationship(name)?.endpoints.remove(&pair);
+                if removed.is_none() {
                     return Err(unknown("endpoint pair", &format!("{from} → {to}")));
                 }
             }
@@ -148,14 +152,14 @@ impl Catalog {
                     kind: *kind,
                     optional: *optional,
                     unique: false,
-                    indexed: false,
+                    index: None,
                 };
                 self.parts(on)?.0.insert(name.clone(), property);
             }
             Change::RelaxProperty { on, name } => self.property(on, name)?.optional = true,
             Change::RequireProperty { on, name } => self.property(on, name)?.optional = false,
             Change::DropProperty { on, name } => {
-                if self.property(on, name)?.indexed {
+                if self.property(on, name)?.index.is_some() {
                     let message = format!("the index on `{name}` depends on it; drop it first");
                     return Err(CatalogError::new(CatalogCode::DependentObjects, message));
                 }
@@ -172,19 +176,20 @@ impl Catalog {
             }
             Change::SetUndeclared { on, allow } => *self.parts(on)?.1 = *allow,
             Change::CreateIndex { on, name, unique } => {
+                let id = self.new_id();
                 let property = self.property(on, name)?;
-                if property.indexed {
+                if property.index.is_some() {
                     return Err(taken(format!("an index on `{name}`")));
                 }
-                property.indexed = true;
+                property.index = Some(id);
                 property.unique = *unique;
             }
             Change::DropIndex { on, name } => {
                 let property = self.property(on, name)?;
-                if !property.indexed {
+                if property.index.is_none() {
                     return Err(unknown("index on", name));
                 }
-                property.indexed = false;
+                property.index = None;
                 property.unique = false;
             }
             Change::RenameType { from, to } => match from {
@@ -210,7 +215,7 @@ impl Catalog {
                 let dependents: Vec<&str> = self
                     .relationship_types
                     .iter()
-                    .filter(|(_, r)| r.endpoints.iter().any(|&(a, b)| a == id || b == id))
+                    .filter(|(_, r)| r.endpoints().any(|(a, b)| a == id || b == id))
                     .map(|(name, _)| name.as_str())
                     .collect();
                 if !dependents.is_empty() {

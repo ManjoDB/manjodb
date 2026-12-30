@@ -148,3 +148,22 @@ pub trait Store: Send + Sync {
         work: impl FnOnce(&mut Self::Writer<'_>) -> Result<T, E>,
     ) -> Result<T, E>;
 }
+
+impl<S: Store> Store for &S {
+    type Reader<'s>
+        = S::Reader<'s>
+    where
+        Self: 's;
+    type Writer<'t> = S::Writer<'t>;
+
+    fn read(&self) -> Result<Self::Reader<'_>> {
+        (**self).read()
+    }
+
+    fn write<T, E: From<Error>>(
+        &self,
+        work: impl FnOnce(&mut Self::Writer<'_>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        (**self).write(work)
+    }
+}

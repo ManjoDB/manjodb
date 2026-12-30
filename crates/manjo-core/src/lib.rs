@@ -10,7 +10,8 @@ mod value;
 mod wire;
 
 pub use catalog::{
-    Catalog, CatalogId, Kind, NodeType, Property, RelationshipType, SchemaError, rename_hints,
+    Catalog, CatalogId, Kind, NodeType, Part, Parts, Property, RelationshipType, SchemaError,
+    rename_hints,
 };
 pub use compare::{Comparator, Operand, Truth, compare};
 pub use encoding::{Corrupt, decode_value, encode_ordered, encode_value};

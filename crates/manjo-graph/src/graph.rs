@@ -1,21 +1,24 @@
 //! Reading and writing the graph. One write is one transaction of the store, and
 //! keeps the records and everything derived from them in step.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::sync::Arc;
 
-use manjo_core::{Catalog, CatalogId, Corrupt, EdgeId, NodeId, Value, encode_ordered};
+use manjo_core::{Catalog, CatalogId, Corrupt, EdgeId, NodeId, Part, Value, encode_ordered};
 
 use crate::ends::{self, Side};
 use crate::layout::{
-    self, Direction, EMPTY, EdgeRecord, Key, LogChange, LogEntry, NodeRecord, Properties,
-    PropertyKey, Receipt, State, decode_block, decode_number, encode_number,
+    self, CatalogRecord, Direction, EMPTY, EdgeRecord, Key, LogChange, LogEntry, NodeRecord,
+    Properties, PropertyKey, Receipt, State, decode_block, decode_number, encode_next_catalog_id,
+    encode_number,
 };
+use crate::schema::{Schema, Schemas};
 use crate::store::{self, Read, Store, Write};
 use crate::sum::{self, Sound};
 
-/// The layout this code reads and writes. 0 while it is not frozen.
-const FORMAT: u32 = 0;
+/// The layout this code reads and writes. 0 was a prototype.
+const FORMAT: u32 = 1;
 /// The most an indexed value may take in its ordered form (RFC-0001 §7).
 const INDEXED_BYTES: usize = 480;
 
@@ -65,6 +68,8 @@ pub enum Error {
     Conflict,
     /// There are no IDs left.
     Exhausted,
+    /// One write changes more than a log entry can hold.
+    TooMuch,
 }
 
 impl fmt::Display for Error {
@@ -86,6 +91,10 @@ impl fmt::Display for Error {
             Self::TooLong => write!(f, "an indexed value takes over {INDEXED_BYTES} bytes"),
             Self::Conflict => f.write_str("this request ID was used for another request"),
             Self::Exhausted => f.write_str("there are no IDs left"),
+            Self::TooMuch => {
+                let limit = LogEntry::LIMIT >> 20;
+                write!(f, "one write changes more than {limit} MiB")
+            }
         }
     }
 }
@@ -105,57 +114,23 @@ fn damaged(what: impl fmt::Display) -> impl FnOnce(Corrupt) -> Error {
     move |_| Error::Corrupt(what.to_string())
 }
 
-/// What the schema says, by ID.
-#[derive(Debug, Default)]
-pub(crate) struct Rules {
-    /// The indexed properties of each node type, and whether each is unique.
-    ///
-    /// The catalog gives an index no ID of its own yet (RFC-0001 §6.2), so the
-    /// property's ID stands for it.
-    pub nodes: HashMap<CatalogId, Vec<(CatalogId, bool)>>,
-    /// The node types each relationship type may join, as (from, to).
-    pub edges: HashMap<CatalogId, HashSet<(CatalogId, CatalogId)>>,
-}
-
-impl Rules {
-    fn new(catalog: &Catalog) -> Self {
-        let mut rules = Self::default();
-        for (_, node_type) in catalog.node_types() {
-            let indexed = node_type.properties.values().filter(|p| p.indexed);
-            let indexed = indexed.map(|p| (p.id, p.unique)).collect();
-            rules.nodes.insert(node_type.id, indexed);
-        }
-        for (_, relationship) in catalog.relationship_types() {
-            let endpoints = relationship.endpoints().collect();
-            rules.edges.insert(relationship.id, endpoints);
-        }
-        rules
-    }
-
-    pub fn allows(&self, type_id: CatalogId, from: CatalogId, to: CatalogId) -> bool {
-        let pairs = self.edges.get(&type_id);
-        pairs.is_some_and(|pairs| pairs.contains(&(from, to)))
-    }
-
-    /// The index entries a node must have, in their ordered form.
-    pub fn entries(&self, record: &NodeRecord) -> Vec<(CatalogId, Vec<u8>, bool)> {
-        let indexed = self.nodes.get(&record.type_id).into_iter().flatten();
-        let entries = indexed.filter_map(|&(property, unique)| {
-            let value = record.properties.get(&PropertyKey::Declared(property))?;
-            let mut ordered = Vec::new();
-            encode_ordered(value, &mut ordered);
-            Some((property, ordered, unique))
-        });
-        entries.collect()
-    }
-}
-
 /// A graph on a store.
 #[derive(Debug)]
 pub struct Graph<S> {
     store: S,
-    pub(crate) rules: Rules,
+    schemas: Schemas,
     keeps: Keeps,
+    /// The most bytes a log entry may take.
+    limit: usize,
+}
+
+/// The random IDs of a new database.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Identity {
+    /// Which database it is. A restored copy keeps it.
+    pub database: [u8; 16],
+    /// Which history its commits belong to. A restored copy starts a new one.
+    pub timeline: [u8; 16],
 }
 
 /// What a commit stores besides the graph. Always both, except in measurements.
@@ -207,7 +182,7 @@ fn receipt(read: &impl Read, request: [u8; 16]) -> Result<Option<Receipt>> {
 }
 
 /// The entries whose keys start like this.
-fn scan<'r, R: Read>(
+pub(crate) fn scan<'r, R: Read>(
     read: &'r R,
     prefix: &[u8],
 ) -> Result<impl Iterator<Item = Result<(Key, Sound<R::Bytes<'r>>)>> + use<'r, R>> {
@@ -248,14 +223,14 @@ fn holders<'r, R: Read>(
 }
 
 impl<S: Store> Graph<S> {
-    /// Opens the graph in this store, or makes an empty one. The schema must be
-    /// the one it was made with; it is not stored yet.
+    /// Opens the graph in this store, or makes an empty one with these IDs. An
+    /// empty one has no types: [`Transaction::set_catalog`] gives it some.
     ///
     /// # Errors
     ///
     /// [`Error::Format`] for a layout this code does not know, and
     /// [`Error::Corrupt`] for a store that holds something else.
-    pub fn open(store: S, catalog: Catalog, uuid: [u8; 16]) -> Result<Self> {
+    pub fn open(store: S, new: Identity) -> Result<Self> {
         let made = store.read()?.get(&meta("format"))?.map(|bytes| {
             let bytes = bytes.as_ref();
             let digits = bytes.strip_prefix(EMPTY).and_then(|b| b.try_into().ok());
@@ -272,11 +247,18 @@ impl<S: Store> Graph<S> {
                 }
                 // Without a checksum, so that any version can read it.
                 write.put(&meta("format"), &[EMPTY, &FORMAT.to_be_bytes()].concat())?;
-                sum::put(write, &meta("database_uuid"), &[EMPTY, &uuid].concat())?;
+                for (name, id) in [
+                    ("database_uuid", new.database),
+                    ("timeline_id", new.timeline),
+                ] {
+                    sum::put(write, &meta(name), &[EMPTY, &id].concat())?;
+                }
+                let first = encode_next_catalog_id(1);
+                sum::put(write, &meta("next_catalog_id"), &first)?;
                 let numbers = [
                     ("next_node_id", 1),
                     ("next_edge_id", 1),
-                    ("catalog_epoch", 1),
+                    ("catalog_epoch", 0),
                     ("commit_seq", 0),
                     ("log_floor", 1),
                     ("receipt_floor", 0),
@@ -289,12 +271,44 @@ impl<S: Store> Graph<S> {
         }
         Ok(Self {
             store,
-            rules: Rules::new(&catalog),
+            schemas: Schemas::default(),
             keeps: Keeps {
                 receipts: true,
                 log: true,
             },
+            limit: LogEntry::LIMIT,
         })
+    }
+
+    /// Gives a database without a schema this one, as its first commit. A
+    /// database that has a schema must have this one. For tests and tools:
+    /// migrations are how a schema changes.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Conflict`] for a database with another schema, and any error of
+    /// the store.
+    pub fn with_schema(self, catalog: &Catalog) -> Result<Self> {
+        let read = self.read()?;
+        let (epoch, same) = (read.epoch(), read.catalog() == catalog);
+        drop(read);
+        match (epoch, same) {
+            (0, _) => {
+                let request = Request {
+                    id: [0xff; 16],
+                    fingerprint: [0; 32],
+                    principal: String::new(),
+                    time: 0,
+                };
+                self.write(&request, |tx| {
+                    tx.set_catalog(catalog.clone())?;
+                    Ok(Vec::new())
+                })?;
+                Ok(self)
+            }
+            (_, true) => Ok(self),
+            _ => Err(Error::Conflict),
+        }
     }
 
     /// Stores receipts and the log only if asked to. Without receipts, a repeated
@@ -322,7 +336,9 @@ impl<S: Store> Graph<S> {
     ///
     /// Any error of the store.
     pub fn read(&self) -> Result<Snapshot<S::Reader<'_>>> {
-        Ok(Snapshot(self.store.read()?))
+        let read = self.store.read()?;
+        let schema = self.schemas.of(&read)?;
+        Ok(Snapshot { read, schema })
     }
 
     /// Runs `work` once for each request ID, and commits what it changed with the
@@ -340,7 +356,7 @@ impl<S: Store> Graph<S> {
         request: &Request,
         work: impl FnOnce(&mut Transaction<'_, S::Writer<'_>>) -> Result<Vec<u8>>,
     ) -> Result<Receipt> {
-        self.store.write(|write| {
+        let (receipt, changed) = self.store.write(|write| {
             let found = match self.keeps.receipts {
                 true => receipt(write, request.id)?,
                 false => None,
@@ -348,57 +364,76 @@ impl<S: Store> Graph<S> {
             if let Some(found) = found {
                 let same = found.fingerprint == request.fingerprint;
                 return match found.state {
-                    State::Committed if same => Ok(found),
+                    State::Committed if same => Ok((found, None)),
                     _ => Err(Error::Conflict),
                 };
             }
             let mut transaction = Transaction {
                 next_node: number(write, "next_node_id")?,
                 next_edge: number(write, "next_edge_id")?,
+                schema: self.schemas.of(write)?,
                 write,
-                rules: &self.rules,
+                limit: self.limit,
                 keeps: self.keeps,
                 touched: BTreeMap::new(),
                 unique: BTreeSet::new(),
             };
             let body = work(&mut transaction)?;
             transaction.commit(request, body)
-        })
+        })?;
+        // Only now is it sure that there is such an epoch.
+        if let Some(schema) = changed {
+            self.schemas.add(&schema);
+        }
+        Ok(receipt)
     }
 }
 
-/// A committed state of the graph.
+/// A committed state of the graph, with the schema it had then.
 #[derive(Debug)]
-pub struct Snapshot<R>(R);
+pub struct Snapshot<R> {
+    read: R,
+    schema: Arc<Schema>,
+}
 
 impl<R: Read> Snapshot<R> {
+    /// The schema.
+    pub fn catalog(&self) -> &Catalog {
+        &self.schema.catalog
+    }
+
+    /// How often the schema has changed.
+    pub fn epoch(&self) -> u64 {
+        self.schema.epoch
+    }
+
     /// The number of the latest commit that changed something.
     ///
     /// # Errors
     ///
     /// Any error of the store, or [`Error::Corrupt`]. So for every method here.
     pub fn commit_seq(&self) -> Result<u64> {
-        number(&self.0, "commit_seq")
+        number(&self.read, "commit_seq")
     }
 
     /// The highest node ID given out so far, or 0. The node may be gone.
     pub fn highest_node(&self) -> Result<u64> {
-        Ok(number(&self.0, "next_node_id")?.saturating_sub(1))
+        Ok(number(&self.read, "next_node_id")?.saturating_sub(1))
     }
 
     /// A node.
     pub fn node(&self, id: NodeId) -> Result<Option<NodeRecord>> {
-        node(&self.0, id)
+        node(&self.read, id)
     }
 
     /// An edge.
     pub fn edge(&self, id: EdgeId) -> Result<Option<EdgeRecord>> {
-        edge(&self.0, id)
+        edge(&self.read, id)
     }
 
     /// Every node, by ID.
     pub fn nodes(&self) -> Result<impl Iterator<Item = Result<(NodeId, NodeRecord)>> + use<'_, R>> {
-        let entries = scan(&self.0, layout::NODES)?;
+        let entries = scan(&self.read, layout::NODES)?;
         Ok(entries.map(|entry| match entry? {
             (Key::Node(id), bytes) => {
                 let record = NodeRecord::decode(bytes.as_ref());
@@ -410,7 +445,7 @@ impl<R: Read> Snapshot<R> {
 
     /// Every edge, by ID.
     pub fn edges(&self) -> Result<impl Iterator<Item = Result<(EdgeId, EdgeRecord)>> + use<'_, R>> {
-        let entries = scan(&self.0, layout::EDGES)?;
+        let entries = scan(&self.read, layout::EDGES)?;
         Ok(entries.map(|entry| match entry? {
             (Key::Edge(id), bytes) => {
                 let record = EdgeRecord::decode(bytes.as_ref());
@@ -429,7 +464,7 @@ impl<R: Read> Snapshot<R> {
         type_id: CatalogId,
     ) -> Result<impl Iterator<Item = Result<(EdgeId, NodeId)>> + use<'_, R>> {
         let entries = scan(
-            &self.0,
+            &self.read,
             &layout::adjacent(node, Some((direction, Some(type_id)))),
         )?;
         Ok(entries.flat_map(|entry| {
@@ -450,28 +485,31 @@ impl<R: Read> Snapshot<R> {
         &self,
         type_id: CatalogId,
     ) -> Result<impl Iterator<Item = Result<NodeId>> + use<'_, R>> {
-        let entries = scan(&self.0, &layout::members(type_id))?;
+        let entries = scan(&self.read, &layout::members(type_id))?;
         Ok(entries.map(|entry| match entry?.0 {
             Key::Member { node, .. } => Ok(node),
             _ => Err(Error::Corrupt("a membership entry".to_owned())),
         }))
     }
 
-    /// The first node with this value of an indexed property.
+    /// The first node with this value of an indexed property. A property without an
+    /// index is [`Error::NotAllowed`].
     pub fn find(&self, property: CatalogId, value: &Value) -> Result<Option<NodeId>> {
         let mut ordered = Vec::new();
         encode_ordered(value, &mut ordered);
-        holders(&self.0, property, &ordered)?.next().transpose()
+        let index = self.schema.rules.index_on(property);
+        let index = index.ok_or(Error::NotAllowed)?;
+        holders(&self.read, index, &ordered)?.next().transpose()
     }
 
     /// What became of a request.
     pub fn receipt(&self, request: &[u8; 16]) -> Result<Option<Receipt>> {
-        receipt(&self.0, *request)
+        receipt(&self.read, *request)
     }
 
     /// What a commit changed.
     pub fn log(&self, commit_seq: u64) -> Result<Option<LogEntry>> {
-        let bytes = sum::get(&self.0, &Key::Log(commit_seq).encode())?;
+        let bytes = sum::get(&self.read, &Key::Log(commit_seq).encode())?;
         let entry = bytes.map(|bytes| LogEntry::decode(bytes.as_ref()));
         let entry = entry.transpose();
         entry.map_err(damaged(format!("log entry {commit_seq}")))
@@ -481,7 +519,8 @@ impl<R: Read> Snapshot<R> {
 /// One write. Every change keeps the derived entries in step with the records.
 pub struct Transaction<'a, W> {
     write: &'a mut W,
-    rules: &'a Rules,
+    schema: Arc<Schema>,
+    limit: usize,
     keeps: Keeps,
     next_node: u64,
     next_edge: u64,
@@ -501,13 +540,55 @@ impl<W: Write> Transaction<'_, W> {
         node(self.write, id)
     }
 
+    /// The schema, as this write sees it.
+    pub fn catalog(&self) -> &Catalog {
+        &self.schema.catalog
+    }
+
+    /// Changes the schema. The new one must be made from [`Self::catalog`], so that
+    /// what stays keeps its ID and what is new gets one never used before.
+    ///
+    /// **It does not look at the data,** which must fit already. Making it fit is
+    /// what the steps of a migration are for.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotAllowed`] for a catalog that gives out IDs again, and any error
+    /// of the store.
+    pub fn set_catalog(&mut self, catalog: Catalog) -> Result {
+        if catalog.next_id() < self.schema.catalog.next_id() {
+            return Err(Error::NotAllowed);
+        }
+        let (old, new) = (self.schema.catalog.to_parts(), catalog.to_parts());
+        let object = |id: CatalogId, part: &Part| {
+            let record = CatalogRecord::Part(part.clone());
+            let sort = record.sort();
+            (Key::Catalog { sort, id }, record.encode())
+        };
+        for (&id, part) in &old {
+            let (key, _) = object(id, part);
+            let after = new.get(&id).map(|part| object(id, part));
+            if after.is_none_or(|(after, _)| after != key) {
+                self.save(key, None)?;
+            }
+        }
+        for (&id, part) in &new {
+            if old.get(&id) != Some(part) {
+                let (key, value) = object(id, part);
+                self.save(key, Some(&value))?;
+            }
+        }
+        self.schema = Arc::new(Schema::new(self.schema.epoch + 1, catalog));
+        Ok(())
+    }
+
     /// Adds a node.
     ///
     /// # Errors
     ///
     /// [`Error::NotAllowed`] for an unknown type, and [`Error::TooLong`].
     pub fn add_node(&mut self, type_id: CatalogId, properties: Properties) -> Result<NodeId> {
-        if !self.rules.nodes.contains_key(&type_id) {
+        if !self.schema.rules.nodes.contains_key(&type_id) {
             return Err(Error::NotAllowed);
         }
         let id = NodeId::new(self.next_node).ok_or(Error::Exhausted)?;
@@ -540,7 +621,7 @@ impl<W: Write> Transaction<'_, W> {
             Ok(found.type_id)
         };
         let (source, target) = (type_of(from)?, type_of(to)?);
-        if !self.rules.allows(type_id, source, target) {
+        if !self.schema.rules.allows(type_id, source, target) {
             return Err(Error::NotAllowed);
         }
         let id = EdgeId::new(self.next_edge).ok_or(Error::Exhausted)?;
@@ -619,7 +700,7 @@ impl<W: Write> Transaction<'_, W> {
         for edge in edges {
             self.remove_edge(edge)?;
         }
-        for (index, value, _) in self.rules.entries(&record) {
+        for (index, value, _) in self.schema.rules.entries(&record) {
             let entry = Key::Index {
                 index,
                 value,
@@ -637,9 +718,9 @@ impl<W: Write> Transaction<'_, W> {
 
     /// Stores a node's record and moves its index entries.
     fn save_node(&mut self, id: NodeId, before: Option<&NodeRecord>, after: &NodeRecord) -> Result {
-        let old = before.map(|record| self.rules.entries(record));
+        let old = before.map(|record| self.schema.rules.entries(record));
         let old = old.unwrap_or_default();
-        let new = self.rules.entries(after);
+        let new = self.schema.rules.entries(after);
         // Before anything changes: the caller may go on after an error.
         if new.iter().any(|(_, value, _)| value.len() > INDEXED_BYTES) {
             return Err(Error::TooLong);
@@ -678,24 +759,43 @@ impl<W: Write> Transaction<'_, W> {
         Ok(())
     }
 
-    fn commit(self, request: &Request, body: Vec<u8>) -> Result<Receipt> {
-        for (property, value) in &self.unique {
-            let mut nodes = holders(self.write, *property, value)?;
+    /// Finishes the write. Also returns the schema, if this changed it.
+    fn commit(self, request: &Request, body: Vec<u8>) -> Result<(Receipt, Option<Arc<Schema>>)> {
+        for (index, value) in &self.unique {
+            let mut nodes = holders(self.write, *index, value)?;
             let _first = nodes.next().transpose()?;
             if let Some(node) = nodes.next().transpose()? {
-                let property = *property;
-                return Err(Error::NotUnique { property, node });
+                // The write itself may have dropped the index since.
+                if let Some(on) = self.schema.rules.indexes.get(index) {
+                    let property = on.property;
+                    return Err(Error::NotUnique { property, node });
+                }
             }
         }
         // An object that ends as it began has not changed, and one that did not
         // outlive the write was never there.
         let mut changes = Vec::new();
+        let mut size = LogEntry::header(&request.principal);
         for (key, before) in self.touched {
             let value = sum::get(self.write, &key)?.map(|bytes| bytes.as_ref().to_vec());
             if value != before {
                 let key = Key::decode(&key).map_err(damaged("a key"))?;
-                changes.push(LogChange { key, value });
+                let change = LogChange { key, value };
+                size += change.size();
+                // Before the rest takes even more memory.
+                if size > self.limit {
+                    return Err(Error::TooMuch);
+                }
+                changes.push(change);
             }
+        }
+        let of_schema = |change: &LogChange| matches!(change.key, Key::Catalog { .. });
+        let changed = changes.iter().any(of_schema).then_some(self.schema);
+        if let Some(schema) = &changed {
+            let next = encode_next_catalog_id(schema.catalog.next_id());
+            sum::put(self.write, &meta("next_catalog_id"), &next)?;
+            let epoch = encode_number(schema.epoch);
+            sum::put(self.write, &meta("catalog_epoch"), &epoch)?;
         }
         // IDs are never used twice, not even those of objects that are gone.
         let counters = [
@@ -734,6 +834,57 @@ impl<W: Write> Transaction<'_, W> {
             let key = Key::Receipt(request.id).encode();
             sum::put(self.write, &key, &receipt.encode())?;
         }
-        Ok(receipt)
+        Ok((receipt, changed))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::Memory;
+
+    #[test]
+    fn a_write_too_large_for_the_log_changes_nothing() {
+        let schema = r#"{"format": 1, "nodeTypes": {"T": {}}}"#;
+        let catalog = Catalog::from_schema_document(schema).unwrap();
+        let new = Identity {
+            database: [1; 16],
+            timeline: [2; 16],
+        };
+        let db = Graph::open(Memory::default(), new).unwrap();
+        let mut db = db.with_schema(&catalog).unwrap();
+        let id = catalog.node_type("T").unwrap().id;
+        let request = |n| Request {
+            id: [n; 16],
+            fingerprint: [n; 32],
+            principal: "me".to_owned(),
+            time: 0,
+        };
+        let node = LogChange {
+            key: Key::Node(NodeId::new(1).unwrap()),
+            value: Some(
+                NodeRecord {
+                    type_id: id,
+                    properties: Properties::new(),
+                }
+                .encode(),
+            ),
+        };
+        db.limit = LogEntry::header("me") + 3 * node.size();
+        let add = |db: &Graph<Memory>, n, nodes| {
+            db.write(&request(n), |tx| {
+                for _ in 0..nodes {
+                    tx.add_node(id, Properties::new())?;
+                }
+                Ok(Vec::new())
+            })
+        };
+        assert_eq!(add(&db, 1, 4), Err(Error::TooMuch));
+        assert_eq!(db.read().unwrap().nodes().unwrap().count(), 0);
+        add(&db, 1, 3).unwrap();
+        let read = db.read().unwrap();
+        assert_eq!(read.nodes().unwrap().count(), 3);
+        let entry = read.log(2).unwrap().unwrap();
+        assert_eq!(entry.encode().len(), db.limit, "the limit is exact");
     }
 }

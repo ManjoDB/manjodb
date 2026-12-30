@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{Catalog, CatalogId, Kind, Property};
+use super::{Catalog, Kind, Property, RelationshipType};
 use crate::{CatalogCode, CatalogError, Change, Target};
 
 /// The steps by group, in the order the groups apply.
@@ -27,9 +27,9 @@ struct Parts<'a> {
 }
 
 impl Catalog {
-    fn pairs(&self, ids: &BTreeSet<(CatalogId, CatalogId)>) -> BTreeSet<(String, String)> {
+    fn pairs(&self, of: &RelationshipType) -> BTreeSet<(String, String)> {
         let name = |id| self.node_type_name(id).unwrap_or_default().to_owned();
-        ids.iter().map(|&(a, b)| (name(a), name(b))).collect()
+        of.endpoints().map(|(a, b)| (name(a), name(b))).collect()
     }
 
     /// The steps that make this catalog equivalent to `desired`. Equivalent
@@ -73,7 +73,7 @@ impl Catalog {
                 properties: &wanted.properties,
             };
             let on = Target::Relationship(name.clone());
-            let pairs = desired.pairs(&wanted.endpoints);
+            let pairs = desired.pairs(wanted);
             let Some(found) = self.relationship_types.get(name) else {
                 groups
                     .create_relationships
@@ -85,7 +85,7 @@ impl Catalog {
                 groups.fill(&on, parts.properties);
                 continue;
             };
-            let old = self.pairs(&found.endpoints);
+            let old = self.pairs(found);
             for (from, to) in pairs.difference(&old) {
                 groups.add_endpoints.push(Change::AddEndpoint {
                     name: name.clone(),
@@ -146,7 +146,7 @@ impl Groups {
     }
 
     fn index(&mut self, on: &Target, name: &str, property: &Property) {
-        if property.indexed {
+        if property.index.is_some() {
             self.tighten.push(Change::CreateIndex {
                 on: on.clone(),
                 name: name.to_owned(),
@@ -196,8 +196,8 @@ impl Groups {
                 let (on, name) = target();
                 self.tighten.push(Change::RequireProperty { on, name });
             }
-            if (found.indexed, found.unique) != (wanted.indexed, wanted.unique) {
-                if found.indexed {
+            if (found.index.is_some(), found.unique) != (wanted.index.is_some(), wanted.unique) {
+                if found.index.is_some() {
                     let (on, name) = target();
                     self.drop_indexes.push(Change::DropIndex { on, name });
                 }
@@ -206,7 +206,7 @@ impl Groups {
         }
         for (name, found) in old.properties {
             if !new.properties.contains_key(name) {
-                if found.indexed {
+                if found.index.is_some() {
                     self.drop_indexes.push(Change::DropIndex {
                         on: on.clone(),
                         name: name.clone(),

@@ -236,7 +236,7 @@ fn walk<S: Store>(graph: &Graph<S>, catalog: &Catalog) -> manjo_graph::Result<()
         let node_type = catalog.node_types().find(|(_, t)| t.id == record.type_id);
         for property in node_type.iter().flat_map(|(_, t)| t.properties.values()) {
             let value = record.properties.get(&PropertyKey::Declared(property.id));
-            if let Some(value) = value.filter(|_| property.indexed) {
+            if let Some(value) = value.filter(|_| property.index.is_some()) {
                 read.find(property.id, value)?;
             }
         }

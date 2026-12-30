@@ -1,6 +1,6 @@
 //! The catalog: what the engine enforces, built from a schema document (RFC-0003).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fmt;
 
 use serde_json::{Map, Value as Json};
@@ -9,8 +9,10 @@ use crate::parse_strict;
 
 mod apply;
 mod diff;
+mod parts;
 
 pub use diff::rename_hints;
+pub use parts::{Part, Parts};
 
 const DOCUMENT_BYTES: usize = 1 << 20;
 const NAME_BYTES: usize = 256;
@@ -58,8 +60,9 @@ pub struct Property {
     pub optional: bool,
     /// Whether two nodes of the type may not share a value.
     pub unique: bool,
-    /// Whether it has an index. A unique property always does.
-    pub indexed: bool,
+    /// Its index, if it has one. A unique property always does. An index that is
+    /// made again gets a new ID.
+    pub index: Option<CatalogId>,
 }
 
 /// A node type.
@@ -82,18 +85,19 @@ pub struct RelationshipType {
     pub allows_undeclared: bool,
     /// The declared properties, by name.
     pub properties: BTreeMap<String, Property>,
-    endpoints: BTreeSet<(CatalogId, CatalogId)>,
+    /// Each pair with its own ID.
+    endpoints: BTreeMap<(CatalogId, CatalogId), CatalogId>,
 }
 
 impl RelationshipType {
     /// Whether an edge of this type may go from one node type to another.
     pub fn allows(&self, from: CatalogId, to: CatalogId) -> bool {
-        self.endpoints.contains(&(from, to))
+        self.endpoints.contains_key(&(from, to))
     }
 
     /// The pairs of node types an edge of this type may join, as (from, to).
     pub fn endpoints(&self) -> impl Iterator<Item = (CatalogId, CatalogId)> + '_ {
-        self.endpoints.iter().copied()
+        self.endpoints.keys().copied()
     }
 }
 
@@ -238,6 +242,18 @@ impl Catalog {
                 relationship_type.properties = properties;
             }
         }
+        // Indexes and pairs last, so that adding one to a document leaves the IDs of
+        // types and properties as they are.
+        for node_type in catalog.node_types.values_mut() {
+            for property in node_type.properties.values_mut() {
+                property.index = property.index.map(|_| ids.next());
+            }
+        }
+        for relationship in catalog.relationship_types.values_mut() {
+            for id in relationship.endpoints.values_mut() {
+                *id = ids.next();
+            }
+        }
         catalog.last_id = ids.0;
         Ok(catalog)
     }
@@ -340,18 +356,21 @@ fn allows_undeclared(body: &Map<String, Json>, at: &str) -> Result<bool, SchemaE
     }
 }
 
+type Pairs = BTreeMap<(CatalogId, CatalogId), CatalogId>;
+
+/// The pairs, with IDs that are made up later.
 fn endpoints(
     body: &Map<String, Json>,
     at: &str,
     node_types: &BTreeMap<String, NodeType>,
-) -> Result<BTreeSet<(CatalogId, CatalogId)>, SchemaError> {
+) -> Result<Pairs, SchemaError> {
     let at = pointer(at, "endpoints");
     let pairs = body
         .get("endpoints")
         .and_then(Json::as_array)
         .filter(|pairs| (1..=ENDPOINTS).contains(&pairs.len()))
         .ok_or_else(|| error(&at, "expected 1 to 256 endpoint pairs"))?;
-    let mut found = BTreeSet::new();
+    let mut found = Pairs::new();
     for (index, pair) in pairs.iter().enumerate() {
         let at = pointer(&at, &index.to_string());
         let pair = object(pair, &at, &["from", "to"])?;
@@ -362,7 +381,10 @@ fn endpoints(
                 .map(|node_type| node_type.id)
                 .ok_or_else(|| error(&pointer(&at, key), "expected a node type of this document"))
         };
-        if !found.insert((end("from")?, end("to")?)) {
+        if found
+            .insert((end("from")?, end("to")?), CatalogId(0))
+            .is_some()
+        {
             return Err(error(&at, "repeated endpoint pair"));
         }
     }
@@ -413,7 +435,7 @@ fn properties(
             kind,
             optional: flag(body, "optional", &at)?.unwrap_or(false),
             unique,
-            indexed: unique || index.unwrap_or(false),
+            index: (unique || index.unwrap_or(false)).then_some(CatalogId(0)),
         };
         found.insert(name.clone(), property);
     }
@@ -496,12 +518,12 @@ mod tests {
 
         let name = &user.properties["name"];
         assert_eq!(
-            (name.kind, name.optional, name.unique, name.indexed),
+            (name.kind, name.optional, name.unique, name.index.is_some()),
             (Kind::String, false, true, true)
         );
         let age = &user.properties["age"];
         assert_eq!(
-            (age.kind, age.optional, age.unique, age.indexed),
+            (age.kind, age.optional, age.unique, age.index.is_some()),
             (Kind::Int, true, false, true)
         );
 

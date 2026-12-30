@@ -15,7 +15,7 @@ use manjo_graph::{Graph, Request, Snapshot, store::Read};
 use manjo_ref::Database;
 use serde_json::{Map, Value as Json, json};
 
-use crate::place::{Job, Kind, Place, Result, open};
+use crate::place::{Job, Kind, Place, Result, graph, open};
 
 /// Lines in one write.
 const BATCH: usize = 1000;
@@ -51,7 +51,7 @@ impl Job for Fill<'_> {
 
     fn run<S: Store>(self, store: S) -> Result<String> {
         let catalog = self.catalog;
-        let graph = Graph::open(store, catalog.clone(), [0; 16])?;
+        let graph = graph(store, &catalog)?;
         let data = self.folder.join("data.jsonl");
         let mut lines = BufReader::new(File::open(&data)?).lines();
         lines.next().ok_or("the dataset is empty")??;
