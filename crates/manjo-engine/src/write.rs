@@ -6,14 +6,15 @@ use std::time::Instant;
 use manjo_core::Value;
 use manjo_graph::layout::{Properties, State};
 use manjo_graph::store;
-use manjo_graph::{Effect, Element, Transaction};
+use manjo_graph::{Effect, Element, Transaction, unrecorded_id};
 use manjo_mql::ir::{Bound, Constant, Expr, Property, PropertyUse, Statement, Term, WriteOp};
 use manjo_mql::{Code as Mql, Span, compile, request_fingerprint};
 
 use crate::database::{Database, Parameters};
 use crate::error::{Code, Error, Result};
+use crate::explain::Meter;
 use crate::receipt::{Created, Receipt, Row};
-use crate::value::{Scope, key_of};
+use crate::value::{Scope, key_of, shown};
 
 /// The most steps in a document. Each can touch an object that ends as it began,
 /// and so is not counted as changed.
@@ -29,7 +30,7 @@ impl Database {
     /// outcome is unknown.
     pub fn write(&self, mql: &str, parameters: &Parameters) -> Result<Receipt> {
         let id = self.request_id()?;
-        self.write_with(id, mql, parameters)
+        self.write_with(id, mql, parameters, &mut Meter::default())
     }
 
     /// Runs a write document at most once for each request ID, which is a UUIDv7.
@@ -49,7 +50,7 @@ impl Database {
         let id = parse_id(request_id).ok_or_else(|| {
             Error::mql(Mql::InvalidRequestId, "a request ID is a UUID of version 7")
         })?;
-        self.write_with(id, mql, parameters)
+        self.write_with(id, mql, parameters, &mut Meter::default())
     }
 
     /// The receipt of a write that committed, or `None`.
@@ -67,45 +68,94 @@ impl Database {
         committed.map(|found| restore(id, &found)).transpose()
     }
 
-    fn write_with(&self, id: [u8; 16], mql: &str, parameters: &Parameters) -> Result<Receipt> {
+    /// Runs a write document under an ID that is known to be good, and measures its
+    /// steps.
+    pub(crate) fn write_with(
+        &self,
+        id: [u8; 16],
+        mql: &str,
+        parameters: &Parameters,
+        meter: &mut Meter,
+    ) -> Result<Receipt> {
         let request = self.request(id, request_fingerprint(mql, parameters));
         let _turn = self.turn()?;
-        let deadline = Instant::now() + self.options.write_time;
         let stored = self.graph.write_as(&request, |tx| {
-            let catalog = tx.catalog().clone();
-            let bound = compile(mql, &catalog)?;
-            let arguments = bound.arguments(parameters)?;
-            let Statement::Write(plan) = &bound.statement else {
-                let message = "a read document is not a write";
-                return Err(Error::mql(Mql::UnsupportedCapability, message));
-            };
-            let changes = self.options.changed_objects;
-            tx.allow_objects(changes + STEPS);
-            let mut run = Run {
-                tx,
-                bound: &bound,
-                arguments: &arguments,
-                slots: vec![None; bound.variables.len()],
-                last: HashMap::new(),
-                created: Vec::new(),
-                span: Span::default(),
-            };
-            for step in &plan.steps {
-                run.span = step.span;
-                run.in_time(deadline)?;
-                run.tx.next_step();
-                run.step(&step.op)?;
-            }
-            run.check()?;
-            let mut receipt = run.count(changes)?;
-            run.span = plan.show;
-            receipt.row = run.show(&plan.columns)?;
-            // The last moment at which a write can be stopped.
-            run.span = Span::default();
-            run.in_time(deadline)?;
-            Ok(receipt.encode())
+            let receipt = self.document(tx, mql, parameters, meter)?;
+            Ok::<_, Error>(receipt.encode())
         });
         restore(id, &stored?)
+    }
+
+    /// Runs a write document and undoes it. Its receipt says what would have
+    /// happened. It waits for its turn like any write.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Database::write`]. Nothing is changed in any case.
+    pub fn dry_run(&self, mql: &str, parameters: &Parameters) -> Result<Receipt> {
+        self.dry_run_measured(mql, parameters, &mut Meter::default())
+    }
+
+    pub(crate) fn dry_run_measured(
+        &self,
+        mql: &str,
+        parameters: &Parameters,
+        meter: &mut Meter,
+    ) -> Result<Receipt> {
+        let _turn = self.turn()?;
+        let request = self.request(unrecorded_id([0; 16]), [0; 32]);
+        self.graph
+            .dry_run(&request, |tx| self.document(tx, mql, parameters, meter))
+    }
+
+    /// All of a write but its commit. The operators are the steps, the checks after
+    /// them, and `show`.
+    fn document<W: store::Write>(
+        &self,
+        tx: &mut Transaction<'_, W>,
+        mql: &str,
+        parameters: &Parameters,
+        meter: &mut Meter,
+    ) -> Result<Receipt> {
+        let deadline = Instant::now() + self.options.write_time;
+        let catalog = tx.catalog().clone();
+        let bound = compile(mql, &catalog)?;
+        let arguments = bound.arguments(parameters)?;
+        let Statement::Write(plan) = &bound.statement else {
+            let message = "a read document is not a write";
+            return Err(Error::mql(Mql::UnsupportedCapability, message));
+        };
+        let changes = self.options.changed_objects;
+        tx.allow_objects(changes + STEPS);
+        let mut run = Run {
+            tx,
+            bound: &bound,
+            arguments: &arguments,
+            slots: vec![None; bound.variables.len()],
+            last: HashMap::new(),
+            created: Vec::new(),
+            span: Span::default(),
+        };
+        for (index, step) in plan.steps.iter().enumerate() {
+            meter.enter(index, 0);
+            run.span = step.span;
+            run.in_time(deadline)?;
+            run.tx.next_step();
+            run.step(&step.op)?;
+        }
+        meter.enter(plan.steps.len(), 0);
+        run.check()?;
+        let mut receipt = run.count(changes)?;
+        if !plan.columns.is_empty() {
+            meter.enter(plan.steps.len() + 1, 0);
+            run.span = plan.show;
+            receipt.row = Some(run.show(&plan.columns)?);
+        }
+        meter.stop(0);
+        // The last moment at which a write can be stopped.
+        run.span = Span::default();
+        run.in_time(deadline)?;
+        Ok(receipt)
     }
 }
 
@@ -114,8 +164,8 @@ fn restore(id: [u8; 16], stored: &manjo_graph::layout::Receipt) -> Result<Receip
     let receipt = Receipt::decode(&stored.body);
     let receipt = receipt.map_err(|_| Error::new(Code::Corrupt, "a receipt is damaged"))?;
     Ok(Receipt {
-        request_id: show_id(id),
-        commit_seq: stored.commit_seq,
+        request_id: Some(show_id(id)),
+        commit_seq: Some(stored.commit_seq),
         ..receipt
     })
 }
@@ -255,11 +305,7 @@ impl<W: store::Write> Run<'_, '_, W> {
             WriteOp::Set(assignments) => {
                 for (target, value) in assignments {
                     // A parameter that is also used as an ID is stored as it was sent.
-                    let value = match self.term(value) {
-                        Constant::Value(value) => value,
-                        Constant::Node(id) => Value::String(id.to_string()),
-                        Constant::Edge(id) => Value::String(id.to_string()),
-                    };
+                    let value = shown(self.term(value));
                     self.change(target, Some(value))?;
                 }
             }
@@ -379,8 +425,8 @@ impl<W: store::Write> Run<'_, '_, W> {
         }
         let catalog = self.tx.catalog();
         let mut receipt = Receipt {
-            request_id: String::new(),
-            commit_seq: 0,
+            request_id: None,
+            commit_seq: None,
             catalog_epoch: self.tx.catalog_epoch(),
             nodes: Default::default(),
             edges: Default::default(),
@@ -420,10 +466,7 @@ impl<W: store::Write> Run<'_, '_, W> {
         Ok(receipt)
     }
 
-    fn show(&self, columns: &[manjo_mql::ir::Column]) -> Result<Option<Row>> {
-        if columns.is_empty() {
-            return Ok(None);
-        }
+    fn show(&self, columns: &[manjo_mql::ir::Column]) -> Result<Row> {
         let scope = Scope {
             records: &*self.tx,
             bound: self.bound,
@@ -435,14 +478,9 @@ impl<W: store::Write> Run<'_, '_, W> {
             self.alive(column.property.slot)?;
             let value = scope.value(&column.property);
             let value = value.map_err(|error| self.failed(error))?;
-            let value = value.map(|value| match value {
-                Constant::Value(value) => value,
-                Constant::Node(id) => Value::String(id.to_string()),
-                Constant::Edge(id) => Value::String(id.to_string()),
-            });
-            row.push((column.key.clone(), value));
+            row.push((column.key.clone(), value.map(shown)));
         }
-        Ok(Some(row))
+        Ok(row)
     }
 }
 

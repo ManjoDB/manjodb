@@ -141,7 +141,12 @@ pub enum Expr {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Op {
     /// `where`
-    Filter(Expr),
+    Filter {
+        /// What must be true.
+        expr: Expr,
+        /// Its predicate.
+        span: Span,
+    },
     /// `follow`
     Expand {
         /// The bound node to start from.
@@ -177,8 +182,12 @@ pub struct ReadPlan {
     pub distinct: bool,
     /// The columns.
     pub columns: Vec<Column>,
+    /// The columns as written.
+    pub show: Span,
     /// The most rows to return.
     pub limit: u32,
+    /// What `take` says, if there is one.
+    pub take: Option<Span>,
     /// The argument that holds the cursor.
     pub after: Option<usize>,
 }

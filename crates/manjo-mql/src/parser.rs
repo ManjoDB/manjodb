@@ -400,6 +400,7 @@ impl Parser<'_> {
 
     /// What follows the word `take`.
     fn take(&mut self, distinct: bool) -> Parsed<Take> {
+        let written = self.peek().span.start;
         let count = match self.peek().kind {
             Kind::Int(count) if count > TAKE => {
                 return Err(diagnostic(
@@ -430,7 +431,8 @@ impl Parser<'_> {
                 return Err(self.unsupported(self.since(start), "`after` with `distinct`"));
             }
         }
-        Ok(Take { count, after })
+        let span = self.since(written);
+        Ok(Take { count, after, span })
     }
 
     fn value(&mut self) -> Parsed<ValueExpr> {

@@ -13,6 +13,8 @@
 //!     &[("name".into(), name)].into(),
 //! )?;
 //! println!("{}", receipt.to_json());
+//! let page = db.query("find s: Service\nshow s.name", &[].into())?;
+//! println!("{}", page.to_json());
 //! # Ok(())
 //! # }
 //! ```
@@ -22,7 +24,11 @@
 
 mod database;
 mod error;
+mod explain;
+mod page;
+mod plan;
 mod queue;
+mod read;
 mod receipt;
 mod snapshot;
 mod transaction;
@@ -31,8 +37,10 @@ mod write;
 
 pub use database::{Clock, Database, Options, Parameters};
 pub use error::{Code, Error, Outcome, Result};
+pub use explain::{Counted, Explanation, Operator, Profile, Profiled};
 pub use manjo_core::{Catalog, EdgeId, Float, NodeId, Value};
 pub use manjo_graph::layout::Direction;
+pub use page::{Column, Continuation, Page};
 pub use receipt::{Counts, Created, Receipt, Row};
 pub use snapshot::{Edge, Node, Snapshot};
 pub use transaction::Transaction;

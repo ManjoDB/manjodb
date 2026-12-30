@@ -80,6 +80,20 @@ pub enum Predicate {
     Any(Vec<Predicate>),
 }
 
+impl Predicate {
+    /// From its first comparison or test to its last.
+    pub fn span(&self) -> Span {
+        match self {
+            Self::Compare { span, .. } | Self::Presence { span, .. } => *span,
+            Self::Not(inner) => inner.span(),
+            Self::All(parts) | Self::Any(parts) => Span {
+                start: parts.first().map_or(0, |part| part.span().start),
+                end: parts.last().map_or(0, |part| part.span().end),
+            },
+        }
+    }
+}
+
 /// The direction word of a `follow`, read from its source.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
@@ -129,6 +143,8 @@ pub struct Take {
     pub count: u32,
     /// The cursor parameter.
     pub after: Option<Name>,
+    /// The number, up to the cursor if there is one.
+    pub span: Span,
 }
 
 /// A read document.

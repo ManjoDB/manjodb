@@ -1,0 +1,262 @@
+d01-misspelled-alias: Q1004 unbound_name
+
+d02-follow-from-edge: Q1006 wrong_binding_kind
+
+d03-wrong-endpoint: Q2011 endpoint_not_allowed
+
+d04-mixed-and-or: Q0007 mixed_and_or
+
+d05-missing-end: Q0008 missing_end
+
+d06-by-not-unique: Q2015 property_not_unique
+
+d07-null-parameter: read, schema epoch 1
+  line 1   TypeScan    p: User  [User #2]
+  line 2   Filter      p.name = $name
+  line 3   Project     p.name as p_name
+  line 3   Limit       100
+  parameters: name string
+  columns: p_name string
+  budgets: time_ms 10000, examined_edges 100000, rows 100, output_bytes 10485760
+
+d08-budget: read, schema epoch 1
+  line 2   IdSeek      person: User by _id = $id  [User #2]
+  line 2   Filter      person._id = $id
+  line 3   Expand      person -> k: KNOWS -> friend: User  [KNOWS #3, User #2]
+  line 4   Project     friend._id as friend_id, friend.name as friend_name, k._id as k_id, k.since as k_since
+  line 4   Limit       100
+  parameters: id node_id
+  columns: friend_id node_id, friend_name string, k_id edge_id, k_since int or missing
+  budgets: time_ms 10000, examined_edges 100000, rows 100, output_bytes 10485760
+
+d09-later-profile: Q0009 unsupported_capability
+
+d10-anonymous-endpoint: Q0010 anonymous_endpoint
+
+d11-type-first: Q0011 type_first_binding
+
+d12-cypher: Q0012 cypher_syntax
+
+d13-key-collision: Q1010 duplicate_output_key
+
+d14-distinct-after: Q0009 unsupported_capability
+
+q1-outgoing: read, schema epoch 1
+  line 2   IdSeek      person: User by _id = $id  [User #2]
+  line 2   Filter      person._id = $id
+  line 3   Expand      person -> k: KNOWS -> friend: User  [KNOWS #3, User #2]
+  line 4   Project     friend._id as friend_id, friend.name as friend_name, k._id as k_id, k.since as k_since
+  line 4   Limit       100
+  parameters: id node_id
+  columns: friend_id node_id, friend_name string, k_id edge_id, k_since int or missing
+  budgets: time_ms 10000, examined_edges 100000, rows 100, output_bytes 10485760
+
+q2-incoming: read, schema epoch 1
+  line 2   IdSeek      person: User by _id = $id  [User #2]
+  line 2   Filter      person._id = $id
+  line 3   Expand      person <- k: KNOWS <- other: User  [KNOWS #3, User #2]
+  line 4   Project     other._id as other_id, other.name as other_name, k._id as k_id, k.since as k_since
+  line 4   Limit       100
+  parameters: id node_id
+  columns: other_id node_id, other_name string, k_id edge_id, k_since int or missing
+  budgets: time_ms 10000, examined_edges 100000, rows 100, output_bytes 10485760
+
+q3-distinct: read, schema epoch 1
+  line 2   IdSeek      person: User by _id = $id  [User #2]
+  line 2   Filter      person._id = $id
+  line 3   Expand      person -> k: KNOWS -> friend: User  [KNOWS #3, User #2]
+  line 4   Project     friend._id as friend_id, friend.name as friend_name
+  line 4   Distinct
+  line 4   Limit       100
+  parameters: id node_id
+  columns: friend_id node_id, friend_name string
+  budgets: time_ms 10000, examined_edges 100000, rows 100, output_bytes 10485760
+
+q4a-missing: read, schema epoch 1
+  line 2   IdSeek      person: User by _id = $id  [User #2]
+  line 2   Filter      person._id = $id
+  line 3   Expand      person -> k: KNOWS -> friend: User  [KNOWS #3, User #2]
+  line 4   Filter      k.since is missing
+  line 5   Project     friend._id as friend_id, friend.name as friend_name, k._id as k_id, k.since as k_since
+  line 5   Limit       100
+  parameters: id node_id
+  columns: friend_id node_id, friend_name string, k_id edge_id, k_since int or missing
+  budgets: time_ms 10000, examined_edges 100000, rows 100, output_bytes 10485760
+
+q4b-at-least: read, schema epoch 1
+  line 2   IdSeek      person: User by _id = $id  [User #2]
+  line 2   Filter      person._id = $id
+  line 3   Expand      person -> k: KNOWS -> friend: User  [KNOWS #3, User #2]
+  line 4   Filter      k.since >= 2025
+  line 5   Project     friend._id as friend_id, friend.name as friend_name, k._id as k_id, k.since as k_since
+  line 5   Limit       100
+  parameters: id node_id
+  columns: friend_id node_id, friend_name string, k_id edge_id, k_since int or missing
+  budgets: time_ms 10000, examined_edges 100000, rows 100, output_bytes 10485760
+
+q4c-not: read, schema epoch 1
+  line 2   IdSeek      person: User by _id = $id  [User #2]
+  line 2   Filter      person._id = $id
+  line 3   Expand      person -> k: KNOWS -> friend: User  [KNOWS #3, User #2]
+  line 4   Filter      not k.since >= 2025
+  line 5   Project     friend._id as friend_id, friend.name as friend_name, k._id as k_id, k.since as k_since
+  line 5   Limit       100
+  parameters: id node_id
+  columns: friend_id node_id, friend_name string, k_id edge_id, k_since int or missing
+  budgets: time_ms 10000, examined_edges 100000, rows 100, output_bytes 10485760
+
+q4d-or-missing: read, schema epoch 1
+  line 2   IdSeek      person: User by _id = $id  [User #2]
+  line 2   Filter      person._id = $id
+  line 3   Expand      person -> k: KNOWS -> friend: User  [KNOWS #3, User #2]
+  line 4   Filter      k.since < 2025 or k.since is missing
+  line 5   Project     friend._id as friend_id, friend.name as friend_name, k._id as k_id, k.since as k_since
+  line 5   Limit       100
+  parameters: id node_id
+  columns: friend_id node_id, friend_name string, k_id edge_id, k_since int or missing
+  budgets: time_ms 10000, examined_edges 100000, rows 100, output_bytes 10485760
+
+q5a-paging: read, schema epoch 1
+  line 2   IdSeek      person: User by _id = $id  [User #2]
+  line 2   Filter      person._id = $id
+  line 3   Expand      person -> k: KNOWS -> friend: User  [KNOWS #3, User #2]
+  line 4   Project     friend._id as friend_id, friend.name as friend_name, k._id as k_id, k.since as k_since
+  line 5   Limit       2
+  parameters: id node_id
+  columns: friend_id node_id, friend_name string, k_id edge_id, k_since int or missing
+  budgets: time_ms 10000, examined_edges 100000, rows 2, output_bytes 10485760
+
+q5b-paging-after-delete: read, schema epoch 1
+  line 2   IdSeek      person: User by _id = $id  [User #2]
+  line 2   Filter      person._id = $id
+  line 3   Expand      person -> k: KNOWS -> friend: User  [KNOWS #3, User #2]
+  line 4   Project     friend._id as friend_id, friend.name as friend_name, k._id as k_id, k.since as k_since
+  line 5   Limit       2
+  parameters: id node_id
+  columns: friend_id node_id, friend_name string, k_id edge_id, k_since int or missing
+  budgets: time_ms 10000, examined_edges 100000, rows 2, output_bytes 10485760
+
+q6a-return-path: read, schema epoch 1
+  line 2   IdSeek      person: User by _id = $id  [User #2]
+  line 2   Filter      person._id = $id
+  line 3   Expand      person -> KNOWS -> friend: User  [KNOWS #3, User #2]
+  line 4   Expand      friend -> KNOWS -> reached: User  [KNOWS #3, User #2]
+  line 5   Filter      reached._id = person._id
+  line 6   Project     friend._id as friend_id, friend.name as friend_name
+  line 6   Limit       100
+  parameters: id node_id
+  columns: friend_id node_id, friend_name string
+  budgets: time_ms 10000, examined_edges 100000, rows 100, output_bytes 10485760
+
+q6b-not-self: read, schema epoch 1
+  line 2   IdSeek      person: User by _id = $id  [User #2]
+  line 2   Filter      person._id = $id
+  line 3   Expand      person -> KNOWS -> friend: User  [KNOWS #3, User #2]
+  line 6   Filter      friend._id != person._id
+  line 4   Expand      friend -> KNOWS -> reached: User  [KNOWS #3, User #2]
+  line 5   Filter      reached._id = person._id
+  line 7   Project     friend._id as friend_id, friend.name as friend_name
+  line 7   Limit       100
+  parameters: id node_id
+  columns: friend_id node_id, friend_name string
+  budgets: time_ms 10000, examined_edges 100000, rows 100, output_bytes 10485760
+
+q7-branching: read, schema epoch 1
+  line 2   IdSeek      person: User by _id = $id  [User #2]
+  line 2   Filter      person._id = $id
+  line 3   Expand      person -> w: WORKS_AT -> company: Company  [WORKS_AT #5, Company #1]
+  line 4   Expand      person -> k: KNOWS -> friend: User  [KNOWS #3, User #2]
+  line 5   Project     w._id as w_id, k._id as k_id, friend._id as friend_id
+  line 5   Limit       100
+  parameters: id node_id
+  columns: w_id edge_id, k_id edge_id, friend_id node_id
+  budgets: time_ms 10000, examined_edges 100000, rows 100, output_bytes 10485760
+
+q8-unmatched-start: read, schema epoch 1
+  line 2   IdSeek      person: User by _id = $id  [User #2]
+  line 2   Filter      person._id = $id
+  line 3   Expand      person -> k: KNOWS -> friend: User  [KNOWS #3, User #2]
+  line 4   Project     friend._id as friend_id, friend.name as friend_name, k._id as k_id, k.since as k_since
+  line 4   Limit       100
+  parameters: id node_id
+  columns: friend_id node_id, friend_name string, k_id edge_id, k_since int or missing
+  budgets: time_ms 10000, examined_edges 100000, rows 100, output_bytes 10485760
+
+q9a-greater: read, schema epoch 1
+  line 1   TypeScan    person: User  [User #2]
+  line 2   Filter      person.age > 26
+  line 3   Project     person._id as person_id, person.name as person_name
+  line 3   Limit       100
+  columns: person_id node_id, person_name string
+  budgets: time_ms 10000, examined_edges 100000, rows 100, output_bytes 10485760
+
+q9b-not-greater: read, schema epoch 1
+  line 1   TypeScan    person: User  [User #2]
+  line 2   Filter      not person.age > 26
+  line 3   Project     person._id as person_id, person.name as person_name
+  line 3   Limit       100
+  columns: person_id node_id, person_name string
+  budgets: time_ms 10000, examined_edges 100000, rows 100, output_bytes 10485760
+
+q9c-or-missing: read, schema epoch 1
+  line 1   TypeScan    person: User  [User #2]
+  line 2   Filter      person.age <= 26 or person.age is missing
+  line 3   Project     person._id as person_id, person.name as person_name
+  line 3   Limit       100
+  columns: person_id node_id, person_name string
+  budgets: time_ms 10000, examined_edges 100000, rows 100, output_bytes 10485760
+
+w1a-create: write, schema epoch 1
+  line 2   AddNode     dana: User  [User #2]
+  line 3   Set         dana.name = "Dana"
+  line 4   IdSeek      alice: User by _id = $alice_id  [User #2]
+  line 5   AddEdge     dana -> k: KNOWS -> alice  [KNOWS #3]
+  line 5   Check       required and unique values
+  line 6   Project     dana._id as dana_id, k._id as k_id
+  parameters: alice_id node_id
+  columns: dana_id node_id, k_id edge_id
+  budgets: wait_ms 5000, time_ms 5000, changed_objects 10000
+
+w1b-wrong-type: write, schema epoch 1
+  line 2   AddNode     dana: User  [User #2]
+  line 3   Set         dana.name = "Dana"
+  line 4   IdSeek      alice: User by _id = $alice_id  [User #2]
+  line 5   AddEdge     dana -> k: KNOWS -> alice  [KNOWS #3]
+  line 5   Check       required and unique values
+  line 6   Project     dana._id as dana_id, k._id as k_id
+  parameters: alice_id node_id
+  columns: dana_id node_id, k_id edge_id
+  budgets: wait_ms 5000, time_ms 5000, changed_objects 10000
+
+w1c-required-missing: write, schema epoch 1
+  line 2   AddNode     dana: User  [User #2]
+  line 3   IdSeek      alice: User by _id = $alice_id  [User #2]
+  line 4   AddEdge     dana -> k: KNOWS -> alice  [KNOWS #3]
+  line 4   Check       required and unique values
+  line 5   Project     dana._id as dana_id, k._id as k_id
+  parameters: alice_id node_id
+  columns: dana_id node_id, k_id edge_id
+  budgets: wait_ms 5000, time_ms 5000, changed_objects 10000
+
+w2-compare-and-set: write, schema epoch 1
+  line 2   IdSeek      u: User by _id = $id  [User #2]
+  line 3   Require     u.age = 30
+  line 4   Set         u.age = 31
+  line 4   Check       required and unique values
+  parameters: id node_id
+  budgets: wait_ms 5000, time_ms 5000, changed_objects 10000
+
+w3a-restrict: write, schema epoch 1
+  line 2   IdSeek      george: User by _id = $id  [User #2]
+  line 3   RemoveNode  george  [User #2]
+  line 3   Check       required and unique values
+  parameters: id node_id
+  budgets: wait_ms 5000, time_ms 5000, changed_objects 10000
+
+w3b-with-edges: write, schema epoch 1
+  line 2   IdSeek      george: User by _id = $id  [User #2]
+  line 3   RemoveNode  george with edges  [User #2]
+  line 3   Check       required and unique values
+  parameters: id node_id
+  budgets: wait_ms 5000, time_ms 5000, changed_objects 10000
+

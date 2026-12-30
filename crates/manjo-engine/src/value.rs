@@ -1,6 +1,8 @@
 //! What the variables of a document hold, and whether a predicate is true of them
 //! (RFC-0002 §5, plan §8.5).
 
+use std::rc::Rc;
+
 use manjo_core::{Comparator, Operand, Truth, Value, compare};
 use manjo_graph::layout::{EdgeRecord, NodeRecord, Properties, PropertyKey};
 use manjo_graph::store::Write;
@@ -9,17 +11,26 @@ use manjo_mql::ir::{Bound, Constant, Expr, Property, PropertyUse, Term};
 
 /// Where records come from.
 pub(crate) trait Records {
-    fn node(&self, id: manjo_core::NodeId) -> manjo_graph::Result<Option<NodeRecord>>;
-    fn edge(&self, id: manjo_core::EdgeId) -> manjo_graph::Result<Option<EdgeRecord>>;
+    fn node(&self, id: manjo_core::NodeId) -> manjo_graph::Result<Option<Rc<NodeRecord>>>;
+    fn edge(&self, id: manjo_core::EdgeId) -> manjo_graph::Result<Option<Rc<EdgeRecord>>>;
 }
 
 impl<W: Write> Records for Transaction<'_, W> {
-    fn node(&self, id: manjo_core::NodeId) -> manjo_graph::Result<Option<NodeRecord>> {
-        Transaction::node(self, id)
+    fn node(&self, id: manjo_core::NodeId) -> manjo_graph::Result<Option<Rc<NodeRecord>>> {
+        Ok(Transaction::node(self, id)?.map(Rc::new))
     }
 
-    fn edge(&self, id: manjo_core::EdgeId) -> manjo_graph::Result<Option<EdgeRecord>> {
-        Transaction::edge(self, id)
+    fn edge(&self, id: manjo_core::EdgeId) -> manjo_graph::Result<Option<Rc<EdgeRecord>>> {
+        Ok(Transaction::edge(self, id)?.map(Rc::new))
+    }
+}
+
+/// A value as results show it, where an ID is a string.
+pub(crate) fn shown(constant: Constant) -> Value {
+    match constant {
+        Constant::Value(value) => value,
+        Constant::Node(id) => Value::String(id.to_string()),
+        Constant::Edge(id) => Value::String(id.to_string()),
     }
 }
 
@@ -46,9 +57,9 @@ impl<R: Records> Scope<'_, R> {
         let Some(element) = self.slots[used.slot] else {
             return Ok(None);
         };
-        let from = |mut properties: Properties| {
-            let value = properties.remove(&key_of(&used.property)?);
-            value.map(Constant::Value)
+        let from = |properties: &Properties| {
+            let value = properties.get(&key_of(&used.property)?);
+            value.cloned().map(Constant::Value)
         };
         Ok(match (&used.property, element) {
             (Property::Id, Element::Node(id)) => Some(Constant::Node(id)),
@@ -67,11 +78,11 @@ impl<R: Records> Scope<'_, R> {
             (Property::Stored { .. }, Element::Node(id)) => self
                 .records
                 .node(id)?
-                .and_then(|node| from(node.properties)),
+                .and_then(|node| from(&node.properties)),
             (Property::Stored { .. }, Element::Edge(id)) => self
                 .records
                 .edge(id)?
-                .and_then(|edge| from(edge.properties)),
+                .and_then(|edge| from(&edge.properties)),
         })
     }
 

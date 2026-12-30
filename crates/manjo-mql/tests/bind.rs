@@ -93,7 +93,7 @@ fn a_read_binds_names_to_slots_and_types_to_ids() {
     assert!(matches!(
         read.ops[..],
         [
-            Op::Filter(_),
+            Op::Filter { .. },
             Op::Expand {
                 from: 0,
                 edge: 1,
