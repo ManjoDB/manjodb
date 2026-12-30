@@ -15,9 +15,10 @@ manjo-core.workspace = true
 manjo-graph.workspace = true
 manjo-mql.workspace = true
 manjo-store-redb = { path = "../manjo-store-redb" }
+serde_json.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
+manjo-ref.workspace = true
 
 [package.metadata.nx]
 tags = ["seam:engine", "type:crate"]

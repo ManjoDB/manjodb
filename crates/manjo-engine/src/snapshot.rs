@@ -139,6 +139,25 @@ impl Snapshot {
         Ok(members.map(|member| member.map_err(read_error)))
     }
 
+    /// The edges of a type, by ID. There is no list of them, so this reads all edges.
+    ///
+    /// # Errors
+    ///
+    /// `unknown_type`, or as for [`Snapshot::commit_seq`].
+    pub fn edges(
+        &self,
+        relationship_type: &str,
+    ) -> Result<impl Iterator<Item = Result<EdgeId>> + '_> {
+        let found = self.catalog().relationship_type(relationship_type);
+        let missing = || unknown_type("relationship type", relationship_type).of_read();
+        let type_id = found.ok_or_else(missing)?.id;
+        let edges = self.0.edges().map_err(read_error)?;
+        Ok(edges.filter_map(move |edge| match edge {
+            Ok((id, record)) => (record.type_id == type_id).then_some(Ok(id)),
+            Err(error) => Some(Err(read_error(error))),
+        }))
+    }
+
     /// The first node with this value of an indexed property.
     ///
     /// # Errors

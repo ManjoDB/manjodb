@@ -1,6 +1,6 @@
 # RFC-0004: Transactions, receipts, and the fault model
 
-**Date:** 2026-12-13. **Status:** accepted 2026-12-13; §9 amended 2026-12-30 (M4, T1). **Milestone:** M0 (M0.4 in [`ManjoDB-Core-Plan.md`](../ManjoDB-Core-Plan.md)).
+**Date:** 2026-12-13. **Status:** accepted 2026-12-13; §9 amended 2026-12-30 (M4, T1); §4 and §5.2 made exact the same day (T7, T8). **Milestone:** M0 (M0.4 in [`ManjoDB-Core-Plan.md`](../ManjoDB-Core-Plan.md)).
 **Builds on:** plan §10.2, §11, §13.5, §13.6, and §22 ([`ManjoDB-Grand-Plan.md`](../ManjoDB-Grand-Plan.md)), [RFC-0001](0001-model-ids-values-encodings.md), [RFC-0002](0002-mql-v0-1.md), and [RFC-0003](0003-schema-document-and-catalog.md).
 
 ## 1. Motivation and scope
@@ -46,7 +46,7 @@ Any failure before step 8 aborts the transaction and leaves **no receipt**, so t
 
 **Cancellation and deadlines** can stop a write until the commit call starts. After that the write finishes, and a client that missed the response asks for it (§6).
 
-**Embedded Rust API.** MQL writes behave as above, with the principal `local`. A closure transaction (`db.write(|tx| …)`) has no fingerprint and therefore no receipt; it gets a generated request ID for its log entry.
+**Embedded Rust API.** MQL writes behave as above, with the principal `local`. A closure transaction (`db.write(|tx| …)`) has no fingerprint and therefore no receipt; it gets a generated request ID for its log entry. That ID is a UUID of **version 8**, so nobody takes it for a request, and a checker knows that no receipt is missing.
 
 ## 5. Receipts
 
@@ -71,6 +71,21 @@ The body of a committed receipt (RFC-0001 §6.3), so that a replayed response is
 | Counts per type | `u16` count, then `u8` node or edge, type name, `u32` created, `u32` updated, `u32` removed |
 | Created objects | `u32` count, then alias name, `u8` node or edge, `u64` ID, in step order |
 | `show` row | `u8` present; if so `u16` count, then key name, `u8` present, value tag and payload |
+
+"Node or edge" is `00` for a node and `01` for an edge. A name is a `u16` length and UTF-8 (RFC-0001 §5). Types are ordered by name, nodes first. An ID in the row is a string, as on the wire. The body of a migration is empty.
+
+An example, in epoch 3: one `T` created, two `R` updated and five removed, `x` with ID 9, and a row where `x_n` is missing:
+
+```text
+00 00 00 00 00 00 00 03
+00 02
+00 00 01 54 00 00 00 01 00 00 00 00 00 00 00 00           node type T
+01 00 01 52 00 00 00 00 00 00 00 02 00 00 00 05           relationship type R
+00 00 00 01 00 01 78 00 00 00 00 00 00 00 00 09           x, a node, ID 9
+01 00 02
+00 04 78 5f 69 64 01 04 00 00 00 01 39                    x_id = "9"
+00 03 78 5f 6e 00                                         x_n is missing
+```
 
 `created`, `updated`, and `removed` compare the state before and after the document. An object created and removed within it is counted nowhere. Updated means its stored record differs; gaining or losing an edge does not update a node.
 

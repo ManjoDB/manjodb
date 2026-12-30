@@ -1,12 +1,13 @@
 //! Opening a database, and what belongs to all of it.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs::{File, TryLockError};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use manjo_core::{Catalog, Migration};
+use manjo_core::{Catalog, Migration, Value};
 use manjo_graph::{Graph, Identity, Limits, Request, unrecorded_id};
 use manjo_store_redb::Redb;
 
@@ -54,11 +55,19 @@ impl fmt::Debug for Clock {
     }
 }
 
+/// The values for the parameters of a document, by name without `$`. `None` is a
+/// `null`, which no parameter can be.
+pub type Parameters = BTreeMap<String, Option<Value>>;
+
 /// How a database behaves (plan §9.8).
 #[derive(Clone, Debug)]
 pub struct Options {
     /// How long a write waits for its turn.
     pub writer_wait: Duration,
+    /// How long a write document may run.
+    pub write_time: Duration,
+    /// How many objects a write document may create, change, or remove.
+    pub changed_objects: usize,
     /// Where the time comes from.
     pub clock: Clock,
 }
@@ -67,6 +76,8 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             writer_wait: Duration::from_secs(5),
+            write_time: Duration::from_secs(5),
+            changed_objects: 10_000,
             clock: Clock::default(),
         }
     }

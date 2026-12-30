@@ -29,7 +29,7 @@ const FORMAT: u32 = 1;
 const INDEXED_BYTES: usize = 480;
 
 /// A node or an edge.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Element {
     /// A node.
     Node(NodeId),
@@ -464,7 +464,7 @@ impl<S: Store> Graph<S> {
             if transaction.keeps.receipts {
                 let key = Key::Receipt(request.id).encode();
                 let put = sum::put(transaction.write, &key, &receipt.encode());
-                put.map_err(Error::from)?;
+                put?;
             }
             Ok(Done::Now(receipt))
         })
@@ -751,6 +751,11 @@ impl<W: Write> Transaction<'_, W> {
     /// end as they began included. Without it, only memory is a limit.
     pub fn allow_objects(&mut self, most: usize) {
         self.most = most;
+    }
+
+    /// The epoch of the schema, as this write sees it.
+    pub fn catalog_epoch(&self) -> u64 {
+        self.schema.epoch
     }
 
     /// Whether objects of a type may have this property.
