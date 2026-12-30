@@ -1,6 +1,6 @@
 # The small agent experiment
 
-**Status: accepted by the owner on 2026-12-31. No run has been made.** Step 2 starts once step 1 is done and the owner has read the questions. Step 3 needs another yes.
+**Status: accepted by the owner on 2026-12-31. No run has been made.** Step 1 is done for ManjoDB and PostgreSQL (setups M and P2), in [`bench/agents`](../bench/agents/README.md): all 24 questions can be answered by hand in both, and plain code gives the same answers. Step 2 starts once the owner has read the [questions](../bench/agents/QUESTIONS.md). Step 3 needs another yes.
 
 **Question.** Where do AI agents get stuck when they answer impact and lineage questions with ManjoDB, and does a well-prepared PostgreSQL already get nearly everything right?
 
@@ -53,7 +53,8 @@ The questions of step 2 are not used again, because the tools may change after i
 
 - **Not as a subagent of this project's session.** That one can see the repository, with the answers in it. Each run is a new `claude -p` process in an empty folder, with its own short system prompt, no built-in tools, no settings or memory of this project, and only the server of its setup (`--tools ""`, `--mcp-config` with `--strict-mcp-config`, `--setting-sources ""`, `--no-session-persistence`; `--safe-mode` would turn off the tools too, and `--bare` needs a billed key). It uses the same subscription.
 - **Codex** runs as `codex exec` in an empty folder, with `--ignore-user-config` and `--ephemeral`. Its sandbox stops writing, but **may still let it read files on this computer**, and calls to tools may need approval. If step 1 finds no way to keep the answers out of its reach, Codex is left out.
-- **A test of the isolation comes first:** the list of tools that each program reports must hold only those of its setup.
+- **The isolation is tested in every run:** the list of tools that the program reports must hold only those of its setup, or everything stops.
+- **Long descriptions of tools are not shortened,** which the program does by default (`CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH`).
 - **Limits for each run:** 20 turns and 5 minutes. A run that passes one counts as "no answer".
 - **The order is mixed** by a fixed seed, so that no setup always comes first.
 - **Kept for each run:** every message, the number of tokens and turns, the time, the model that the program reports, the program's version, and the date. A subscription can change its model or its hidden instructions, so all runs of a step happen within a few days.
