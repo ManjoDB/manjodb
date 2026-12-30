@@ -1,6 +1,6 @@
 # The small agent experiment
 
-**Status: proposed 2026-12-31. No run has been made, and none is made before the owner accepts this plan.**
+**Status: accepted by the owner on 2026-12-31. No run has been made.** Step 2 starts once step 1 is done and the owner has read the questions. Step 3 needs another yes.
 
 **Question.** Where do AI agents get stuck when they answer impact and lineage questions with ManjoDB, and does a well-prepared PostgreSQL already get nearly everything right?
 
@@ -92,7 +92,9 @@ A program grades the final answer, which must be a list of keys, a number, or "n
 
 **After step 3** there is a table of right, silently wrong, and open for each setup and model, and a list of the places where agents got stuck. There is **no** verdict of "better". A gap of fewer than 5 of the 32 answers of a setup counts as "no difference seen".
 
-## 7. What the owner decides
+## 7. What the owner decided
+
+All three recommendations were accepted.
 
 | Question | Recommendation |
 | --- | --- |
