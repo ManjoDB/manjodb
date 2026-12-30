@@ -269,6 +269,11 @@ pub fn run(settings: &Settings) -> Report {
     report.into_inner().unwrap()
 }
 
+fn on(disk: &Recorder) -> manjo_graph::store::Result<Redb> {
+    let disk = disk.clone();
+    Redb::on(move || Ok(disk.clone()))
+}
+
 /// Cuts one store again and again. Returns whether to go on with another.
 fn one_store(
     settings: &Settings,
@@ -279,7 +284,7 @@ fn one_store(
     let seed = dice.roll(u64::from(u32::MAX));
     // The store is made in peace: a new file gets its name only when complete.
     let disk = Recorder::new(Vec::new());
-    drop(Redb::on(disk.clone()).expect("a new store opens"));
+    drop(on(&disk).expect("a new store opens"));
     let mut file = disk.0.lock().unwrap().now.clone();
     let mut state = State::default();
 
@@ -291,7 +296,7 @@ fn one_store(
         let disk = Recorder::new(file.clone());
         let until = state.commits + dice.roll(12);
         let lived = guarded(|| {
-            let store = Redb::on(disk.clone()).map_err(|error| error.to_string())?;
+            let store = on(&disk).map_err(|error| error.to_string())?;
             disk.note(Event::Open);
             let mut say = |number| {
                 disk.note(Event::Report(number));
@@ -307,7 +312,7 @@ fn one_store(
         let checked = lived.and_then(|()| {
             guarded(|| {
                 let disk = Recorder::new(cut.file.clone());
-                let store = Redb::on(disk).map_err(|error| format!("it does not open: {error}"))?;
+                let store = on(&disk).map_err(|error| format!("it does not open: {error}"))?;
                 compare(&store, seed, state.clone(), reported)
             })
         });

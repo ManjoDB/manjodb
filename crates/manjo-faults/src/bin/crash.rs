@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use manjo_faults::kill::{Settings, run};
 use manjo_faults::workload::{Mode, Work, child};
-use manjo_faults::{disk, flip, power};
+use manjo_faults::{disk, flip, full, power};
 
 const USAGE: &str = "usage: crash kill [--kills n] [--jobs n] [--seed n] \
                      [--mode honest|early|split|unflushed] [--work plain|graph] \
@@ -14,7 +14,8 @@ const USAGE: &str = "usage: crash kill [--kills n] [--jobs n] [--seed n] \
                      crash power [--cuts n] [--jobs n] [--seed n]\n       \
                      crash disk [--jobs n] [--seed n] [--folder empty-folder]\n       \
                      crash flip [--flips n] [--jobs n] [--seed n] [--killed yes] \
-                     [--verify yes] [--folder empty-folder]";
+                     [--verify yes] [--folder empty-folder]\n       \
+                     crash full --folder folder-on-a-small-disk [--rounds n] [--seed n]";
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -51,6 +52,9 @@ fn start(arguments: &[String]) -> Result<bool, String> {
     }
     if let ["disk", options @ ..] = &words[..] {
         return fail_disk(options);
+    }
+    if let ["full", options @ ..] = &words[..] {
+        return fill_disk(options);
     }
     if let ["power", options @ ..] = &words[..] {
         return cut_power(options);
@@ -157,6 +161,32 @@ fn fail_disk(options: &[&str]) -> Result<bool, String> {
     let report = disk::run(&settings)?;
     println!("{report}\n{} s", began.elapsed().as_secs());
     Ok(report.failures.is_empty())
+}
+
+fn fill_disk(options: &[&str]) -> Result<bool, String> {
+    let mut settings = full::Settings {
+        rounds: 10,
+        seed: 1,
+        folder: PathBuf::new(),
+    };
+    for option in options.chunks(2) {
+        let [name, value] = option else {
+            return Err(USAGE.to_owned());
+        };
+        let number = || value.parse().map_err(|_| USAGE);
+        match *name {
+            "--rounds" => settings.rounds = number()?,
+            "--seed" => settings.seed = number()?,
+            "--folder" => settings.folder = value.into(),
+            _ => return Err(USAGE.to_owned()),
+        }
+    }
+    // It fills the disk, so nobody should start it by chance.
+    if settings.folder.as_os_str().is_empty() {
+        return Err(USAGE.to_owned());
+    }
+    println!("{}", full::run(&settings)?);
+    Ok(true)
 }
 
 fn flip_bits(options: &[&str]) -> Result<bool, String> {

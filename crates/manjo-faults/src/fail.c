@@ -4,9 +4,11 @@
 // MANJO_FAIL_AT    the number of the call that fails, from 1; 0 for none
 // MANJO_FAIL_HOW   eio, full, or short: half of a write is done and reported
 // MANJO_FAIL_STAY  if set, all later calls fail too
+// MANJO_FAIL_END   once there is a file of this name, no call fails
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,6 +35,8 @@ static int turn(const char *call, const char *path) {
   const char *text = getenv("MANJO_FAIL_AT");
   long at = text ? atol(text) : 0;
   if (!at || now < at || (now > at && !getenv("MANJO_FAIL_STAY"))) return 0;
+  const char *ended = getenv("MANJO_FAIL_END");
+  if (ended && !access(ended, F_OK)) return 0;
   if (now == at) fprintf(stderr, "failed %s\n", call);
   const char *how = getenv("MANJO_FAIL_HOW");
   errno = how && !strcmp(how, "full") ? ENOSPC : EIO;
@@ -78,6 +82,8 @@ ssize_t write(int fd, const void *data, size_t size) { SIMPLE("write", write, fd
 ssize_t writev(int fd, const struct iovec *list, int count) { SIMPLE("write", writev, fd, list, count) }
 int fsync(int fd) { SIMPLE("flush", fsync, fd) }
 int fdatasync(int fd) { SIMPLE("flush", fdatasync, fd) }
+int fallocate(int fd, int mode, off_t from, off_t size) { SIMPLE("reserve", fallocate, fd, mode, from, size) }
+int fallocate64(int fd, int mode, off64_t from, off64_t size) { SIMPLE("reserve", fallocate64, fd, mode, from, size) }
 int ftruncate(int fd, off_t size) { SIMPLE("resize", ftruncate, fd, size) }
 int ftruncate64(int fd, off64_t size) { SIMPLE("resize", ftruncate64, fd, size) }
 

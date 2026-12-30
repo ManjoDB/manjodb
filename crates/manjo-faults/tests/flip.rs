@@ -27,6 +27,9 @@ fn damage_is_sorted_by_who_notices() {
     let report = flips(false);
     assert_eq!(report.0.values().sum::<u32>(), 40, "{report}");
     assert!(report.0.len() > 1, "{report}");
+    // redb panics on some damaged pages, and that must not end the program.
+    let ended = report.0.keys().any(|a| a.starts_with("the program"));
+    assert!(!ended, "{report}");
     // The checksums of the graph layer are for this.
     assert!(!report.0.contains_key("nobody notices"), "{report}");
 }

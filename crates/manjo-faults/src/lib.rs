@@ -5,6 +5,7 @@
 //! cargo run --release -p manjo-faults --bin crash -- power [--cuts n] [--jobs n] [--seed n]
 //! cargo run --release -p manjo-faults --bin crash -- disk [--jobs n] [--seed n] [--folder …]
 //! cargo run --release -p manjo-faults --bin crash -- flip [--flips n] [--killed yes] [--verify yes] …
+//! cargo run --release -p manjo-faults --bin crash -- full --folder on-a-small-disk [--rounds n] [--seed n]
 //! ```
 //!
 //! A kill ends a process between any two instructions. The operating system
@@ -22,6 +23,7 @@ use redb::{BackendError, StorageBackend};
 
 pub mod disk;
 pub mod flip;
+pub mod full;
 mod graph;
 pub mod kill;
 mod lazyfs;
@@ -37,9 +39,11 @@ fn open(folder: &Path) -> Result<Redb> {
 fn open_unflushed(folder: &Path) -> Result<Redb> {
     drop(open(folder)?);
     let path = folder.join("data.redb");
-    let file = std::fs::File::options().read(true).write(true).open(path);
-    let file = file.map_err(|error| Error::Io(error.to_string()))?;
-    Redb::on(Unflushed(FileBackend::new(file)))
+    Redb::on(move || {
+        let file = std::fs::File::options().read(true).write(true).open(&path);
+        let file = file.map_err(|error| Error::Io(error.to_string()))?;
+        Ok(Unflushed(FileBackend::new(file)))
+    })
 }
 
 #[derive(Debug)]

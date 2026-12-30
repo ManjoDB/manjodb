@@ -118,7 +118,7 @@ pub fn run(settings: &Settings) -> Result<Report, String> {
         Ok(match status {
             None => "the program hangs".to_owned(),
             Some(status) if status.success() => String::from_utf8_lossy(&said).trim().to_owned(),
-            Some(status) if status.code() == Some(101) => "the library panics".to_owned(),
+            Some(status) if status.code() == Some(101) => PANICS.to_owned(),
             Some(status) => format!("the program dies: {status}"),
         })
     };
@@ -149,6 +149,8 @@ pub fn run(settings: &Settings) -> Result<Report, String> {
     }
 }
 
+/// Panics are caught where the store is called, so this must not happen.
+pub const PANICS: &str = "the program ends in a panic";
 const HARMLESS: &str = "nothing changed that is in use";
 
 /// What a child does: makes the store, or looks at a damaged one.

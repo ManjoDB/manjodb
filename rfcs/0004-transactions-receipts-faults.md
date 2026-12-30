@@ -1,6 +1,6 @@
 # RFC-0004: Transactions, receipts, and the fault model
 
-**Date:** 2026-12-13. **Status:** accepted 2026-12-13. **Milestone:** M0 (M0.4 in [`ManjoDB-Core-Plan.md`](../ManjoDB-Core-Plan.md)).
+**Date:** 2026-12-13. **Status:** accepted 2026-12-13; §9 amended 2026-12-30 (M4, T1). **Milestone:** M0 (M0.4 in [`ManjoDB-Core-Plan.md`](../ManjoDB-Core-Plan.md)).
 **Builds on:** plan §10.2, §11, §13.5, §13.6, and §22 ([`ManjoDB-Grand-Plan.md`](../ManjoDB-Grand-Plan.md)), [RFC-0001](0001-model-ids-values-encodings.md), [RFC-0002](0002-mql-v0-1.md), and [RFC-0003](0003-schema-document-and-catalog.md).
 
 ## 1. Motivation and scope
@@ -114,9 +114,13 @@ Its response is a receipt marked `dry_run: true`, `commit_outcome: not_committed
 | Process crash at any instruction | Committed writes survive; others are absent; invariants I1–I8 hold | None; the client asks (§6) | `crash-random`: kill at random points, restart, check |
 | OS crash or power loss | The same, if the device honors flushes and the filesystem is supported | None; as above | `power-loss`: drop un-fsynced data, check |
 | Flush error | **Fail-stop:** writes refused until restart. A failed flush is never retried. Reads serve only snapshots known committed, and are refused if the substrate cannot ensure that | `storage`, `commit_outcome: unknown` | `fsync-fault`: inject at each flush |
-| Disk full before the commit call | The write aborts; reads continue | `storage_full`, `not_committed` | `enospc`: inject at each write |
-| Any other error from the commit call, disk full included | Treated as a flush error, unless S1 shows that the substrate wrote nothing | `storage`, `unknown` | `commit-error`: inject per substrate |
-| Media corruption | Detected where checksums exist; never decoded as data | `corrupt` | `bit-flip`: on copies, then `check` |
+| Disk full, and the substrate wrote no commit | The write aborts; reads continue; writes continue once there is space, without a restart. An older snapshot may hold them up | `storage_full`, `not_committed`; `writer_busy` while a snapshot holds writes up | `enospc`: inject at each write |
+| Any other error from the commit call, disk full included | Treated as a flush error, unless it is certain that the substrate wrote nothing | `storage`, `unknown` | `commit-error`: inject per substrate |
+| Media corruption | Detected where checksums exist; never decoded as data. A panic of the substrate does not end the program: it is reported as damage, and writes are refused until restart | `corrupt`; `storage`, `unknown` if it fell into the commit | `bit-flip`: on copies, then `check` |
+
+**"Until restart" means until the program opens the database again.** It need not end.
+
+**A full disk must show itself before the commit.** Linux lets a file grow without having space for it, and then fails in the middle of a commit, where nobody can say whether the write happened. So the engine reserves the space whenever the file grows. Where a file system cannot do that, a full disk may still be reported as `storage`, `unknown`.
 
 Each test verifies that every acknowledged request ID is committed with the receipt the client saw. M3.4 builds the harness and first shows that it catches a deliberately broken commit.
 
@@ -174,5 +178,5 @@ The fingerprint scheme byte and the record version bytes allow change. Receipts 
 | Question | Settled by |
 | --- | --- |
 | After a restore, `commit_seq` values are used again for different commits. Does a restored database need a timeline number? | The backup RFC, before M5 |
-| Does the substrate's commit error tell "nothing written" apart from "unknown"? | S1 |
+| Does the substrate's commit error tell "nothing written" apart from "unknown"? | Settled in M4 (T1): redb's does not. The adapter watches the file instead: before the header is written, nothing is committed |
 | Are 24 hours right for both windows? | S3, pilots |

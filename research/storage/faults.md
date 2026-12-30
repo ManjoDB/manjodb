@@ -11,7 +11,7 @@ Results of M3 tasks T4, T6, and T7, December 2026. redb 5.0.1 and LMDB 0.9.70, t
 | Process killed | Nothing lost: 1,500 kills on Windows, 1,500 on Linux | The same |
 | Power cut | Nothing lost: 1,000 cuts on LazyFS, 5,400 simulated | Nothing lost: 1,000 cuts on LazyFS |
 | Failed flush | The commit is uncertain, or refused if it came earlier. No more writes until reopened. Reads show the last commit, or fail | The commit is uncertain. No more reads or writes until reopened |
-| Disk full before the commit | The write is refused and reads go on, but **no more writes until reopened** | Cannot happen: LMDB writes only while committing. Its own size limit is refused cleanly, and writes go on |
+| Disk full before the commit | The write is refused, but **no more writes until reopened**, and no reads of what is not in memory. Solved since; see [below](#in-a-program-that-goes-on-running) | Cannot happen: LMDB writes only while committing. Its own size limit is refused cleanly, and writes go on |
 | Any other error while committing | As a failed flush | As a failed flush |
 | Damaged bytes | Mostly **not noticed** by reads. All noticed by a full check, which also runs when opening after a crash | Mostly **not noticed**, and some crash the program |
 
@@ -28,12 +28,34 @@ One bit was flipped in each of 2,000 copies of a small graph, always in a byte t
 | ManjoDB's decoders notice | 72 | 0 | 0 | 61 |
 | Read as good, `check` notices | 739 | 0 | 0 | 498 |
 | **Read as good, nobody notices** | 899 | 0 | 0 | 604 |
-| The library panics or the program dies | 19 | 0 | 0 | 4 |
+| The library panics or the program dies (none since M4) | 19 | 0 | 0 | 4 |
 | **The last commit is gone**, the rest is whole | 0 | 0 | 130 | 0 |
 
 - "Nobody notices" is damage to what cannot be worked out again from other data, such as receipts and the details of log entries.
 - After a crash, redb takes damage in its newest commit for an unfinished one, and goes back to the commit before. It does not say so. LMDB was not tested after a crash.
 - The share of harmless flips depends on how much old data a file still holds. It says nothing about quality.
+
+## In a program that goes on running
+
+Added 2026-12-30 (M4, T1). The tests above end by opening the store again. A program cannot stop for that, so the redb adapter now deals with it, and the same tests run through it in one process.
+
+**A disk that is really full.** `crash full` fills a disk of 100 MB, reads, frees the space, and writes again.
+
+| | Full before a commit | Reads while full | Writes once there is space |
+| --- | --- | --- | --- |
+| With the adapter, but not reserving space, on ext4 | 0 of 3: each commit "may have happened" | Not tested | None until reopened |
+| With the adapter, on ext4 | 10 of 10 | 10 of 10 | 10 of 10; in 2 or 3, an old snapshot had to go first |
+| With the adapter, on tmpfs | 10 of 10 | 10 of 10 | 10 of 10; in 2 or 3, an old snapshot had to go first |
+
+- **Why it must reserve.** Linux lets a file grow without having space for it. The disk then turns out to be full in the middle of a commit. The adapter reserves the space when the file grows.
+- **M3 was wrong about reads.** It reported that reads go on after a full disk. By its source code, redb then refuses every read that needs the disk; the test database was small enough to be all in memory.
+- **The price:** redb doubles a small file when it grows, and the disk now really gives that space away. A database can therefore take up to twice the space of its data, as it always did on Windows, and it counts a disk as full earlier.
+
+**Every disk call made to fail** in each of six ways, on Linux: 1,956 failed calls, and the store did nothing wrong. When space could not be reserved, or the file could not grow, the same process went on afterwards. If the disk fails at a write that had its space, the result is uncertain, as before.
+
+**One bit flipped** in each of 2,000 copies: **no program ended.** What used to be a panic is now reported as damage, and writes stop.
+
+**Not tested:** a full disk on Windows and macOS with a real disk. On Windows the same path is tested with simulated storage. macOS reserves nothing, so there a full disk can still stop writes until the program opens the store again. xfs and btrfs were not at hand.
 
 ## Answer to the open question of RFC-0001
 

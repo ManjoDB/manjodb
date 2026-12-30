@@ -339,6 +339,7 @@ version = "0.0.0"
 dependencies = [
  "manjo-graph",
  "redb",
+ "rustix",
 ]
 
 [[package]]
