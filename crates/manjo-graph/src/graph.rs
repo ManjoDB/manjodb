@@ -59,11 +59,25 @@ pub enum Error {
     NotUnique {
         /// The property.
         property: CatalogId,
-        /// One of the nodes.
+        /// The one of them that this write touched first.
         node: NodeId,
     },
-    /// An indexed value is too long.
+    /// A value has another kind than its property.
+    WrongKind {
+        /// The property.
+        property: CatalogId,
+    },
+    /// An object lacks a required property.
+    Missing {
+        /// The property.
+        property: CatalogId,
+        /// The object.
+        element: Element,
+    },
+    /// A text is too long, or too long to be indexed.
     TooLong,
+    /// An object has more properties than a record can hold.
+    TooMany,
     /// The request ID was used for something else.
     Conflict,
     /// There are no IDs left.
@@ -88,7 +102,21 @@ impl fmt::Display for Error {
                     "node {node} repeats a value of unique property {property}"
                 )
             }
-            Self::TooLong => write!(f, "an indexed value takes over {INDEXED_BYTES} bytes"),
+            Self::WrongKind { property } => {
+                write!(f, "property {} has another kind", property.get())
+            }
+            Self::Missing { property, element } => {
+                write!(
+                    f,
+                    "{element} lacks the required property {}",
+                    property.get()
+                )
+            }
+            Self::TooLong => write!(
+                f,
+                "a text takes over 64 KiB, or over {INDEXED_BYTES} bytes in an index"
+            ),
+            Self::TooMany => f.write_str("an object has at most 65,535 properties"),
             Self::Conflict => f.write_str("this request ID was used for another request"),
             Self::Exhausted => f.write_str("there are no IDs left"),
             Self::TooMuch => {
@@ -375,8 +403,9 @@ impl<S: Store> Graph<S> {
                 write,
                 limit: self.limit,
                 keeps: self.keeps,
+                changed: BTreeMap::new(),
+                step: 0,
                 touched: BTreeMap::new(),
-                unique: BTreeSet::new(),
             };
             let body = work(&mut transaction)?;
             transaction.commit(request, body)
@@ -516,6 +545,14 @@ impl<R: Read> Snapshot<R> {
     }
 }
 
+/// The count of an object's properties has 16 bits.
+fn few(properties: &Properties) -> Result {
+    match u16::try_from(properties.len()) {
+        Ok(_) => Ok(()),
+        Err(_) => Err(Error::TooMany),
+    }
+}
+
 /// One write. Every change keeps the derived entries in step with the records.
 pub struct Transaction<'a, W> {
     write: &'a mut W,
@@ -525,9 +562,11 @@ pub struct Transaction<'a, W> {
     next_node: u64,
     next_edge: u64,
     /// The record of each changed object before the first change, by key.
-    touched: BTreeMap<Vec<u8>, Option<Vec<u8>>>,
-    /// The values given to unique properties, to be checked at the end.
-    unique: BTreeSet<(CatalogId, Vec<u8>)>,
+    changed: BTreeMap<Vec<u8>, Option<Vec<u8>>>,
+    step: usize,
+    /// Which step first gave an object its properties, or some of them, and the
+    /// type of the object. These are checked at the end.
+    touched: BTreeMap<Element, (usize, CatalogId)>,
 }
 
 impl<W: Write> Transaction<'_, W> {
@@ -538,6 +577,25 @@ impl<W: Write> Transaction<'_, W> {
     /// Any error of the store, or [`Error::Corrupt`].
     pub fn node(&self, id: NodeId) -> Result<Option<NodeRecord>> {
         node(self.write, id)
+    }
+
+    /// Says that what follows belongs to another step. If several rules are broken
+    /// in the end, the object of the earliest step is the one reported.
+    pub fn next_step(&mut self) {
+        self.step += 1;
+    }
+
+    fn touch(&mut self, element: Element, type_id: CatalogId) {
+        self.touched.entry(element).or_insert((self.step, type_id));
+    }
+
+    /// Whether the properties of a new object are allowed, one by one.
+    fn allowed(&self, type_id: CatalogId, properties: &Properties) -> Result {
+        let demands = self.schema.rules.types.get(&type_id);
+        let demands = demands.ok_or(Error::NotAllowed)?;
+        let mut all = properties.iter();
+        all.try_for_each(|(key, value)| demands.allows(key, value))?;
+        few(properties)
     }
 
     /// The schema, as this write sees it.
@@ -586,11 +644,13 @@ impl<W: Write> Transaction<'_, W> {
     ///
     /// # Errors
     ///
-    /// [`Error::NotAllowed`] for an unknown type, and [`Error::TooLong`].
+    /// [`Error::NotAllowed`] for an unknown type, or a property it does not have,
+    /// [`Error::WrongKind`], [`Error::TooLong`], and [`Error::TooMany`].
     pub fn add_node(&mut self, type_id: CatalogId, properties: Properties) -> Result<NodeId> {
         if !self.schema.rules.nodes.contains_key(&type_id) {
             return Err(Error::NotAllowed);
         }
+        self.allowed(type_id, &properties)?;
         let id = NodeId::new(self.next_node).ok_or(Error::Exhausted)?;
         let record = NodeRecord {
             type_id,
@@ -600,6 +660,7 @@ impl<W: Write> Transaction<'_, W> {
         self.next_node += 1;
         let member = Key::Member { type_id, node: id };
         sum::put(self.write, &member.encode(), EMPTY)?;
+        self.touch(Element::Node(id), type_id);
         Ok(id)
     }
 
@@ -608,7 +669,8 @@ impl<W: Write> Transaction<'_, W> {
     /// # Errors
     ///
     /// [`Error::NotFound`] for a node that is not there, and
-    /// [`Error::NotAllowed`] for types the schema does not join.
+    /// [`Error::NotAllowed`] for types the schema does not join. For its
+    /// properties, as for [`Self::add_node`].
     pub fn add_edge(
         &mut self,
         type_id: CatalogId,
@@ -624,6 +686,7 @@ impl<W: Write> Transaction<'_, W> {
         if !self.schema.rules.allows(type_id, source, target) {
             return Err(Error::NotAllowed);
         }
+        self.allowed(type_id, &properties)?;
         let id = EdgeId::new(self.next_edge).ok_or(Error::Exhausted)?;
         let record = EdgeRecord {
             type_id,
@@ -636,6 +699,7 @@ impl<W: Write> Transaction<'_, W> {
         for (side, neighbor) in sides(&record) {
             ends::add(self.write, side, id, neighbor)?;
         }
+        self.touch(Element::Edge(id), type_id);
         Ok(id)
     }
 
@@ -643,25 +707,39 @@ impl<W: Write> Transaction<'_, W> {
     ///
     /// # Errors
     ///
-    /// [`Error::NotFound`], and [`Error::TooLong`].
+    /// [`Error::NotFound`]. Otherwise as for [`Self::add_node`].
     pub fn set(&mut self, element: Element, key: PropertyKey, value: Option<Value>) -> Result {
-        let change = |properties: &mut Properties| match value {
-            Some(value) => drop(properties.insert(key, value)),
-            None => drop(properties.remove(&key)),
+        let schema = Arc::clone(&self.schema);
+        let change = |type_id: CatalogId, properties: &mut Properties| {
+            let demands = schema.rules.types.get(&type_id);
+            let demands = demands.ok_or(Error::NotAllowed)?;
+            match value {
+                Some(value) => {
+                    demands.allows(&key, &value)?;
+                    properties.insert(key, value);
+                }
+                None if demands.has(&key) => drop(properties.remove(&key)),
+                None => return Err(Error::NotAllowed),
+            }
+            few(properties)
         };
-        match element {
+        let type_id = match element {
             Element::Node(id) => {
                 let before = node(self.write, id)?.ok_or(Error::NotFound(element))?;
                 let mut after = before.clone();
-                change(&mut after.properties);
-                self.save_node(id, Some(&before), &after)
+                change(before.type_id, &mut after.properties)?;
+                self.save_node(id, Some(&before), &after)?;
+                before.type_id
             }
             Element::Edge(id) => {
                 let mut record = edge(self.write, id)?.ok_or(Error::NotFound(element))?;
-                change(&mut record.properties);
-                self.save(Key::Edge(id), Some(&record.encode()))
+                change(record.type_id, &mut record.properties)?;
+                self.save(Key::Edge(id), Some(&record.encode()))?;
+                record.type_id
             }
-        }
+        };
+        self.touch(element, type_id);
+        Ok(())
     }
 
     /// Removes an edge.
@@ -738,9 +816,6 @@ impl<W: Write> Transaction<'_, W> {
         }
         for entry in new.iter().filter(|entry| !old.contains(entry)) {
             sum::put(self.write, &key(entry), EMPTY)?;
-            if entry.2 {
-                self.unique.insert((entry.0, entry.1.clone()));
-            }
         }
         self.save(Key::Node(id), Some(&after.encode()))
     }
@@ -748,9 +823,9 @@ impl<W: Write> Transaction<'_, W> {
     /// Stores or removes a record, and remembers what it was.
     fn save(&mut self, key: Key, value: Option<&[u8]>) -> Result {
         let key = key.encode();
-        if !self.touched.contains_key(&key) {
+        if !self.changed.contains_key(&key) {
             let before = sum::get(self.write, &key)?.map(|bytes| bytes.as_ref().to_vec());
-            self.touched.insert(key.clone(), before);
+            self.changed.insert(key.clone(), before);
         }
         match value {
             Some(value) => sum::put(self.write, &key, value)?,
@@ -759,24 +834,58 @@ impl<W: Write> Transaction<'_, W> {
         Ok(())
     }
 
-    /// Finishes the write. Also returns the schema, if this changed it.
-    fn commit(self, request: &Request, body: Vec<u8>) -> Result<(Receipt, Option<Arc<Schema>>)> {
-        for (index, value) in &self.unique {
-            let mut nodes = holders(self.write, *index, value)?;
-            let _first = nodes.next().transpose()?;
-            if let Some(node) = nodes.next().transpose()? {
-                // The write itself may have dropped the index since.
-                if let Some(on) = self.schema.rules.indexes.get(index) {
-                    let property = on.property;
-                    return Err(Error::NotUnique { property, node });
+    /// Required properties and unique values. Of several failures, the one of the
+    /// earliest step is reported; then nodes before edges, by ID; then required
+    /// before unique; then by the ID of the property (RFC-0002 §6).
+    fn check_touched(&self) -> Result {
+        let types = &self.schema.rules.types;
+        let mut touched: Vec<_> = self.touched.iter().collect();
+        touched.sort_unstable_by_key(|&(element, (step, _))| (step, element));
+        for (&element, (_, type_id)) in touched {
+            let Some(demands) = types.get(type_id).filter(|demands| demands.deferred) else {
+                continue;
+            };
+            let properties = match element {
+                Element::Node(id) => node(self.write, id)?.map(|record| record.properties),
+                Element::Edge(id) => edge(self.write, id)?.map(|record| record.properties),
+            };
+            // It may be gone again.
+            let Some(properties) = properties else {
+                continue;
+            };
+            let value = |property: CatalogId| properties.get(&PropertyKey::Declared(property));
+            for (&property, declared) in &demands.declared {
+                if declared.required && value(property).is_none() {
+                    return Err(Error::Missing { property, element });
+                }
+            }
+            let Element::Node(id) = element else {
+                continue;
+            };
+            for (&property, declared) in &demands.declared {
+                let (Some(index), Some(value)) = (declared.unique, value(property)) else {
+                    continue;
+                };
+                let mut ordered = Vec::new();
+                encode_ordered(value, &mut ordered);
+                for holder in holders(self.write, index, &ordered)? {
+                    if holder? != id {
+                        return Err(Error::NotUnique { property, node: id });
+                    }
                 }
             }
         }
+        Ok(())
+    }
+
+    /// Finishes the write. Also returns the schema, if this changed it.
+    fn commit(self, request: &Request, body: Vec<u8>) -> Result<(Receipt, Option<Arc<Schema>>)> {
+        self.check_touched()?;
         // An object that ends as it began has not changed, and one that did not
         // outlive the write was never there.
         let mut changes = Vec::new();
         let mut size = LogEntry::header(&request.principal);
-        for (key, before) in self.touched {
+        for (key, before) in self.changed {
             let value = sum::get(self.write, &key)?.map(|bytes| bytes.as_ref().to_vec());
             if value != before {
                 let key = Key::decode(&key).map_err(damaged("a key"))?;

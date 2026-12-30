@@ -6,9 +6,10 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use manjo_core::{Catalog, CatalogId, EdgeId, NodeId};
+use manjo_core::{Catalog, CatalogId, EdgeId, NodeId, Value};
 use manjo_graph::layout::{
-    Direction, EdgeRecord, Key, LogChange, LogEntry, NodeRecord, Properties, Receipt, State,
+    Direction, EdgeRecord, Key, LogChange, LogEntry, NodeRecord, Properties, PropertyKey, Receipt,
+    State,
 };
 use manjo_graph::store::{Store, Write};
 use manjo_graph::{Graph, Request, sum};
@@ -41,11 +42,26 @@ fn body() -> Vec<u8> {
 struct Types {
     item: CatalogId,
     link: CatalogId,
+    key: CatalogId,
+    size: CatalogId,
+}
+
+impl Types {
+    fn key(self) -> PropertyKey {
+        PropertyKey::Declared(self.key)
+    }
+
+    fn size(self) -> PropertyKey {
+        PropertyKey::Declared(self.size)
+    }
 }
 
 fn types(catalog: &Catalog) -> Result<Types> {
+    let item = catalog.node_type("Item").ok_or("no Item")?;
     Ok(Types {
-        item: catalog.node_type("Item").ok_or("no Item")?.id,
+        key: item.properties["key"].id,
+        size: item.properties["size"].id,
+        item: item.id,
         link: catalog.relationship_type("LINK").ok_or("no LINK")?.id,
     })
 }
@@ -53,8 +69,15 @@ fn types(catalog: &Catalog) -> Result<Types> {
 /// Commits one node with two edges, as gates S8 and S9 say.
 fn commit<S: Store>(graph: &Graph<S>, types: Types, dice: &mut Dice, nodes: u64) -> Result<()> {
     let ends = [(); 2].map(|()| NodeId::new(1 + dice.roll(nodes)).expect("it is not 0"));
-    graph.write(&request(dice), |tx| {
-        let node = tx.add_node(types.item, Properties::new())?;
+    // An item needs a key, which is unique, and a size.
+    let request = request(dice);
+    let n = u128::from_be_bytes(request.id);
+    let item = Properties::from([
+        (types.key(), Value::String(format!("new-{n:x}"))),
+        (types.size(), Value::Int(1)),
+    ]);
+    graph.write(&request, |tx| {
+        let node = tx.add_node(types.item, item)?;
         for end in ends {
             tx.add_edge(types.link, node, end, Properties::new())?;
         }

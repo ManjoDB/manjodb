@@ -87,6 +87,8 @@ One ordered keyspace. The first key byte selects the family.
 | Declared property | `00`, `u32` property ID, value tag, payload | First, by property ID |
 | Undeclared property (types with `undeclared: "allow"`) | `01`, name, value tag, payload | After all declared, by name bytes |
 
+The count has 16 bits, so an object has at most 65,535 properties. A write that would exceed it fails. A property that the type declares is never stored as an undeclared one.
+
 Declared properties are stored by ID, so renaming one changes only the catalog. Declaring a property that already exists undeclared is a validating migration that rewrites the records that hold it.
 
 ### 6.1 Metadata
@@ -222,6 +224,7 @@ Ordered values: Int −1 is `7f ff ff ff ff ff ff ff`; Float −1.5 is `40 07 ff
 | Counter exhausted | The write fails; nothing is stored |
 | Indexed value over 480 bytes | The write fails with `value_too_long_for_index` |
 | A log entry over 256 MiB | The write fails with `budget_exceeded`; nothing is stored |
+| An object with over 65,535 properties | The same |
 | `format` unknown to the binary | The database is not opened |
 
 ## 10. Compatibility
@@ -265,3 +268,4 @@ For `manjo-core` (M1.1) and `manjo-graph` (M3.3):
 - **2026-12-29, what may still be added.** The owner allows the additions of task T2 in the [M4 plan](m4-implementation-plan.md) before `format` becomes 1: a timeline ID for a restored database, an ID for each index in the catalog, and a limit on the size of a migration's log entry. How nodes, edges, properties, and values are stored does not change.
 - **2026-12-30, the additions of task T2** (accepted by the owner the same day). A timeline ID (§6.1), a clear rule for index IDs (§6.2), and a limit of 256 MiB on a log entry (§6.4), after measuring [what large migrations cost](../research/storage/entries.md). With these, the list of what may still be added is done. From `format` 1 on, any change to the bytes needs a new `format`.
 - **2026-12-30, `format` is 1** (M4, T3): the schema is stored. The rule for index IDs in §6.2 is corrected. It had said that an index keeps its ID when it becomes unique, but RFC-0003 has no step that changes an index.
+- **2026-12-30, two consequences written down** (M4, T4), with no change to the bytes: how many properties an object can have (§6), and that a declared property is never stored as undeclared.

@@ -11,12 +11,12 @@ use std::path::Path;
 use std::time::Instant;
 
 use manjo_core::{Catalog, CatalogId, NodeId, Value};
-use manjo_graph::layout::{Direction, Properties, PropertyKey};
+use manjo_graph::layout::{Direction, PropertyKey};
 use manjo_graph::store::{Read, Store};
 use manjo_graph::{Graph, Request, Snapshot};
 use serde_json::{Value as Json, json};
 
-use crate::place::{Dice, Job, Kind, Place, Result, graph, open};
+use crate::place::{Dice, Job, Kind, Place, Result, graph, open, required};
 use crate::shapes::Shapes;
 
 /// What to run.
@@ -314,11 +314,14 @@ impl Measure<'_> {
                 principal: "lab".to_owned(),
                 time: 0,
             };
+            let n = u64::try_from(run % (1 << 40))? + u64::try_from(number)?;
+            let of_node = required(&self.catalog, *from, n);
+            let of_edge = required(&self.catalog, *edge_type, n);
             let began = Instant::now();
             graph.write(&request, |tx| {
-                let node = tx.add_node(*from, Properties::new())?;
+                let node = tx.add_node(*from, of_node)?;
                 for _ in 0..2 {
-                    tx.add_edge(*edge_type, node, *to, Properties::new())?;
+                    tx.add_edge(*edge_type, node, *to, of_edge.clone())?;
                 }
                 Ok(Vec::new())
             })?;
@@ -489,6 +492,8 @@ fn versions() -> Json {
 
 #[cfg(test)]
 mod tests {
+    use manjo_graph::layout::Properties;
+
     use super::*;
 
     #[test]
