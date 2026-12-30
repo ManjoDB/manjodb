@@ -137,7 +137,7 @@ flowchart LR
 | --- | --- | --- |
 | The engine and `manjo-ref` share a wrong idea | The comparison always passes, and a person disagrees | The corpus, whose answers were worked out by hand. A change to shared code needs a new corpus case |
 | Damage right after a crash makes redb go back one commit without saying so (152 of 2,000 flips) | Only a client that remembers its receipt could tell | State it in the fault model. The request lookup of T14 lets a client find out |
-| Reopening after a full disk reads the whole file, and everyone waits | Long waits in a large database, right after a full disk | Rare since T1: only if the space ran out during a commit. Measure it with the large dataset in T7 |
+| Reopening after a full disk reads the whole file, and everyone waits | Long waits in a large database, right after a full disk | Rare since T1: only if the space ran out during a commit. [Measured in T7](../research/storage/faults.md#in-a-program-that-goes-on-running): 2.6 GB take 3 to 6 s if the file is in memory, and about 36 s if not. The same holds for the first start after a crash. redb's quick repair would avoid it, but makes commits slower and skips the check of all data after a crash. **Not decided;** measure what it costs a commit first |
 | Write amplification: about 100 KB for a small write | Disk use or wear in practice | Known since M3. Batching several writes into one flush is a later experiment (plan §11.1) |
 | Migrations of large databases hold the only writer | Long waits for `writer_busy` | The budgets of T6. No background migration in v0.1 |
 
