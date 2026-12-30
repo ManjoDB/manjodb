@@ -32,7 +32,7 @@ Found while preparing this plan. T2 settles those that touch the stored bytes.
 | --- | --- | --- |
 | RFC-0001 §6.2 gives an index an ID of its own. The catalog in `manjo-core` does not | Follow the RFC. Dropping and making an index again then never meets old entries | T2, T3 |
 | After a restore, `commit_seq` values are used again for other commits (RFC-0004 §15) | *Decided (§7).* Store a random 16-byte **timeline** ID, new after each restore, beside the database UUID. Cheap now, and a layout change later | T2 |
-| A migration can rewrite millions of objects, and its log entry is one value (RFC-0001 §13) | Measure entries of 10⁴ to 10⁶ changes, then set a limit on the objects one migration may change. Splitting an entry would break "one entry, one transaction" | T2 |
+| A migration can rewrite millions of objects, and its log entry is one value (RFC-0001 §13) | *Done.* An entry holds at most 256 MiB, and a migration changes at most 1,000,000 objects by default. Splitting an entry would break "one entry, one transaction" | T2 |
 | After a full disk, redb refuses every write until the file is reopened, and every read of what it does not hold in memory. RFC-0004 §9 promises that reads go on | *Done.* The adapter reserves space when the file grows, and gives the write up before redb meets an error. Only if the space runs out while redb commits does the store reopen the file by itself, once older snapshots are gone | T1 |
 | redb panics on some damaged pages (16 to 19 in 2,000 flips) | *Done.* Caught where redb is called: the answer is `corrupt`, and writes stop | T1 |
 | Plan §10.5 lists stored statistics. Experiment S2 found counting blocks quick enough | Store none in M4. Early refusal of a hub counts its blocks. `explain` shows what it does not know as absent, never as zero | T11, T12 |
@@ -50,7 +50,7 @@ Found while preparing this plan. T2 settles those that touch the stored bytes.
   - a panic inside redb becomes `corrupt`, and stops writes.
 
   *Done when* the disk-error and bit-flip suites of `manjo-faults` pass through this layer without restarting the process. The full-disk test frees some space and then writes. No flip ends the program.
-- [ ] **T2. Settle the stored bytes.** Amend RFC-0001 with the first three rows of §2, each with byte examples. RFC-0001 §14 froze the layout at G-STORAGE, and these are the last additions before `format` 1, which no database has yet. After T3, any change to the bytes needs a new `format`. *Done when* the amendment is accepted by the owner, and the cost of a large log entry is recorded in `research/storage/`.
+- [x] **T2. Settle the stored bytes.** *Done 2026-12-30; [results](../research/storage/entries.md). The owner accepted the amendment.* Amend RFC-0001 with the first three rows of §2, each with byte examples. RFC-0001 §14 froze the layout at G-STORAGE, and these are the last additions before `format` 1, which no database has yet. After T3, any change to the bytes needs a new `format`. *Done when* the amendment is accepted by the owner, and the cost of a large log entry is recorded in `research/storage/`.
 
 ### Wave 4b: catalog
 
