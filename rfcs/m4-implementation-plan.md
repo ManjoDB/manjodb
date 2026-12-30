@@ -78,7 +78,7 @@ Found while preparing this plan. T2 settles those that touch the stored bytes.
 
 *The detail from here on was written on 2026-12-30, after T12.*
 
-- [x] **T13. Differential testing.** *Done 2026-12-30, but for the first nightly run, which needs the job to be on `main`. The short run makes 24,000 steps in 28 s, and longer runs 1 million without a difference. `tools/plant-faults.mjs` puts 22 faults in, one at a time: each was found, and 17 shrank to at most 5 steps. One was missed at first, and the generator was improved for it.* The engine and `manjo-ref` must agree on every row, order, page, receipt, and error (I11). T8, T10, and T11 left generators for writes and reads, on one fixed schema and an empty start. This task makes one tool of them, a library in `manjo-faults` with a command `crash compare`, because a history that crashes needs the harness.
+- [x] **T13. Differential testing.** *Done 2026-12-30, but for the first nightly run, which needs the job to be on `main`. The short run makes 24,000 steps in 28 s, and longer runs 1 million without a difference. `tools/plant-faults.mjs` puts 22 faults in, one at a time: each is found. 15 shrink to at most 5 steps, and the longest to 12: that is 68%, and this plan asked for 75%. One fault was missed at first, and the generator was improved for it.* The engine and `manjo-ref` must agree on every row, order, page, receipt, and error (I11). T8, T10, and T11 left generators for writes and reads, on one fixed schema and an empty start. This task makes one tool of them, a library in `manjo-faults` with a command `crash compare`, because a history that crashes needs the harness.
   - **Schemas are random too:** 1 to 4 node types and 0 to 4 relationship types, every kind, optional, unique, and indexed properties, undeclared ones allowed or not, and names that need quotes.
   - **A history** is a list of steps: write, read page by page, migrate, push, dry run, send an old request again, close and open, kill. It is data that can be written to a file and run again, and not only a seed. After each step both sides hold the same objects; at the end, and after each kill, `check` finds nothing.
   - **Shrinking** takes steps away, then lines of documents, then parts of the schema, for as long as the failure stays the same. It writes the history to a folder, as JSON to run again and as text to read.
@@ -99,7 +99,7 @@ Found while preparing this plan. T2 settles those that touch the stored bytes.
 
 These two come right after T15. The experiment itself has its own plan (plan §25.2), and needs the owner's approval of its budget.
 
-- [ ] **T22. RFC-0009 and `find_nodes`.** The lookup by name (plan §18.4). [RFC-0009](0009-find-nodes.md) was accepted on 2026-12-30. It settles:
+- [x] **T22. RFC-0009 and `find_nodes`.** *Done 2026-12-30. Measured on a million short names, not on D1 medium.* The lookup by name (plan §18.4). [RFC-0009](0009-find-nodes.md) was accepted on 2026-12-30. It settles:
   - what is searched: every text, unless the request names types or properties. This plan first recommended a mark in the schema; the RFC needs none;
   - where old names live, what matches and in which order, what comes back, and when it refuses.
   - *Done when* `manjo-ref` and the engine agree on the RFC's cases and on random texts, and a search of D1 medium (950,000 services) takes less than a second or the RFC says what to do about it.

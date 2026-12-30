@@ -3,6 +3,7 @@
 //! does no I/O and uses no threads.
 
 mod database;
+mod find;
 mod load;
 mod migrate;
 mod page;

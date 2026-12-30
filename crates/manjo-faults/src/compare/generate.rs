@@ -148,29 +148,30 @@ impl Maker {
             given: BTreeMap::new(),
         };
         match document.dice.roll(100) {
-            0..46 => self.write(&mut document),
-            46..52 => {
+            0..44 => self.write(&mut document),
+            44..50 => {
                 let mut step = self.write(&mut document);
                 step["do"] = json!("cut");
                 step["at"] = json!(document.dice.roll(1001));
                 step["seed"] = json!(document.dice.roll(1 << 32));
                 step
             }
-            52..56 => {
+            50..54 => {
                 let mql = document.write();
                 json!({"do": "dry", "mql": mql, "params": document.given})
             }
-            56..80 => {
+            54..78 => {
                 self.queries += 1;
                 let mql = document.read();
                 let take = document.dice.pick(&[1, 2, 3, 7, 1000]);
                 json!({"do": "read", "key": self.queries, "mql": mql, "take": take,
                        "params": document.given})
             }
-            80..88 if !now.queries.is_empty() => {
+            78..86 if !now.queries.is_empty() => {
                 json!({"do": "next", "key": dice.pick(&now.queries)})
             }
-            88..93 if document.join().is_some() => document.path(),
+            86..89 => document.find(),
+            89..93 if document.join().is_some() => document.path(),
             93..97 => json!({"do": "migrate", "steps": migration(dice, catalog)}),
             97 => json!({"do": "push", "schema": schema(dice), "accept": dice.chance(2)}),
             98.. => json!({"do": "reopen"}),
@@ -314,6 +315,14 @@ impl Document<'_> {
             Kind::Boolean => json!(self.dice.chance(2)),
             Kind::String if self.dice.chance(120) => json!("x".repeat(65_537)),
             Kind::String if self.dice.chance(40) => json!("x".repeat(500)),
+            Kind::String if self.dice.chance(4) => json!(self.dice.pick(&[
+                "Pay-ment",
+                "payment old\nOld Name",
+                "a pay ment",
+                "PAY",
+                "x é 9",
+                "repayments",
+            ])),
             Kind::String => json!(self.dice.pick(&["a", "b", "c", "d\"\n", "é", "", "a\0"])),
         };
         let long = value
@@ -691,6 +700,30 @@ impl Document<'_> {
 }
 
 impl Document<'_> {
+    /// A request for `find_nodes`: words of texts that are there, more or less.
+    fn find(&mut self) -> Json {
+        let words = [
+            "a", "b", "U1", "u", "pay-ment", "Pay", "MENT", "é", "É", "old name", "9", "x",
+        ];
+        let count = self.dice.pick(&[1, 1, 1, 1, 2, 3]);
+        let words: Vec<&str> = (0..count).map(|_| self.dice.pick(&words)).collect();
+        let text = words.join(self.dice.pick(&[" ", "-", "  ", "."]));
+        let mut request = json!({"text": text, "limit": 1 + self.dice.roll(8)});
+        if self.dice.chance(3)
+            && let Some(of) = self.node_type()
+        {
+            let names = match self.dice.chance(2) {
+                true => json!([]),
+                false => json!([self.name_of(&of, false)]),
+            };
+            request["in"] = json!({of: names});
+        }
+        if self.dice.chance(40) {
+            request["text"] = json!(self.dice.pick(&["", "--", " "]));
+        }
+        json!({"do": "find", "request": request})
+    }
+
     /// A request for `reach` or `shortest_path`. Most start from a node that is there,
     /// and take steps that the schema allows.
     fn path(&mut self) -> Json {

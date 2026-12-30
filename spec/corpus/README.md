@@ -38,4 +38,8 @@ Each case starts from the fixture. `before` is a write that changes the data fir
 
 `paths/cases.json`. Each case names a `fixture` (`paths` or `reference`), an `operation`, and a `request`. `expect` holds the `error`, or for `reach` the `results` as `[depth, node, position, [witness edges]]`, or for `shortest_path` the `path` as `[position, [edges]]`, or `null`. `complete` is given with either. `limits` sets budgets.
 
+## Find cases
+
+`find/cases.json`, for `find_nodes` (RFC-0009). Each case has a `request`. `expect` holds the `error`, or the `candidates` as `[node, match, property, text]`, the `total`, `has_more` if there are more, and `words` if there are none.
+
 `node spec/validate.mjs` checks that the files agree with each other. It does not execute queries.

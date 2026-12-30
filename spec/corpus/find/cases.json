@@ -1,0 +1,656 @@
+{
+  "$comment": "RFC-0009. Worked out by hand. See ../README.md, Find cases.",
+  "cases": [
+    {
+      "name": "every kind of match, best first",
+      "request": {
+        "text": "billing api"
+      },
+      "expect": {
+        "candidates": [
+          [
+            "9",
+            "exact",
+            "name",
+            "billing api"
+          ],
+          [
+            "1",
+            "same_words",
+            "key",
+            "billing-api"
+          ],
+          [
+            "3",
+            "start",
+            "key",
+            "billing-api-v2"
+          ],
+          [
+            "5",
+            "part",
+            "name",
+            "Prebilling-APIs"
+          ]
+        ],
+        "total": 4
+      }
+    },
+    {
+      "name": "letter for letter beats the same words",
+      "request": {
+        "text": "Billing API"
+      },
+      "expect": {
+        "candidates": [
+          [
+            "1",
+            "exact",
+            "name",
+            "Billing API"
+          ],
+          [
+            "9",
+            "same_words",
+            "name",
+            "billing api"
+          ],
+          [
+            "3",
+            "start",
+            "key",
+            "billing-api-v2"
+          ],
+          [
+            "5",
+            "part",
+            "name",
+            "Prebilling-APIs"
+          ]
+        ],
+        "total": 4
+      }
+    },
+    {
+      "name": "words in another order",
+      "request": {
+        "text": "api billing"
+      },
+      "expect": {
+        "candidates": [
+          [
+            "1",
+            "words",
+            "key",
+            "billing-api"
+          ],
+          [
+            "9",
+            "words",
+            "name",
+            "billing api"
+          ],
+          [
+            "3",
+            "words",
+            "key",
+            "billing-api-v2"
+          ],
+          [
+            "5",
+            "part",
+            "name",
+            "Prebilling-APIs"
+          ]
+        ],
+        "total": 4
+      }
+    },
+    {
+      "name": "an old name on a line of its own",
+      "request": {
+        "text": "money printer"
+      },
+      "expect": {
+        "candidates": [
+          [
+            "2",
+            "same_words",
+            "old_names",
+            "Money Printer"
+          ]
+        ],
+        "total": 1
+      }
+    },
+    {
+      "name": "a line is not joined with the next",
+      "request": {
+        "text": "invoicer money"
+      },
+      "expect": {
+        "candidates": [],
+        "total": 0,
+        "words": {
+          "invoicer": 1,
+          "money": 1
+        }
+      }
+    },
+    {
+      "name": "a word from a description",
+      "request": {
+        "text": "invoices"
+      },
+      "expect": {
+        "candidates": [
+          [
+            "1",
+            "words",
+            "about",
+            "Sends invoices. Owned by payments."
+          ]
+        ],
+        "total": 1
+      }
+    },
+    {
+      "name": "an undeclared text",
+      "request": {
+        "text": "finder"
+      },
+      "expect": {
+        "candidates": [
+          [
+            "7",
+            "words",
+            "note",
+            "replaces the Finder"
+          ]
+        ],
+        "total": 1
+      }
+    },
+    {
+      "name": "the last word may go on",
+      "request": {
+        "text": "billing ap"
+      },
+      "expect": {
+        "candidates": [
+          [
+            "1",
+            "start",
+            "key",
+            "billing-api"
+          ],
+          [
+            "9",
+            "start",
+            "name",
+            "billing api"
+          ],
+          [
+            "3",
+            "start",
+            "key",
+            "billing-api-v2"
+          ],
+          [
+            "5",
+            "part",
+            "name",
+            "Prebilling-APIs"
+          ]
+        ],
+        "total": 4
+      }
+    },
+    {
+      "name": "only the last word may go on",
+      "request": {
+        "text": "bill api"
+      },
+      "expect": {
+        "candidates": [
+          [
+            "1",
+            "part",
+            "key",
+            "billing-api"
+          ],
+          [
+            "9",
+            "part",
+            "name",
+            "billing api"
+          ],
+          [
+            "3",
+            "part",
+            "key",
+            "billing-api-v2"
+          ],
+          [
+            "5",
+            "part",
+            "name",
+            "Prebilling-APIs"
+          ]
+        ],
+        "total": 4
+      }
+    },
+    {
+      "name": "separators do not matter",
+      "request": {
+        "text": "billing/api."
+      },
+      "expect": {
+        "candidates": [
+          [
+            "1",
+            "same_words",
+            "key",
+            "billing-api"
+          ],
+          [
+            "9",
+            "same_words",
+            "name",
+            "billing api"
+          ],
+          [
+            "3",
+            "start",
+            "key",
+            "billing-api-v2"
+          ],
+          [
+            "5",
+            "part",
+            "name",
+            "Prebilling-APIs"
+          ]
+        ],
+        "total": 4
+      }
+    },
+    {
+      "name": "some types only",
+      "request": {
+        "text": "billing api",
+        "in": {
+          "Team": []
+        }
+      },
+      "expect": {
+        "candidates": [
+          [
+            "9",
+            "exact",
+            "name",
+            "billing api"
+          ]
+        ],
+        "total": 1
+      }
+    },
+    {
+      "name": "some properties only",
+      "request": {
+        "text": "billing api",
+        "in": {
+          "Service": [
+            "name"
+          ]
+        }
+      },
+      "expect": {
+        "candidates": [
+          [
+            "1",
+            "same_words",
+            "name",
+            "Billing API"
+          ],
+          [
+            "3",
+            "start",
+            "name",
+            "Billing API v2"
+          ],
+          [
+            "5",
+            "part",
+            "name",
+            "Prebilling-APIs"
+          ]
+        ],
+        "total": 3
+      }
+    },
+    {
+      "name": "a type without texts",
+      "request": {
+        "text": "billing",
+        "in": {
+          "Region": []
+        }
+      },
+      "expect": {
+        "candidates": [],
+        "total": 0,
+        "words": {
+          "billing": 0
+        }
+      }
+    },
+    {
+      "name": "fewer than there are",
+      "request": {
+        "text": "billing api",
+        "limit": 2
+      },
+      "expect": {
+        "candidates": [
+          [
+            "9",
+            "exact",
+            "name",
+            "billing api"
+          ],
+          [
+            "1",
+            "same_words",
+            "key",
+            "billing-api"
+          ]
+        ],
+        "total": 4,
+        "has_more": true
+      }
+    },
+    {
+      "name": "exactly as many as there are",
+      "request": {
+        "text": "billing api",
+        "limit": 4
+      },
+      "expect": {
+        "candidates": [
+          [
+            "9",
+            "exact",
+            "name",
+            "billing api"
+          ],
+          [
+            "1",
+            "same_words",
+            "key",
+            "billing-api"
+          ],
+          [
+            "3",
+            "start",
+            "key",
+            "billing-api-v2"
+          ],
+          [
+            "5",
+            "part",
+            "name",
+            "Prebilling-APIs"
+          ]
+        ],
+        "total": 4
+      }
+    },
+    {
+      "name": "an accent counts",
+      "request": {
+        "text": "cafe"
+      },
+      "expect": {
+        "candidates": [
+          [
+            "6",
+            "exact",
+            "key",
+            "cafe"
+          ]
+        ],
+        "total": 1
+      }
+    },
+    {
+      "name": "with the accent",
+      "request": {
+        "text": "CAFÉ"
+      },
+      "expect": {
+        "candidates": [
+          [
+            "6",
+            "same_words",
+            "name",
+            "Café"
+          ]
+        ],
+        "total": 1
+      }
+    },
+    {
+      "name": "another script, in lower case",
+      "request": {
+        "text": "поиск"
+      },
+      "expect": {
+        "candidates": [
+          [
+            "10",
+            "start",
+            "name",
+            "Поиск \"быстрый\""
+          ]
+        ],
+        "total": 1
+      }
+    },
+    {
+      "name": "which word to drop",
+      "request": {
+        "text": "billing service"
+      },
+      "expect": {
+        "candidates": [],
+        "total": 0,
+        "words": {
+          "billing": 6,
+          "service": 0
+        }
+      }
+    },
+    {
+      "name": "a word twice counts once",
+      "request": {
+        "text": "search search nothing"
+      },
+      "expect": {
+        "candidates": [],
+        "total": 0,
+        "words": {
+          "search": 2,
+          "nothing": 0
+        }
+      }
+    },
+    {
+      "name": "no text",
+      "request": {},
+      "expect": {
+        "error": "invalid_request"
+      }
+    },
+    {
+      "name": "an empty text",
+      "request": {
+        "text": ""
+      },
+      "expect": {
+        "error": "invalid_request"
+      }
+    },
+    {
+      "name": "only separators",
+      "request": {
+        "text": " -- "
+      },
+      "expect": {
+        "error": "invalid_request"
+      }
+    },
+    {
+      "name": "a text past the limit",
+      "request": {
+        "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "expect": {
+        "error": "invalid_request"
+      }
+    },
+    {
+      "name": "a text at the limit",
+      "request": {
+        "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "expect": {
+        "candidates": [],
+        "total": 0,
+        "words": {
+          "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": 0
+        }
+      }
+    },
+    {
+      "name": "a limit of nothing",
+      "request": {
+        "text": "x",
+        "limit": 0
+      },
+      "expect": {
+        "error": "invalid_request"
+      }
+    },
+    {
+      "name": "a limit past the most",
+      "request": {
+        "text": "x",
+        "limit": 51
+      },
+      "expect": {
+        "error": "invalid_request"
+      }
+    },
+    {
+      "name": "a field that does not exist",
+      "request": {
+        "text": "x",
+        "types": [
+          "Team"
+        ]
+      },
+      "expect": {
+        "error": "invalid_request"
+      }
+    },
+    {
+      "name": "no type to search",
+      "request": {
+        "text": "x",
+        "in": {}
+      },
+      "expect": {
+        "error": "invalid_request"
+      }
+    },
+    {
+      "name": "a property twice",
+      "request": {
+        "text": "x",
+        "in": {
+          "Team": [
+            "name",
+            "name"
+          ]
+        }
+      },
+      "expect": {
+        "error": "invalid_request"
+      }
+    },
+    {
+      "name": "an unknown type",
+      "request": {
+        "text": "x",
+        "in": {
+          "Person": []
+        }
+      },
+      "expect": {
+        "error": "unknown_type"
+      }
+    },
+    {
+      "name": "an unknown property",
+      "request": {
+        "text": "x",
+        "in": {
+          "Team": [
+            "about"
+          ]
+        }
+      },
+      "expect": {
+        "error": "unknown_property"
+      }
+    },
+    {
+      "name": "a name that an open type may have",
+      "request": {
+        "text": "finder",
+        "in": {
+          "Service": [
+            "note"
+          ]
+        }
+      },
+      "expect": {
+        "candidates": [
+          [
+            "7",
+            "words",
+            "note",
+            "replaces the Finder"
+          ]
+        ],
+        "total": 1
+      }
+    },
+    {
+      "name": "a property that is no text",
+      "request": {
+        "text": "x",
+        "in": {
+          "Service": [
+            "tier"
+          ]
+        }
+      },
+      "expect": {
+        "error": "type_mismatch"
+      }
+    }
+  ]
+}

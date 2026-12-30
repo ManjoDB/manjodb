@@ -32,6 +32,7 @@ function checkFixture(dir) {
     const types = kind === 'node' ? schema.nodeTypes : schema.relationshipTypes;
     const type = types[item.type] ?? fail(where, `undeclared type ${item.type}`);
     for (const [name, value] of Object.entries(item.properties ?? {})) {
+      if (!type.properties?.[name] && type.undeclared === 'allow') continue;
       const declared = type.properties?.[name] ?? fail(where, `undeclared property ${name}`);
       if (!fits[declared.kind](value)) fail(where, `${name} is not a ${declared.kind}`);
     }
@@ -75,9 +76,31 @@ function checkPaths(errorNames) {
   console.log(`paths ${cases.length} cases`);
 }
 
+function checkFind(errorNames) {
+  checkFixture('corpus/find');
+  const { cases } = json('corpus/find/cases.json');
+  const names = new Set();
+  const kinds = ['exact', 'same_words', 'start', 'words', 'part'];
+  for (const { name, expect } of cases) {
+    const where = `corpus/find/cases.json "${name}"`;
+    if (names.has(name)) fail(where, 'the name is used twice');
+    names.add(name);
+    if ('error' in expect) {
+      if (!errorNames.has(expect.error)) fail(where, `unknown error ${expect.error}`);
+      continue;
+    }
+    const places = expect.candidates.map(([, kind]) => kinds.indexOf(kind));
+    if (places.includes(-1)) fail(where, 'a kind of match that does not exist');
+    if (places.some((place, n) => n > 0 && place < places[n - 1])) fail(where, 'better matches come first');
+    if ((expect.total === 0) !== ('words' in expect)) fail(where, '`words` is given only when nothing is found');
+  }
+  console.log(`find ${cases.length} cases`);
+}
+
 export function checkCorpus(errorNames) {
   checkFixture('corpus/reference');
   checkPaths(errorNames);
+  checkFind(errorNames);
   const dir = 'corpus/reference/cases';
   const files = existsSync(at(dir)) ? readdirSync(at(dir)) : [];
   const names = new Set(files.map((f) => f.replace(/\.(manjoql|json)$/, '')));

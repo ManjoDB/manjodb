@@ -1,0 +1,12 @@
+{"next_node_id": 12, "next_edge_id": 1}
+{"node": "1", "type": "Service", "properties": {"key": "billing-api", "name": "Billing API", "about": "Sends invoices. Owned by payments."}}
+{"node": "2", "type": "Service", "properties": {"key": "billing", "name": "Billing", "old_names": "Invoicer\nMoney Printer"}}
+{"node": "3", "type": "Service", "properties": {"key": "billing-api-v2", "name": "Billing API v2", "tier": 1}}
+{"node": "4", "type": "Service", "properties": {"key": "gateway", "name": "API gateway", "about": "The way in to billing and search"}}
+{"node": "5", "type": "Service", "properties": {"key": "prebilling", "name": "Prebilling-APIs"}}
+{"node": "6", "type": "Service", "properties": {"key": "cafe", "name": "Café"}}
+{"node": "7", "type": "Service", "properties": {"key": "search", "name": "Search", "note": "replaces the Finder"}}
+{"node": "8", "type": "Team", "properties": {"key": "payments", "name": "Payments"}}
+{"node": "9", "type": "Team", "properties": {"key": "billing-team", "name": "billing api"}}
+{"node": "10", "type": "Service", "properties": {"key": "ru", "name": "Поиск \"быстрый\""}}
+{"node": "11", "type": "Region", "properties": {}}

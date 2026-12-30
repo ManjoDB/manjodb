@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 const READ = 'crates/manjo-engine/src/read.rs';
 const PLAN = 'crates/manjo-engine/src/plan.rs';
 const WRITE = 'crates/manjo-engine/src/write.rs';
+const FIND = 'crates/manjo-engine/src/find.rs';
 const PATHS = 'crates/manjo-engine/src/paths.rs';
 const VALUE = 'crates/manjo-engine/src/value.rs';
 const GRAPH = 'crates/manjo-graph/src/graph.rs';
@@ -42,6 +43,8 @@ export const FAULTS = [
   ['takes the later of two shortest paths', PATHS, 'next.min().and_then(', 'next.max().and_then('],
   ['prefers `finish` to a step at the same depth', PATHS, 'target[0].or(target[1])', 'target[1].or(target[0])'],
   ['calls a search complete that was stopped', PATHS, 'self.complete = open.is_empty();', 'self.complete = true;'],
+  ['finds a node by words of two lines', FIND, 'for line in value.lines() {', 'for line in [value.as_str()] {'],
+  ['takes a longer name for a better match', FIND, 'let length = line.chars().count();', 'let length = usize::MAX - line.chars().count();'],
   ['keeps the values of a dropped property', MIGRATE, 'properties.remove(&dropped);', 'let _ = (&properties, &dropped);'],
   ['forgets to adopt undeclared values', MIGRATE, 'properties.insert(PropertyKey::Declared(property), value);', 'let _ = (property, value);'],
   ['keeps edges of an endpoint pair that is gone', MIGRATE, 'accept(step, &losing)?; self.remove(of, &losing, &progress.meter) } Change::DropProperty', 'accept(step, &losing)?; Ok(()) } Change::DropProperty'],
