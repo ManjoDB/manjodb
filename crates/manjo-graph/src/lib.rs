@@ -2,8 +2,8 @@
 //! unique indexes, receipts, the commit log, and checking.
 //!
 //! The schema is stored with the data, and changes like the data: in a commit,
-//! with an entry in the log. Required properties and kinds are not enforced yet
-//! (M4 task T4), and nothing makes data fit a new schema (T5 and T6).
+//! with an entry in the log. Every write must leave data that fits the schema.
+//! Nothing makes data fit a new schema yet (M4 tasks T5 and T6).
 
 pub mod check;
 mod ends;

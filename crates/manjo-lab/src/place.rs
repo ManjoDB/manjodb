@@ -3,7 +3,8 @@
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
-use manjo_core::Catalog;
+use manjo_core::{Catalog, CatalogId, Float, Kind as ValueKind, Value};
+use manjo_graph::layout::{Properties, PropertyKey};
 use manjo_graph::store::{Memory, Store};
 use manjo_graph::{Graph, Identity};
 use manjo_store_redb::Redb;
@@ -49,6 +50,29 @@ pub fn open<J: Job>(kind: Kind, folder: &Path, job: J) -> Result<J::Output> {
         Kind::Memory => job.run(Memory::default()),
         Kind::Redb => job.run(Redb::open(folder.join("data.redb"))?),
     }
+}
+
+/// The least that a new object of a type must have. `n` tells it from others, for
+/// properties that are unique.
+pub fn required(catalog: &Catalog, type_id: CatalogId, n: u64) -> Properties {
+    let nodes = catalog.node_types().map(|(_, t)| (t.id, &t.properties));
+    let edges = catalog.relationship_types();
+    let edges = edges.map(|(_, t)| (t.id, &t.properties));
+    let found = nodes.chain(edges).find(|(id, _)| *id == type_id);
+    let properties = found
+        .into_iter()
+        .flat_map(|(_, properties)| properties.values());
+    let needed = properties.filter(|property| !property.optional);
+    let filled = needed.map(|property| {
+        let value = match property.kind {
+            ValueKind::Boolean => Value::Bool(true),
+            ValueKind::Int => Value::Int(n.cast_signed()),
+            ValueKind::Float => Value::Float(Float::new(0.5).expect("it is finite")),
+            ValueKind::String => Value::String(format!("new-{n}")),
+        };
+        (PropertyKey::Declared(property.id), value)
+    });
+    filled.collect()
 }
 
 /// The graph in a store, which gets this schema if it is new.

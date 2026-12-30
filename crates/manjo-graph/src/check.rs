@@ -1,5 +1,5 @@
-//! Checks a whole database against the invariants of plan §22.1: I1 to I3, I5, I6,
-//! and I8. I7 is about what a crash leaves, and the fault tests use this for it.
+//! Checks a whole database against the invariants of plan §22.1: I1 to I6, and
+//! I8. I7 is about what a crash leaves, and the fault tests use this for it.
 
 use std::collections::BTreeMap;
 
@@ -92,8 +92,8 @@ pub fn check<S: Store>(graph: &Graph<S>, replay: bool) -> Result<Vec<String>> {
                 if rules.is_some_and(|rules| !rules.nodes.contains_key(&record.type_id)) {
                     check.problem(format!("node {id} has a type the schema lacks"));
                 }
-                if !declared(rules, record.type_id, &record.properties) {
-                    check.problem(format!("node {id} has a property its type lacks"));
+                if let Some(what) = misfit(rules, record.type_id, &record.properties) {
+                    check.problem(format!("node {id} {what}"));
                 }
                 let type_id = record.type_id;
                 check.expect(&Key::Member { type_id, node: id }, EMPTY)?;
@@ -123,8 +123,8 @@ pub fn check<S: Store>(graph: &Graph<S>, replay: bool) -> Result<Vec<String>> {
                         }
                     }
                 }
-                if !declared(rules, record.type_id, &record.properties) {
-                    check.problem(format!("edge {id} has a property its type lacks"));
+                if let Some(what) = misfit(rules, record.type_id, &record.properties) {
+                    check.problem(format!("edge {id} {what}"));
                 }
                 if let [from, to] = types[..]
                     && rules.is_some_and(|rules| !rules.allows(record.type_id, from, to))
@@ -207,14 +207,29 @@ pub fn check<S: Store>(graph: &Graph<S>, replay: bool) -> Result<Vec<String>> {
     Ok(check.problems)
 }
 
-/// Whether the type of an object declares its properties. Undeclared ones have no
-/// ID, and are not looked at.
-fn declared(rules: Option<&Rules>, type_id: CatalogId, properties: &Properties) -> bool {
-    let of_type = |key: &PropertyKey| match (key, rules) {
-        (PropertyKey::Declared(id), Some(rules)) => rules.properties.get(id) == Some(&type_id),
-        _ => true,
-    };
-    properties.keys().all(of_type)
+/// What is wrong with the properties of an object, if anything is.
+fn misfit(
+    rules: Option<&Rules>,
+    type_id: CatalogId,
+    properties: &Properties,
+) -> Option<&'static str> {
+    let demands = rules?.types.get(&type_id)?;
+    for (key, value) in properties {
+        match demands.allows(key, value) {
+            Ok(()) => {}
+            Err(Error::WrongKind { .. }) => return Some("has a value of the wrong kind"),
+            Err(Error::TooLong) => return Some("has a text that is too long"),
+            Err(_) if matches!(key, PropertyKey::Undeclared(_)) => {
+                return Some("has a property that is not allowed, or should be declared");
+            }
+            Err(_) => return Some("has a property its type lacks"),
+        }
+    }
+    let missing = demands
+        .declared
+        .iter()
+        .any(|(id, on)| on.required && !properties.contains_key(&PropertyKey::Declared(*id)));
+    missing.then_some("lacks a required property")
 }
 
 struct Check<'a, R> {
