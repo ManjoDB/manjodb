@@ -11,6 +11,7 @@
 //! | `dry` | A dry run |
 //! | `read` | The first page of a query. `next` gets the one after it, whatever happened since |
 //! | `path` | `reach` or `shortest_path` |
+//! | `find` | `find_nodes` |
 //! | `migrate` | A migration file with these steps |
 //! | `push` | Another schema document |
 //! | `reopen` | The database is closed and opened |
@@ -242,6 +243,7 @@ impl Pair {
             "read" => self.read(step["key"].as_u64(), step, &step["mql"], None)?,
             "next" => self.next(step)?,
             "path" => self.path(step)?,
+            "find" => self.find(step)?,
             "migrate" => self.migrate(step)?,
             "push" => self.push(step)?,
             "reopen" => {
@@ -456,6 +458,29 @@ impl Pair {
             true => ours,
             false if found || ours["outcome"] == "found" => json!({}),
             false => json!(["", "no_path"]),
+        })
+    }
+
+    fn find(&mut self, step: &Json) -> Answer<Json> {
+        let request = &step["request"];
+        // The numbers of commits differ, and the rest must not.
+        let seen = |mut body: Json| {
+            body["meta"]
+                .as_object_mut()
+                .map(|meta| meta.remove("commit_seq"));
+            body
+        };
+        let theirs = self.reference.find_nodes(request, Limits::default());
+        let theirs = theirs.map_or_else(|error| json!([error.code, error.name]), seen);
+        let ours = match self.db().find_nodes(request) {
+            Ok(body) => seen(body),
+            Err(error) => json!([error.code.code(), error.code.name()]),
+        };
+        agree(&ours, &theirs)?;
+        Ok(match ours.is_array() {
+            true => ours,
+            false if ours["total"] == 0 => json!(["", "nothing_found"]),
+            false => json!({}),
         })
     }
 

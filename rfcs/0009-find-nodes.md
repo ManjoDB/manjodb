@@ -20,7 +20,7 @@ It never picks one silently. A perfect path from the wrong node is a convincing 
 | Field | Meaning | Default |
 | --- | --- | --- |
 | `text` | What to look for. 1 to 256 bytes, with at least one letter or digit | Required |
-| `in` | Node types to search, each with the properties to search. An empty list means all of its texts | Every type, all texts |
+| `in` | Node types to search, each with the properties to search. An empty list means all of its texts. At least one type, and at most 64 properties of each | Every type, all texts |
 | `limit` | The most candidates, 1 to 50 | 10 |
 
 **All texts are searched unless the request says otherwise,** undeclared ones included. Nothing in the schema has to be marked, so it works on any database, and the answer says which property matched.
@@ -29,7 +29,7 @@ It never picks one silently. A perfect path from the wrong node is a convincing 
 
 ## 3. What matches
 
-A line and the text are cut into **words**: runs of letters and digits, in lower case. Everything else only separates, so `billing-api`, `Billing API`, and `billing.api` have the same words.
+A line and the text are put in lower case, and then cut into **words**: runs of letters and digits. Everything else only separates, so `billing-api`, `Billing API`, and `billing.api` have the same words.
 
 | `match` | When | `billing api` finds |
 | --- | --- | --- |
@@ -40,7 +40,7 @@ A line and the text are cut into **words**: runs of letters and digits, in lower
 | `part` | Every word of the text is somewhere in it | `prebilling-apigateway` |
 
 - Lower case is that of Unicode. Accents count: `cafe` does not find `Café`. Two ways to store the same accent are different texts, as everywhere in ManjoDB.
-- A node is a candidate once, with its best line.
+- A node is a candidate once, with its best line. Of equal ones, that is the first by the name of its property, and then by its place in the text.
 - **Order:** by `match`, in the order of the table; then the line with fewer characters; then the node ID. No number is given for how good a match is, because nobody could explain it.
 
 ## 4. The response
@@ -60,7 +60,7 @@ A line and the text are cut into **words**: runs of letters and digits, in lower
 
 - **`keys`** holds the node's unique properties, so that the answer can be the `start` of a path or the value in a query.
 - **`total`** counts all candidates, also those past `limit`. The whole search has run, so the number is exact.
-- **`text`** is the line that matched, at most 200 characters of it.
+- **`text`** is the line that matched, or its first 200 characters.
 - **`words`** is given only when there is no candidate: for each word of the text, how many nodes have it as a part of some line. `{"billing": 3, "service": 0}` tells the caller which word to drop. Without this, an empty answer says nothing.
 
 ## 5. Limits and errors
@@ -80,7 +80,7 @@ A line and the text are cut into **words**: runs of letters and digits, in lower
 
 ## 7. Measured
 
-Reading 1,000,000 nodes and comparing one text of each in lower case took 0.42 to 0.58 s, in three runs in WSL with the file in memory (2026-12-30). It read all nodes, with no work saved for types that are left out. Longer texts take longer.
+On a database of 1,000,000 nodes, each with one text of about 11 characters, a search takes **0.3 to 0.7 s**, whether it finds nothing or every node. The first one after opening took 0.6 and 1.2 s. (2026-12-30, the finished `Database::find_nodes`, in WSL, with the file in the memory of the system. The draft of this RFC gave 0.42 to 0.58 s for reading and comparing alone.) Longer texts take longer. It reads all nodes, also those of types that are left out.
 
 ## 8. Test plan
 

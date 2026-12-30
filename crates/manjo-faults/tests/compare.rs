@@ -66,6 +66,9 @@ fn the_engine_and_the_reference_agree() {
         "path done",
         "path no_path",
         "path endpoint_not_allowed",
+        "find done",
+        "find nothing_found",
+        "find type_mismatch",
         "dry done",
         "reopen done",
     ] {

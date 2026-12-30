@@ -25,6 +25,7 @@
 mod database;
 mod error;
 mod explain;
+mod find;
 mod page;
 mod path_request;
 mod paths;

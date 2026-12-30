@@ -58,7 +58,7 @@ pub(crate) struct Request {
 type Fields = Map<String, Json>;
 
 /// The names that a request, or a part of it, may have.
-fn object<'j>(json: &'j Json, what: &str, names: &[&str]) -> Result<&'j Fields> {
+pub(crate) fn object<'j>(json: &'j Json, what: &str, names: &[&str]) -> Result<&'j Fields> {
     let fields = json.as_object();
     let fields = fields.ok_or_else(|| invalid(format!("{what} is an object")))?;
     match fields.keys().find(|name| !names.contains(&name.as_str())) {
@@ -67,13 +67,13 @@ fn object<'j>(json: &'j Json, what: &str, names: &[&str]) -> Result<&'j Fields> 
     }
 }
 
-fn list<'j>(json: Option<&'j Json>, what: &str, most: usize) -> Result<&'j [Json]> {
+pub(crate) fn list<'j>(json: Option<&'j Json>, what: &str, most: usize) -> Result<&'j [Json]> {
     let items = json.and_then(Json::as_array).map(Vec::as_slice);
     let items = items.filter(|items| (1..=most).contains(&items.len()));
     items.ok_or_else(|| invalid(format!("`{what}` is a list of 1 to {most} entries")))
 }
 
-fn number(fields: &Fields, name: &str, least: u64, most: u64) -> Result<Option<u64>> {
+pub(crate) fn number(fields: &Fields, name: &str, least: u64, most: u64) -> Result<Option<u64>> {
     let Some(json) = fields.get(name) else {
         return Ok(None);
     };
@@ -372,7 +372,7 @@ fn names(
     Ok(names)
 }
 
-fn unknown<'c>(what: &str, name: &str, all: impl Iterator<Item = &'c str>) -> Error {
+pub(crate) fn unknown<'c>(what: &str, name: &str, all: impl Iterator<Item = &'c str>) -> Error {
     let all: Vec<&str> = all.collect();
     let message = format!(
         "the schema has no {what} `{name}`. It has {}",

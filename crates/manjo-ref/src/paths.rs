@@ -50,7 +50,7 @@ impl From<Diagnostic> for PathError {
 
 type Result<T = ()> = std::result::Result<T, PathError>;
 
-fn fail(code: Code, message: impl Into<String>) -> PathError {
+pub(crate) fn fail(code: Code, message: impl Into<String>) -> PathError {
     PathError {
         code: code.code(),
         name: code.name(),
@@ -58,7 +58,7 @@ fn fail(code: Code, message: impl Into<String>) -> PathError {
     }
 }
 
-fn invalid(message: impl Into<String>) -> PathError {
+pub(crate) fn invalid(message: impl Into<String>) -> PathError {
     PathError {
         code: "P0001",
         name: "invalid_request",
@@ -662,12 +662,12 @@ fn as_kind(value: Value, kind: Kind) -> Option<Value> {
     }
 }
 
-fn object<'a>(json: &'a Json, what: &str) -> Result<&'a Map<String, Json>> {
+pub(crate) fn object<'a>(json: &'a Json, what: &str) -> Result<&'a Map<String, Json>> {
     json.as_object()
         .ok_or_else(|| invalid(format!("{what} is an object")))
 }
 
-fn known(object: &Map<String, Json>, keys: &[&str]) -> Result {
+pub(crate) fn known(object: &Map<String, Json>, keys: &[&str]) -> Result {
     match object.keys().find(|key| !keys.contains(&key.as_str())) {
         Some(key) => Err(invalid(format!("unknown field `{key}`"))),
         None => Ok(()),
@@ -681,14 +681,19 @@ fn only(fields: &Map<String, Json>, own: &[&str]) -> Result {
 }
 
 /// A list of 1 to `most` items.
-fn list<'a>(json: Option<&'a Json>, name: &str, most: usize) -> Result<&'a [Json]> {
+pub(crate) fn list<'a>(json: Option<&'a Json>, name: &str, most: usize) -> Result<&'a [Json]> {
     json.and_then(Json::as_array)
         .filter(|items| (1..=most).contains(&items.len()))
         .map(Vec::as_slice)
         .ok_or_else(|| invalid(format!("`{name}` is a list of 1 to {most}")))
 }
 
-fn whole(fields: &Map<String, Json>, name: &str, least: u64, most: u64) -> Result<Option<u64>> {
+pub(crate) fn whole(
+    fields: &Map<String, Json>,
+    name: &str,
+    least: u64,
+    most: u64,
+) -> Result<Option<u64>> {
     let Some(json) = fields.get(name) else {
         return Ok(None);
     };

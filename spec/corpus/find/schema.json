@@ -1,0 +1,42 @@
+{
+  "format": 1,
+  "nodeTypes": {
+    "Service": {
+      "undeclared": "allow",
+      "properties": {
+        "key": {
+          "kind": "string",
+          "unique": true
+        },
+        "name": {
+          "kind": "string"
+        },
+        "old_names": {
+          "kind": "string",
+          "optional": true
+        },
+        "about": {
+          "kind": "string",
+          "optional": true
+        },
+        "tier": {
+          "kind": "int",
+          "optional": true
+        }
+      }
+    },
+    "Team": {
+      "properties": {
+        "key": {
+          "kind": "string",
+          "unique": true
+        },
+        "name": {
+          "kind": "string"
+        }
+      }
+    },
+    "Region": {}
+  },
+  "relationshipTypes": {}
+}
