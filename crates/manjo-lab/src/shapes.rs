@@ -14,7 +14,7 @@ use manjo_graph::store::Store;
 use manjo_graph::{Graph, Request};
 use serde_json::{Value as Json, json};
 
-use crate::place::{Dice, Job, Kind, Place, Result, open};
+use crate::place::{Dice, Job, Kind, Place, Result, graph, open};
 
 pub(crate) const SCHEMA: &str = r#"{"format": 1,
   "nodeTypes": {"Item": {"properties": {
@@ -122,7 +122,7 @@ impl Job for Make {
 
     fn run<S: Store>(self, store: S) -> Result<String> {
         let began = std::time::Instant::now();
-        let graph = Graph::open(store, self.catalog.clone(), [0; 16])?;
+        let graph = graph(store, &self.catalog)?;
         let edges = self.fill(&graph)?;
         Ok(format!(
             "{} nodes and {edges} edges in {:.1} s",
@@ -201,7 +201,7 @@ pub(crate) mod tests {
             shapes: Shapes::new(1000),
             nodes: 1500,
         };
-        let graph = Graph::open(Memory::default(), make.catalog.clone(), [0; 16]).unwrap();
+        let graph = graph(Memory::default(), &make.catalog).unwrap();
         make.fill(&graph).unwrap();
         (graph, make)
     }

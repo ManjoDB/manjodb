@@ -242,7 +242,7 @@ fn properties(
             Some(property) if !fits(property.kind, &value) => {
                 return Err(format!("`{name}` has the wrong kind"));
             }
-            Some(property) if property.indexed => {
+            Some(property) if property.index.is_some() => {
                 let mut key = Vec::new();
                 encode_ordered(&value, &mut key);
                 if key.len() > INDEXED_BYTES {

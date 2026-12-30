@@ -1,15 +1,17 @@
-//! Checks a whole database against the invariants of plan §22.1: I1 to I3, I6,
+//! Checks a whole database against the invariants of plan §22.1: I1 to I3, I5, I6,
 //! and I8. I7 is about what a crash leaves, and the fault tests use this for it.
 
 use std::collections::BTreeMap;
 
-use manjo_core::Corrupt;
+use manjo_core::{CatalogId, Corrupt};
 
 use crate::ends;
 use crate::graph::{Error, Graph, Result, number, sides};
 use crate::layout::{
-    EMPTY, EdgeRecord, Key, LogEntry, NodeRecord, Receipt, State, decode_block, decode_number,
+    CATALOGS, CatalogRecord, EMPTY, EdgeRecord, Key, LogEntry, NodeRecord, Properties, PropertyKey,
+    Receipt, State, after, decode_block, decode_next_catalog_id, decode_number,
 };
+use crate::schema::{Rules, Schema, next_id, put_together};
 use crate::store::{Read, Store};
 use crate::sum;
 
@@ -28,6 +30,7 @@ pub fn check<S: Store>(graph: &Graph<S>, replay: bool) -> Result<Vec<String>> {
     let mut check = Check {
         read: &read,
         problems: Vec::new(),
+        epoch: None,
     };
     let counters = [
         "next_node_id",
@@ -44,7 +47,10 @@ pub fn check<S: Store>(graph: &Graph<S>, replay: bool) -> Result<Vec<String>> {
             0
         }
     });
-    let [next_node, next_edge, _, commit_seq, log_floor, _] = numbers;
+    let [next_node, next_edge, epoch, commit_seq, log_floor, _] = numbers;
+    // Without a schema that makes sense, nothing can be held against it.
+    let schema = check.schema(epoch)?;
+    let rules = schema.as_ref().map(|schema| &schema.rules);
 
     // Every entry that must be there is looked up. If there are also as many
     // entries as must be there, there are no others.
@@ -72,6 +78,8 @@ pub fn check<S: Store>(graph: &Graph<S>, replay: bool) -> Result<Vec<String>> {
         let value = value.as_ref();
         match key {
             Key::Meta(name) => check.meta(&name, value),
+            // Checked together, before all else.
+            Key::Catalog { .. } => {}
             Key::Node(id) => {
                 nodes += 1;
                 if id.get() >= next_node {
@@ -81,12 +89,15 @@ pub fn check<S: Store>(graph: &Graph<S>, replay: bool) -> Result<Vec<String>> {
                     check.problem(format!("node {id} is damaged"));
                     continue;
                 };
-                if !graph.rules.nodes.contains_key(&record.type_id) {
+                if rules.is_some_and(|rules| !rules.nodes.contains_key(&record.type_id)) {
                     check.problem(format!("node {id} has a type the schema lacks"));
+                }
+                if !declared(rules, record.type_id, &record.properties) {
+                    check.problem(format!("node {id} has a property its type lacks"));
                 }
                 let type_id = record.type_id;
                 check.expect(&Key::Member { type_id, node: id }, EMPTY)?;
-                for (index, value, _) in graph.rules.entries(&record) {
+                for (index, value, _) in rules.map_or(Vec::new(), |rules| rules.entries(&record)) {
                     values += 1;
                     let node = id;
                     check.expect(&Key::Index { index, value, node }, EMPTY)?;
@@ -112,8 +123,11 @@ pub fn check<S: Store>(graph: &Graph<S>, replay: bool) -> Result<Vec<String>> {
                         }
                     }
                 }
+                if !declared(rules, record.type_id, &record.properties) {
+                    check.problem(format!("edge {id} has a property its type lacks"));
+                }
                 if let [from, to] = types[..]
-                    && !graph.rules.allows(record.type_id, from, to)
+                    && rules.is_some_and(|rules| !rules.allows(record.type_id, from, to))
                 {
                     check.problem(format!("edge {id} joins types the schema does not"));
                 }
@@ -142,12 +156,8 @@ pub fn check<S: Store>(graph: &Graph<S>, replay: bool) -> Result<Vec<String>> {
             } => {
                 indexed += 1;
                 let holds = [&index.get().to_be_bytes()[..], value].concat();
-                let unique = graph
-                    .rules
-                    .nodes
-                    .values()
-                    .flatten()
-                    .any(|p| *p == (index, true));
+                let on = rules.and_then(|rules| rules.indexes.get(&index));
+                let unique = on.is_some_and(|on| on.unique);
                 if unique && last_index.as_ref() == Some(&holds) {
                     check.problem(format!("node {node} repeats a value of a unique property"));
                 }
@@ -183,19 +193,35 @@ pub fn check<S: Store>(graph: &Graph<S>, replay: bool) -> Result<Vec<String>> {
         ("type entries", members, nodes),
         ("index entries", indexed, values),
     ] {
-        if there != needed {
+        if there != needed && (rules.is_some() || what != "index entries") {
             check.problem(format!("there are {there} {what}, not {needed}"));
         }
     }
     if let Some(records) = records.filter(|_| log_floor == 1) {
         check.replayed(&records)?;
+        let logged = check.epoch.unwrap_or(0);
+        if logged != epoch {
+            check.problem(format!("the log ends at epoch {logged}, not {epoch}"));
+        }
     }
     Ok(check.problems)
+}
+
+/// Whether the type of an object declares its properties. Undeclared ones have no
+/// ID, and are not looked at.
+fn declared(rules: Option<&Rules>, type_id: CatalogId, properties: &Properties) -> bool {
+    let of_type = |key: &PropertyKey| match (key, rules) {
+        (PropertyKey::Declared(id), Some(rules)) => rules.properties.get(id) == Some(&type_id),
+        _ => true,
+    };
+    properties.keys().all(of_type)
 }
 
 struct Check<'a, R> {
     read: &'a R,
     problems: Vec<String>,
+    /// The epoch after the log entries seen so far.
+    epoch: Option<u64>,
 }
 
 impl<R: Read> Check<'_, R> {
@@ -222,9 +248,51 @@ impl<R: Read> Check<'_, R> {
         Ok(())
     }
 
+    /// The catalog, put together from its objects.
+    fn schema(&mut self, epoch: u64) -> Result<Option<Schema>> {
+        let mut objects = Vec::new();
+        let mut whole = true;
+        for entry in self.read.range(CATALOGS, after(CATALOGS).as_deref())? {
+            let (key, value) = entry?;
+            let bytes = key.as_ref();
+            // A bad key or checksum is noted later, with those of all else.
+            let (Ok(Key::Catalog { sort, id }), Ok(value)) =
+                (Key::decode(bytes), sum::unseal(bytes, value))
+            else {
+                whole = false;
+                continue;
+            };
+            match CatalogRecord::decode(sort, value.as_ref()) {
+                Ok(object) => objects.push((id, object)),
+                Err(Corrupt) => {
+                    self.problem(format!("catalog object {} is damaged", id.get()));
+                    whole = false;
+                }
+            }
+        }
+        let next = match next_id(self.read) {
+            Ok(next) => next,
+            Err(Error::Corrupt(what)) => {
+                self.problem(what);
+                return Ok(None);
+            }
+            Err(error) => return Err(error),
+        };
+        match put_together(epoch, objects, next) {
+            Ok(catalog) => Ok(whole.then(|| Schema::new(epoch, catalog))),
+            Err(problems) => {
+                problems
+                    .into_iter()
+                    .for_each(|problem| self.problem(problem));
+                Ok(None)
+            }
+        }
+    }
+
     fn meta(&mut self, name: &str, value: &[u8]) {
         let fine = match name {
-            "database_uuid" => value.len() == 17,
+            "database_uuid" | "timeline_id" => value.len() == 17,
+            "next_catalog_id" => decode_next_catalog_id(value).is_ok(),
             "next_node_id" | "next_edge_id" | "catalog_epoch" | "commit_seq" | "log_floor"
             | "receipt_floor" => decode_number(value).is_ok(),
             _ => false,
@@ -246,6 +314,19 @@ impl<R: Read> Check<'_, R> {
             self.problem(format!("log entry {number} is damaged"));
             return Ok(());
         };
+        let of_schema = |key: &Key| matches!(key, Key::Catalog { .. });
+        let changes = entry.changes.iter().any(|change| of_schema(&change.key));
+        let epoch = match self.epoch {
+            Some(epoch) => epoch + u64::from(changes),
+            None if number == 1 => u64::from(changes),
+            // Older entries are gone, so there is nothing to compare it with.
+            None => entry.catalog_epoch,
+        };
+        if entry.catalog_epoch != epoch {
+            let found = entry.catalog_epoch;
+            self.problem(format!("log entry {number} has epoch {found}, not {epoch}"));
+        }
+        self.epoch = Some(epoch);
         let receipt = self.get(&Key::Receipt(entry.request))?;
         match receipt.map(|bytes| Receipt::decode(&bytes?)) {
             Some(Ok(receipt))
@@ -269,8 +350,8 @@ impl<R: Read> Check<'_, R> {
     /// Compares the records with those made again from the log.
     fn replayed(&mut self, records: &BTreeMap<Vec<u8>, Vec<u8>>) -> Result {
         let mut logged = records.iter();
-        // Nodes and edges are the families 3 and 4.
-        for entry in self.read.range(&[3], Some(&[5]))? {
+        // The catalog, nodes, and edges are the families 2 to 4.
+        for entry in self.read.range(CATALOGS, Some(&[5]))? {
             let (key, value) = entry?;
             let Ok(value) = sum::unseal(key.as_ref(), value) else {
                 // Already noted.

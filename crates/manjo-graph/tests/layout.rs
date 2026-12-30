@@ -1,10 +1,11 @@
 //! The stored bytes, against RFC-0001 §6 and §8.
 
-use manjo_core::{CatalogId, EdgeId, NodeId, Value};
+use manjo_core::{CatalogId, EdgeId, Kind, NodeId, Part, Value};
 use manjo_graph::layout::{
-    BLOCK, Direction, EdgeRecord, Key, LogChange, LogEntry, NodeRecord, PropertyKey, Receipt,
-    State, decode_block, encode_block,
+    BLOCK, CatalogRecord, Direction, EdgeRecord, Key, LogChange, LogEntry, MigrationRecord,
+    NodeRecord, PropertyKey, Receipt, Sort, State, decode_block, encode_block,
 };
+use manjo_graph::sum::seal;
 use proptest::prelude::*;
 
 /// `00 0a` as bytes.
@@ -97,6 +98,121 @@ fn the_examples_of_the_rfc_match() {
         },
         "07 00 00 00 06 47 65 6f 72 67 65 00 00 00 00 00 00 00 00 00 01",
     );
+}
+
+/// The examples added on 2026-12-30.
+#[test]
+fn the_examples_of_the_amendment_match() {
+    let timeline = "01 74 69 6d 65 6c 69 6e 65 5f 69 64";
+    same(Key::Meta("timeline_id".to_owned()), timeline);
+    let id = "01 3f 9a 0c 5d e1 7b 42 68 8d 01 c2 f4 a6 57 3b e9";
+    assert_eq!(
+        seal(&hex(timeline), &hex(id)),
+        hex(&format!("{id} 30 12 ad dd"))
+    );
+
+    let key = Key::Catalog {
+        sort: Sort::Index,
+        id: catalog(6),
+    };
+    same(key.clone(), "02 05 00 00 00 06");
+    let index = CatalogRecord::Part(Part::Index {
+        property: catalog(3),
+        unique: true,
+    });
+    let value = "01 00 00 00 03 01";
+    assert_eq!(index.encode(), hex(value));
+    assert_eq!(
+        seal(&key.encode(), &index.encode()),
+        hex(&format!("{value} d4 b7 04 d8"))
+    );
+    let mut entry = LogEntry {
+        request: [0; 16],
+        principal: "me".to_owned(),
+        time: 0,
+        catalog_epoch: 1,
+        changes: Vec::new(),
+    };
+    let header = entry.encode();
+    assert_eq!(header.len(), LogEntry::header("me"));
+    entry.changes = vec![LogChange {
+        key,
+        value: Some(index.encode()),
+    }];
+    let change = hex("05  00 00 00 06 02 05 00 00 00 06  00 00 00 06 01 00 00 00 03 01");
+    let bytes = entry.encode();
+    assert_eq!(bytes[header.len()..], change);
+    assert_eq!(entry.changes[0].size(), change.len());
+    assert_eq!(LogEntry::decode(&bytes), Ok(entry));
+}
+
+#[test]
+fn catalog_objects_follow_the_table() {
+    let part = CatalogRecord::Part;
+    let cases = [
+        (
+            Sort::NodeType,
+            part(Part::NodeType {
+                name: "ab".to_owned(),
+                allows_undeclared: true,
+            }),
+            "01 00 02 61 62 01",
+        ),
+        (
+            Sort::RelationshipType,
+            part(Part::RelationshipType {
+                name: "R".to_owned(),
+                allows_undeclared: false,
+            }),
+            "01 00 01 52 00 00",
+        ),
+        (
+            Sort::Property,
+            part(Part::Property {
+                owner: catalog(1),
+                name: "p".to_owned(),
+                kind: Kind::String,
+                optional: true,
+            }),
+            "01 00 00 00 01 00 01 70 04 01",
+        ),
+        (
+            Sort::Endpoint,
+            part(Part::Endpoint {
+                relationship: catalog(2),
+                from: catalog(1),
+                to: catalog(3),
+            }),
+            "01 00 00 00 02 00 00 00 01 00 00 00 03",
+        ),
+        (
+            Sort::Migration,
+            CatalogRecord::Migration(MigrationRecord {
+                number: 7,
+                checksum: [0xee; 32],
+                epoch: 9,
+            }),
+            "01 00 00 00 07
+             ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+             ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee ee
+             00 00 00 00 00 00 00 09",
+        ),
+    ];
+    for (sort, record, bytes) in cases {
+        assert_eq!(record.sort(), sort);
+        assert_eq!(record.encode(), hex(bytes), "{record:?}");
+        assert_eq!(CatalogRecord::decode(sort, &hex(bytes)), Ok(record));
+    }
+    for (sort, bytes) in [
+        (Sort::NodeType, "01 00 01 61 02"), // neither yes nor no
+        (Sort::RelationshipType, "01 00 01 52 00 01"), // an unknown rule
+        (Sort::Property, "01 00 00 00 01 00 01 70 05 01"), // an unknown kind
+        (Sort::Property, "01 00 00 00 00 00 01 70 04 01"), // no owner
+        (Sort::Index, "01 00 00 00 03 01 00"), // more after the end
+        (Sort::Index, "01 00 00 00 03"),    // cut short
+    ] {
+        assert!(CatalogRecord::decode(sort, &hex(bytes)).is_err(), "{bytes}");
+    }
 }
 
 #[test]
@@ -197,6 +313,9 @@ fn bytes_that_no_encoder_writes_are_refused() {
         "03 00 00 00 00 00 00 00 01 00", // more after the end
         "05 00 00 00 00 00 00 00 01 02 00 00 00 02 00 00 00 00 00 00 00 07", // no such direction
         "08 01",
+        "02 00 00 00 00 01", // no such sort
+        "02 07 00 00 00 01",
+        "02 01 00 00 00 00", // ID 0
         "ff",
     ];
     for bytes in refused {
@@ -256,6 +375,12 @@ proptest! {
         strict(&bytes, Receipt::decode(&bytes), Receipt::encode);
         strict(&bytes, LogEntry::decode(&bytes), LogEntry::encode);
         strict(&bytes, decode_block(&bytes), |ends| encode_block(ends));
+        for sort in [
+            Sort::NodeType, Sort::RelationshipType, Sort::Property,
+            Sort::Endpoint, Sort::Index, Sort::Migration,
+        ] {
+            strict(&bytes, CatalogRecord::decode(sort, &bytes), CatalogRecord::encode);
+        }
     }
 
     /// A valid record with one byte changed is refused, or is another valid one.

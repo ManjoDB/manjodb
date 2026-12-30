@@ -368,7 +368,7 @@ fn check(catalog: &Catalog, data: &Data, tightening: &Tightening, meter: &mut Me
     let all = || objects(data, tightening.type_id);
     let still_applies = match tightening.rule {
         Rule::Required(id) => find(id).is_some_and(|(_, p)| !p.optional),
-        Rule::Indexed(id) => find(id).is_some_and(|(_, p)| p.indexed),
+        Rule::Indexed(id) => find(id).is_some_and(|(_, p)| p.index.is_some()),
         Rule::Unique(id) => find(id).is_some_and(|(_, p)| p.unique),
         Rule::NoUndeclared => !allows_undeclared,
     };

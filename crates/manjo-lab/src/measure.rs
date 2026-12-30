@@ -16,7 +16,7 @@ use manjo_graph::store::{Read, Store};
 use manjo_graph::{Graph, Request, Snapshot};
 use serde_json::{Value as Json, json};
 
-use crate::place::{Dice, Job, Kind, Place, Result, open};
+use crate::place::{Dice, Job, Kind, Place, Result, graph, open};
 use crate::shapes::Shapes;
 
 /// What to run.
@@ -119,7 +119,7 @@ impl Job for Measure<'_> {
     type Output = Vec<Series>;
 
     fn run<S: Store>(self, store: S) -> Result<Vec<Series>> {
-        let graph = Graph::open(store, self.catalog.clone(), [0; 16])?;
+        let graph = graph(store, &self.catalog)?;
         let plan = self.plan(&graph.read()?)?;
         let mut all: Vec<Series> = Vec::new();
         for round in 0..=self.settings.rounds {
@@ -526,7 +526,7 @@ mod tests {
         let types = ["Source", "Target"].map(|name| catalog.node_type(name).unwrap().id);
         let at = catalog.relationship_type("AT").unwrap().id;
         let store = manjo_graph::store::Memory::default();
-        let graph = Graph::open(store, catalog.clone(), [0; 16]).unwrap();
+        let graph = graph(store, &catalog).unwrap();
         let request = Request {
             id: [1; 16],
             fingerprint: [0; 32],

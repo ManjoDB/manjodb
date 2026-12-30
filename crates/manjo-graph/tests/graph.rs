@@ -2,14 +2,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use manjo_core::{Catalog, CatalogId, EdgeId, NodeId, Value};
+use manjo_core::{Catalog, CatalogId, Change, EdgeId, Kind, NodeId, Part, Target, Value};
 use manjo_graph::check::check;
 use manjo_graph::layout::{
-    BLOCK, Direction, Key, Properties, PropertyKey, State, encode_block, encode_number,
+    BLOCK, CatalogRecord, Direction, Key, MigrationRecord, Properties, PropertyKey, Sort, State,
+    encode_block, encode_next_catalog_id, encode_number,
 };
 use manjo_graph::store::{Memory, Read, Store, Write};
 use manjo_graph::sum::seal;
-use manjo_graph::{Element, Error, Graph, Request, Transaction};
+use manjo_graph::{Element, Error, Graph, Identity, Request, Transaction};
 
 const SCHEMA: &str = r#"{"format": 1,
   "nodeTypes": {
@@ -22,6 +23,11 @@ const SCHEMA: &str = r#"{"format": 1,
     "KNOWS": {"endpoints": [{"from": "Person", "to": "Person"}]},
     "LIVES_IN": {"endpoints": [{"from": "Person", "to": "Place"}]}}}"#;
 
+const NEW: Identity = Identity {
+    database: [1; 16],
+    timeline: [2; 16],
+};
+
 type Db = Graph<Memory>;
 
 struct Names {
@@ -32,6 +38,7 @@ struct Names {
     key: PropertyKey,
     age: PropertyKey,
     note: PropertyKey,
+    key_index: CatalogId,
 }
 
 fn names(catalog: &Catalog) -> Names {
@@ -45,15 +52,14 @@ fn names(catalog: &Catalog) -> Names {
         key: property("key"),
         age: property("age"),
         note: property("note"),
+        key_index: person.properties["key"].index.unwrap(),
     }
 }
 fn database() -> (Db, Names) {
     let catalog = Catalog::from_schema_document(SCHEMA).unwrap();
-    let names = names(&catalog);
-    (
-        Graph::open(Memory::default(), catalog, [1; 16]).unwrap(),
-        names,
-    )
+    let db = Graph::open(Memory::default(), NEW).unwrap();
+    // This is commit 1.
+    (db.with_schema(&catalog).unwrap(), names(&catalog))
 }
 fn request(n: u64) -> Request {
     let mut id = [0; 16];
@@ -88,7 +94,7 @@ fn neighbors(db: &Db, at: u64, direction: Direction, type_id: CatalogId) -> Vec<
 fn a_new_database_is_empty_and_sound() {
     let (db, _) = database();
     sound(&db);
-    assert_eq!(db.read().unwrap().commit_seq().unwrap(), 0);
+    assert_eq!(db.read().unwrap().commit_seq().unwrap(), 1);
 }
 
 #[test]
@@ -107,7 +113,7 @@ fn what_is_committed_reads_back() {
             Ok(b"done".to_vec())
         })
         .unwrap();
-    assert_eq!((receipt.commit_seq, receipt.state), (1, State::Committed));
+    assert_eq!((receipt.commit_seq, receipt.state), (2, State::Committed));
     sound(&db);
     // By edge ID, one type at a time. A self-loop is seen from both sides.
     assert_eq!(
@@ -128,7 +134,7 @@ fn what_is_committed_reads_back() {
     assert_eq!(ann.properties[&n.age], Value::Int(50));
     assert!(read.node(node(4)).unwrap().is_none());
     assert_eq!(read.receipt(&request(1).id).unwrap().unwrap(), receipt);
-    let entry = read.log(1).unwrap().unwrap();
+    let entry = read.log(2).unwrap().unwrap();
     assert_eq!((entry.request, entry.changes.len()), (request(1).id, 7));
 }
 
@@ -167,7 +173,7 @@ fn a_failed_write_leaves_no_trace_and_uses_no_id() {
         assert_eq!(tx.add_node(n.person, Properties::new())?, node(1));
         Ok(vec![])
     });
-    assert_eq!(done.unwrap().commit_seq, 1);
+    assert_eq!(done.unwrap().commit_seq, 2);
     sound(&db);
 }
 
@@ -188,17 +194,17 @@ fn a_write_that_changes_nothing_has_a_receipt_and_no_log_entry() {
         tx.remove_node(short, false)?;
         Ok(vec![])
     });
-    assert_eq!(receipt.unwrap().commit_seq, 1);
+    assert_eq!(receipt.unwrap().commit_seq, 2);
     let read = db.read().unwrap();
-    assert_eq!(read.commit_seq().unwrap(), 1);
-    assert!(read.log(2).unwrap().is_none());
+    assert_eq!(read.commit_seq().unwrap(), 2);
+    assert!(read.log(3).unwrap().is_none());
     sound(&db);
     // Its ID was used, and is not used again.
     let next = db.write(&request(3), |tx| {
         assert_eq!(tx.add_node(n.place, Properties::new())?, node(3));
         Ok(vec![])
     });
-    assert_eq!(next.unwrap().commit_seq, 2);
+    assert_eq!(next.unwrap().commit_seq, 3);
 }
 
 #[test]
@@ -257,7 +263,7 @@ fn a_node_with_edges_is_removed_only_with_them() {
     assert_eq!(neighbors(&db, 2, Direction::Out, n.knows), [(4, 2)]);
     let read = db.read().unwrap();
     assert_eq!(
-        read.log(2).unwrap().unwrap().changes.len(),
+        read.log(3).unwrap().unwrap().changes.len(),
         4,
         "a node and three edges"
     );
@@ -320,13 +326,212 @@ fn a_database_is_opened_again_as_it_was_left() {
         Ok(vec![])
     })
     .unwrap();
-    let catalog = Catalog::from_schema_document(SCHEMA).unwrap();
+    let before = Catalog::from_schema_document(SCHEMA).unwrap();
     let store = db.into_store();
-    store
-        .write(|write| write.put(&Key::Meta("format".to_owned()).encode(), &[1, 0, 0, 0, 9]))
-        .unwrap();
-    let newer = Graph::open(store, catalog, [1; 16]);
-    assert!(matches!(newer, Err(Error::Format(9))));
+    // Its own IDs stay, and nobody has to know its schema.
+    let other = Identity {
+        database: [8; 16],
+        timeline: [9; 16],
+    };
+    let db = Graph::open(store, other).unwrap();
+    assert_eq!(db.read().unwrap().catalog(), &before);
+    let name = |name: &str| Key::Meta(name.to_owned()).encode();
+    let read = db.store().read().unwrap();
+    let id = read.get(&name("timeline_id")).unwrap().unwrap();
+    assert_eq!(id[..17], [&[1][..], &[2; 16]].concat());
+    sound(&db);
+    drop(read);
+    // A prototype, which held no schema, and a version of the future.
+    let store = db.into_store();
+    for format in [0, 9] {
+        let bytes = [1, 0, 0, 0, format];
+        store
+            .write(|write| write.put(&name("format"), &bytes))
+            .unwrap();
+        let refused = Graph::open(&store, NEW);
+        assert_eq!(refused.err(), Some(Error::Format(format.into())));
+    }
+}
+
+/// A change of the schema, made from the one before.
+fn migrate(db: &Db, n: u64, changes: &[Change]) -> manjo_graph::Result<u64> {
+    let receipt = db.write(&request(n), |tx| {
+        let mut catalog = tx.catalog().clone();
+        for change in changes {
+            catalog.apply(change).unwrap();
+        }
+        tx.set_catalog(catalog)?;
+        Ok(vec![])
+    })?;
+    Ok(receipt.commit_seq)
+}
+fn new_type(name: &str) -> Change {
+    Change::CreateNodeType {
+        name: name.to_owned(),
+        allows_undeclared: false,
+    }
+}
+
+#[test]
+fn a_new_database_has_no_schema() {
+    let db = Graph::open(Memory::default(), NEW).unwrap();
+    sound(&db);
+    let read = db.read().unwrap();
+    assert_eq!((read.epoch(), read.commit_seq().unwrap()), (0, 0));
+    assert_eq!(read.catalog(), &Catalog::default());
+    assert_eq!(read.catalog().next_id(), 1);
+    let refused = db.write(&request(1), |tx| {
+        tx.add_node(CatalogId::new(1).unwrap(), Properties::new())?;
+        Ok(vec![])
+    });
+    assert_eq!(refused, Err(Error::NotAllowed));
+}
+
+#[test]
+fn every_schema_of_the_corpus_is_stored() {
+    for text in [
+        SCHEMA,
+        include_str!("../../../spec/corpus/reference/schema.json"),
+        include_str!("../../../spec/corpus/schemas/d1-dependency-impact.json"),
+        include_str!("../../../spec/corpus/schemas/d2-data-lineage.json"),
+    ] {
+        let catalog = Catalog::from_schema_document(text).unwrap();
+        let db = Graph::open(Memory::default(), NEW).unwrap();
+        let db = db.with_schema(&catalog).unwrap();
+        sound(&db);
+        let db = Graph::open(db.into_store(), NEW).unwrap();
+        let read = db.read().unwrap();
+        assert_eq!((read.catalog(), read.epoch()), (&catalog, 1));
+        assert_eq!(read.catalog().next_id(), catalog.next_id());
+        drop(read);
+        // The same schema again is no change, and another one is refused.
+        let db = db.with_schema(&catalog).unwrap();
+        assert_eq!(db.read().unwrap().commit_seq().unwrap(), 1);
+        let other = r#"{"format": 1, "nodeTypes": {"Other": {}}}"#;
+        let other = Catalog::from_schema_document(other).unwrap();
+        assert_eq!(db.with_schema(&other).err(), Some(Error::Conflict));
+    }
+}
+
+#[test]
+fn a_snapshot_keeps_the_schema_it_had() {
+    let (db, n) = database();
+    let before = db.read().unwrap();
+    assert_eq!(migrate(&db, 1, &[new_type("Team")]), Ok(2));
+    let between = db.read().unwrap();
+    let rename = Change::RenameType {
+        from: Target::Node("Team".to_owned()),
+        to: "Group".to_owned(),
+    };
+    assert_eq!(migrate(&db, 2, &[rename, new_type("Team")]), Ok(3));
+    let after = db.read().unwrap();
+    let names = |read: &manjo_graph::Snapshot<_>| {
+        let types = read.catalog().node_types();
+        let types: Vec<_> = types.map(|(name, t)| (name.to_owned(), t.id)).collect();
+        (read.epoch(), types)
+    };
+    let of = |pairs: &[(&str, CatalogId)]| -> Vec<_> {
+        let pairs = pairs.iter();
+        pairs.map(|(name, id)| ((*name).to_owned(), *id)).collect()
+    };
+    let new = |more| CatalogId::new(before.catalog().next_id() + more).unwrap();
+    let old = [("Person", n.person), ("Place", n.place)];
+    // Twice: what the store says is the same as what was remembered.
+    for _ in 0..2 {
+        assert_eq!(names(&before), (1, of(&old)));
+        let team = [old[0], old[1], ("Team", new(0))];
+        assert_eq!(names(&between), (2, of(&team)));
+        let both = [("Group", new(0)), old[0], old[1], ("Team", new(1))];
+        assert_eq!(names(&after), (3, of(&both)));
+        assert_eq!(
+            names(&Graph::open(db.store(), NEW).unwrap().read().unwrap()),
+            names(&after)
+        );
+    }
+    let read = db.read().unwrap();
+    let entry = read.log(3).unwrap().unwrap();
+    assert_eq!((entry.catalog_epoch, entry.changes.len()), (3, 2));
+    sound(&db);
+}
+
+#[test]
+fn a_schema_is_read_from_the_store_only_once() {
+    let (db, n) = database();
+    let key = Key::Catalog {
+        sort: Sort::NodeType,
+        id: n.person,
+    };
+    let gone = db.store().write(|write| write.delete(&key.encode()));
+    gone.unwrap();
+    assert_eq!(db.read().unwrap().catalog().node_types().count(), 2);
+    let again = Graph::open(db.store(), NEW).unwrap().read();
+    assert!(matches!(again, Err(Error::Corrupt(_))));
+}
+
+#[test]
+fn a_schema_change_that_fails_changes_nothing() {
+    let (db, n) = database();
+    let failed = db.write(&request(1), |tx| {
+        let mut catalog = tx.catalog().clone();
+        catalog.apply(&new_type("Team")).unwrap();
+        let team = catalog.node_type("Team").unwrap().id;
+        tx.set_catalog(catalog)?;
+        // It counts at once for this write.
+        tx.add_node(team, Properties::new())?;
+        Err(Error::Conflict)
+    });
+    assert_eq!(failed, Err(Error::Conflict));
+    let read = db.read().unwrap();
+    assert_eq!(read.epoch(), 1);
+    assert!(read.catalog().node_type("Team").is_none());
+    sound(&db);
+    // The next one takes the same epoch and the same ID, and is another.
+    migrate(&db, 2, &[new_type("Group")]).unwrap();
+    let read = db.read().unwrap();
+    assert_eq!(read.epoch(), 2);
+    assert!(read.catalog().node_type("Group").is_some());
+    assert!(read.catalog().node_type("Team").is_none());
+    sound(&db);
+    // A schema made from nothing would give IDs out again.
+    let refused = db.write(&request(3), |tx| {
+        tx.set_catalog(Catalog::default())?;
+        Ok(vec![])
+    });
+    assert_eq!(refused, Err(Error::NotAllowed));
+    // The same schema is no change.
+    let same = db.write(&request(4), |tx| {
+        tx.set_catalog(tx.catalog().clone())?;
+        tx.add_node(n.place, Properties::new())?;
+        Ok(vec![])
+    });
+    assert_eq!(same.unwrap().commit_seq, 3);
+    assert_eq!(db.read().unwrap().epoch(), 2);
+    sound(&db);
+}
+
+#[test]
+fn what_is_dropped_from_the_schema_is_gone_from_the_store() {
+    let (db, _) = database();
+    let edges = |name: &str| Target::Relationship(name.to_owned());
+    let changes = [
+        Change::DropIndex {
+            on: Target::Node("Person".to_owned()),
+            name: "age".to_owned(),
+        },
+        Change::DropType(edges("LIVES_IN")),
+        Change::DropType(Target::Node("Place".to_owned())),
+    ];
+    migrate(&db, 1, &changes).unwrap();
+    let read = db.read().unwrap();
+    // The index, a pair, and two types.
+    assert_eq!(read.log(2).unwrap().unwrap().changes.len(), 4);
+    let stored = db.store().read().unwrap();
+    let objects = stored.range(&[2], Some(&[3])).unwrap().count();
+    assert_eq!(objects, read.catalog().to_parts().len());
+    let person = read.catalog().node_type("Person").unwrap();
+    let age = person.properties["age"].id;
+    assert_eq!(read.find(age, &Value::Int(1)), Err(Error::NotAllowed));
+    sound(&db);
 }
 
 /// Changes the store behind the graph's back.
@@ -441,9 +646,7 @@ fn check_notices_every_kind_of_damage() {
         (
             "an index entry is missing",
             Box::new(|n, set| {
-                let PropertyKey::Declared(index) = n.key else {
-                    unreachable!()
-                };
+                let index = n.key_index;
                 set(
                     Key::Index {
                         index,
@@ -457,9 +660,7 @@ fn check_notices_every_kind_of_damage() {
         (
             "an index entry too many",
             Box::new(|n, set| {
-                let PropertyKey::Declared(index) = n.key else {
-                    unreachable!()
-                };
+                let index = n.key_index;
                 set(
                     Key::Index {
                         index,
@@ -484,11 +685,11 @@ fn check_notices_every_kind_of_damage() {
         ),
         (
             "the commit number is behind",
-            Box::new(|_, set| set(meta("commit_seq"), Some(encode_number(0)))),
+            Box::new(|_, set| set(meta("commit_seq"), Some(encode_number(1)))),
         ),
         (
             "the commit number is ahead",
-            Box::new(|_, set| set(meta("commit_seq"), Some(encode_number(2)))),
+            Box::new(|_, set| set(meta("commit_seq"), Some(encode_number(3)))),
         ),
         (
             "a receipt is gone",
@@ -496,7 +697,7 @@ fn check_notices_every_kind_of_damage() {
         ),
         (
             "a log entry is gone",
-            Box::new(|_, set| set(Key::Log(1), None)),
+            Box::new(|_, set| set(Key::Log(2), None)),
         ),
         (
             "a record is not a record",
@@ -515,6 +716,94 @@ fn check_notices_every_kind_of_damage() {
             }),
         ),
     ];
+    let object = |sort, raw| Key::Catalog {
+        sort,
+        id: CatalogId::new(raw).unwrap(),
+    };
+    let part = |part: Part| Some(CatalogRecord::Part(part).encode());
+    let next = Catalog::from_schema_document(SCHEMA).unwrap().next_id();
+    // One object of each sort goes missing, and all others hang on it or on the log.
+    let schema = Catalog::from_schema_document(SCHEMA).unwrap().to_parts();
+    let mut cases = cases;
+    for (id, one) in schema {
+        let gone = object(CatalogRecord::Part(one).sort(), id.get());
+        cases.push((
+            "an object of the catalog is gone",
+            Box::new(move |_, set| set(gone, None)),
+        ));
+    }
+    let more: Vec<(&str, Change)> = vec![
+        (
+            "a type that was never logged",
+            Box::new(|_, set| {
+                let new = Part::NodeType {
+                    name: "Extra".to_owned(),
+                    allows_undeclared: false,
+                };
+                set(object(Sort::NodeType, next), part(new));
+                let after = encode_next_catalog_id(next + 1);
+                set(meta("next_catalog_id"), Some(after));
+            }),
+        ),
+        (
+            "a property of a type that is not there",
+            Box::new(|_, set| {
+                let new = Part::Property {
+                    owner: CatalogId::new(next).unwrap(),
+                    name: "x".to_owned(),
+                    kind: Kind::Int,
+                    optional: true,
+                };
+                set(object(Sort::Property, next + 1), part(new));
+                let after = encode_next_catalog_id(next + 2);
+                set(meta("next_catalog_id"), Some(after));
+            }),
+        ),
+        (
+            "two objects with one ID",
+            Box::new(|n, set| {
+                let new = Part::Index {
+                    property: n.person,
+                    unique: false,
+                };
+                set(object(Sort::Index, n.person.get()), part(new));
+            }),
+        ),
+        (
+            "a migration of the future",
+            Box::new(|_, set| {
+                let new = MigrationRecord {
+                    number: 1,
+                    checksum: [1; 32],
+                    epoch: 2,
+                };
+                let new = CatalogRecord::Migration(new).encode();
+                set(object(Sort::Migration, next), Some(new));
+                let after = encode_next_catalog_id(next + 1);
+                set(meta("next_catalog_id"), Some(after));
+            }),
+        ),
+        (
+            "the catalog counter is behind",
+            Box::new(|_, set| {
+                let behind = encode_next_catalog_id(next - 1);
+                set(meta("next_catalog_id"), Some(behind));
+            }),
+        ),
+        (
+            "the epoch is behind",
+            Box::new(|_, set| set(meta("catalog_epoch"), Some(encode_number(0)))),
+        ),
+        (
+            "the epoch is ahead",
+            Box::new(|_, set| set(meta("catalog_epoch"), Some(encode_number(2)))),
+        ),
+        (
+            "the timeline is gone",
+            Box::new(|_, set| set(meta("timeline_id"), Some(vec![1]))),
+        ),
+    ];
+    cases.extend(more);
     for (name, change) in cases {
         let problems = damaged(change);
         assert!(!problems.is_empty(), "{name} was not noticed");
@@ -522,7 +811,7 @@ fn check_notices_every_kind_of_damage() {
 }
 
 /// Reads all that queries can read.
-fn walk(db: &Db, n: &Names) -> manjo_graph::Result<()> {
+fn walk<S: Store>(db: &Graph<S>, n: &Names) -> manjo_graph::Result<()> {
     let read = db.read()?;
     read.commit_seq()?;
     for node in read.nodes()? {
@@ -551,6 +840,8 @@ fn walk(db: &Db, n: &Names) -> manjo_graph::Result<()> {
     }
     read.receipt(&request(1).id)?;
     read.log(1)?;
+    read.log(2)?;
+    read.receipt(&[0xff; 16])?;
     Ok(())
 }
 
@@ -587,9 +878,13 @@ fn a_changed_bit_in_any_value_is_never_read_as_data() {
             set(key, &changed);
             assert!(!check(&db, true).unwrap().is_empty(), "{name:?}, bit {bit}");
             // Reads do not look at the counters that only writers use.
-            let read_by_queries = !matches!(&name, Key::Meta(name) if name != "commit_seq");
+            let only_writers = ["next_node_id", "next_edge_id", "log_floor", "receipt_floor"];
+            let never = ["database_uuid", "timeline_id"];
+            let read_by_queries = !matches!(&name, Key::Meta(name)
+                if only_writers.contains(&name.as_str()) || never.contains(&name.as_str()));
             if read_by_queries {
-                let read = walk(&db, &n);
+                // Opened again, because a schema is read only once.
+                let read = Graph::open(db.store(), NEW).and_then(|db| walk(&db, &n));
                 assert!(
                     matches!(read, Err(Error::Corrupt(_))),
                     "{name:?}, bit {bit}"

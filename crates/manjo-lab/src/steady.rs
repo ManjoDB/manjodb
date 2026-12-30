@@ -14,7 +14,7 @@ use manjo_graph::store::{Store, Write};
 use manjo_graph::{Graph, Request, sum};
 
 use crate::measure::percentile;
-use crate::place::{Dice, Job, Kind, Place, Result, open, used, written};
+use crate::place::{Dice, Job, Kind, Place, Result, graph, open, used, written};
 use crate::shapes::{Make, SCHEMA, Shapes};
 
 /// How long a long reader holds its snapshot.
@@ -181,7 +181,7 @@ impl<S: Store> Kept<S> {
             shapes: Shapes::new(100),
             nodes,
         };
-        let graph = Graph::open(store, make.catalog.clone(), [0; 16])?;
+        let graph = graph(store, &make.catalog)?;
         let graph = graph.keeping(receipts, log);
         make.fill(&graph)?;
         Ok(Self {
@@ -314,7 +314,7 @@ impl Job for Steady<'_> {
 
     fn run<S: Store>(self, store: S) -> Result<String> {
         let types = types(&self.catalog)?;
-        let graph = Graph::open(store, self.catalog.clone(), [0; 16])?;
+        let graph = graph(store, &self.catalog)?;
         let nodes = graph.read()?.highest_node()?;
         let (stop, snapshots) = (AtomicBool::new(false), AtomicU64::new(0));
         let start = used(self.file)?;
@@ -480,7 +480,7 @@ mod tests {
 
         fn run<S: Store>(self, store: S) -> Result<Vec<u64>> {
             let types = types(&self.0.catalog)?;
-            let graph = Graph::open(store, self.0.catalog.clone(), [0; 16])?;
+            let graph = graph(store, &self.0.catalog)?;
             let mut queues = Vec::new();
             let mut report = String::new();
             self.0

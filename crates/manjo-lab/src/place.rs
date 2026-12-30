@@ -5,6 +5,7 @@ use std::str::FromStr;
 
 use manjo_core::Catalog;
 use manjo_graph::store::{Memory, Store};
+use manjo_graph::{Graph, Identity};
 use manjo_store_redb::Redb;
 
 pub type Failure = Box<dyn std::error::Error>;
@@ -48,6 +49,15 @@ pub fn open<J: Job>(kind: Kind, folder: &Path, job: J) -> Result<J::Output> {
         Kind::Memory => job.run(Memory::default()),
         Kind::Redb => job.run(Redb::open(folder.join("data.redb"))?),
     }
+}
+
+/// The graph in a store, which gets this schema if it is new.
+pub fn graph<S: Store>(store: S, catalog: &Catalog) -> manjo_graph::Result<Graph<S>> {
+    let new = Identity {
+        database: [0; 16],
+        timeline: [0; 16],
+    };
+    Graph::open(store, new)?.with_schema(catalog)
 }
 
 /// The folder of a store and its schema. It is removed in the end, unless the

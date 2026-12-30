@@ -1,11 +1,13 @@
-//! The stored bytes: RFC-0001 §6. Format 0, which is not frozen.
+//! The stored bytes: RFC-0001 §6, format 1. Any change here needs a new format.
 //!
 //! Decoders are strict. They accept only what the encoders write, never panic,
 //! and check every length against what is there before they allocate.
 
 use std::collections::BTreeMap;
 
-use manjo_core::{CatalogId, Corrupt, EdgeId, NodeId, Value, decode_value, encode_value};
+use manjo_core::{
+    CatalogId, Corrupt, EdgeId, Kind, NodeId, Part, Value, decode_value, encode_value,
+};
 
 type Result<T> = std::result::Result<T, Corrupt>;
 
@@ -13,6 +15,7 @@ type Result<T> = std::result::Result<T, Corrupt>;
 const VERSION: u8 = 1;
 
 const META: u8 = 0x01;
+const CATALOG: u8 = 0x02;
 const NODE: u8 = 0x03;
 const EDGE: u8 = 0x04;
 const ADJACENT: u8 = 0x05;
@@ -38,11 +41,57 @@ impl Direction {
     pub const BOTH: [Self; 2] = [Self::Out, Self::In];
 }
 
+/// What an object of the catalog is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Sort {
+    /// A node type.
+    NodeType,
+    /// A relationship type.
+    RelationshipType,
+    /// A declared property.
+    Property,
+    /// A pair of node types that a relationship type may join.
+    Endpoint,
+    /// An index.
+    Index,
+    /// That a migration was applied.
+    Migration,
+}
+
+impl Sort {
+    /// All, in the order of their bytes, which start at 1.
+    const ALL: [Self; 6] = [
+        Self::NodeType,
+        Self::RelationshipType,
+        Self::Property,
+        Self::Endpoint,
+        Self::Index,
+        Self::Migration,
+    ];
+
+    fn of(part: &Part) -> Self {
+        match part {
+            Part::NodeType { .. } => Self::NodeType,
+            Part::RelationshipType { .. } => Self::RelationshipType,
+            Part::Property { .. } => Self::Property,
+            Part::Endpoint { .. } => Self::Endpoint,
+            Part::Index { .. } => Self::Index,
+        }
+    }
+}
+
 /// A key of the store.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Key {
     /// A number or name about the whole database.
     Meta(String),
+    /// An object of the catalog.
+    Catalog {
+        /// What it is.
+        sort: Sort,
+        /// Its ID.
+        id: CatalogId,
+    },
     /// A node's record.
     Node(NodeId),
     /// An edge's record.
@@ -89,6 +138,10 @@ impl Key {
             Self::Meta(name) => {
                 out.push(META);
                 out.extend(name.as_bytes());
+            }
+            Self::Catalog { sort, id } => {
+                out.extend([CATALOG, *sort as u8 + 1]);
+                out.extend(id.get().to_be_bytes());
             }
             Self::Node(id) => {
                 out.push(NODE);
@@ -141,6 +194,14 @@ impl Key {
                     return Err(Corrupt);
                 }
                 Self::Meta(name.iter().map(|&byte| char::from(byte)).collect())
+            }
+            CATALOG => {
+                let sort = usize::from(input.byte()?).checked_sub(1);
+                let sort = sort.and_then(|sort| Sort::ALL.get(sort));
+                Self::Catalog {
+                    sort: *sort.ok_or(Corrupt)?,
+                    id: input.catalog()?,
+                }
             }
             NODE => Self::Node(input.node()?),
             EDGE => Self::Edge(input.edge()?),
@@ -196,6 +257,8 @@ pub fn adjacent(node: NodeId, of: Option<(Direction, Option<CatalogId>)>) -> Vec
     out
 }
 
+/// The start of every catalog object's key.
+pub const CATALOGS: &[u8] = &[CATALOG];
 /// The start of every node's key.
 pub const NODES: &[u8] = &[NODE];
 /// The start of every edge's key.
@@ -236,6 +299,152 @@ pub enum PropertyKey {
 
 /// The properties of an object.
 pub type Properties = BTreeMap<PropertyKey, Value>;
+
+/// That a migration was applied.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MigrationRecord {
+    /// Its place in the sequence, from 1.
+    pub number: u32,
+    /// The checksum of its file.
+    pub checksum: [u8; 32],
+    /// The epoch it produced.
+    pub epoch: u64,
+}
+
+/// An object of the catalog, as stored.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CatalogRecord {
+    /// A part of the schema.
+    Part(Part),
+    /// That a migration was applied.
+    Migration(MigrationRecord),
+}
+
+impl CatalogRecord {
+    /// What it is, which is in its key.
+    pub fn sort(&self) -> Sort {
+        match self {
+            Self::Part(part) => Sort::of(part),
+            Self::Migration(_) => Sort::Migration,
+        }
+    }
+
+    /// The bytes.
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = vec![VERSION];
+        match self {
+            Self::Part(part) => match part {
+                Part::NodeType {
+                    name,
+                    allows_undeclared,
+                } => {
+                    encode_name(name, &mut out);
+                    out.push(u8::from(*allows_undeclared));
+                }
+                Part::RelationshipType {
+                    name,
+                    allows_undeclared,
+                } => {
+                    encode_name(name, &mut out);
+                    // Parallel edges are always allowed so far.
+                    out.extend([u8::from(*allows_undeclared), 0]);
+                }
+                Part::Property {
+                    owner,
+                    name,
+                    kind,
+                    optional,
+                } => {
+                    out.extend(owner.get().to_be_bytes());
+                    encode_name(name, &mut out);
+                    out.extend([kind_tag(*kind), u8::from(*optional)]);
+                }
+                Part::Endpoint {
+                    relationship,
+                    from,
+                    to,
+                } => {
+                    for id in [relationship, from, to] {
+                        out.extend(id.get().to_be_bytes());
+                    }
+                }
+                Part::Index { property, unique } => {
+                    out.extend(property.get().to_be_bytes());
+                    out.push(u8::from(*unique));
+                }
+            },
+            Self::Migration(migration) => {
+                out.extend(migration.number.to_be_bytes());
+                out.extend(migration.checksum);
+                out.extend(migration.epoch.to_be_bytes());
+            }
+        }
+        out
+    }
+
+    /// Reads an object that its key says is of this sort.
+    ///
+    /// # Errors
+    ///
+    /// For bytes that [`CatalogRecord::encode`] does not write.
+    pub fn decode(sort: Sort, bytes: &[u8]) -> Result<Self> {
+        let mut input = Input::value(bytes)?;
+        let record = match sort {
+            Sort::NodeType => Self::Part(Part::NodeType {
+                name: input.name()?,
+                allows_undeclared: input.flag()?,
+            }),
+            Sort::RelationshipType => {
+                let part = Part::RelationshipType {
+                    name: input.name()?,
+                    allows_undeclared: input.flag()?,
+                };
+                if input.byte()? != 0 {
+                    return Err(Corrupt);
+                }
+                Self::Part(part)
+            }
+            Sort::Property => Self::Part(Part::Property {
+                owner: input.catalog()?,
+                name: input.name()?,
+                kind: match input.byte()? {
+                    1 => Kind::Boolean,
+                    2 => Kind::Int,
+                    3 => Kind::Float,
+                    4 => Kind::String,
+                    _ => return Err(Corrupt),
+                },
+                optional: input.flag()?,
+            }),
+            Sort::Endpoint => Self::Part(Part::Endpoint {
+                relationship: input.catalog()?,
+                from: input.catalog()?,
+                to: input.catalog()?,
+            }),
+            Sort::Index => Self::Part(Part::Index {
+                property: input.catalog()?,
+                unique: input.flag()?,
+            }),
+            Sort::Migration => Self::Migration(MigrationRecord {
+                number: input.u32()?,
+                checksum: input.array()?,
+                epoch: input.u64()?,
+            }),
+        };
+        input.end()?;
+        Ok(record)
+    }
+}
+
+/// The tag that a value of this kind starts with (RFC-0001 §4).
+fn kind_tag(kind: Kind) -> u8 {
+    match kind {
+        Kind::Boolean => 1,
+        Kind::Int => 2,
+        Kind::Float => 3,
+        Kind::String => 4,
+    }
+}
 
 /// A node, as stored.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -373,6 +582,25 @@ pub fn decode_number(bytes: &[u8]) -> Result<u64> {
     Ok(number)
 }
 
+/// The value of `next_catalog_id`.
+pub fn encode_next_catalog_id(id: u32) -> Vec<u8> {
+    let mut out = vec![VERSION];
+    out.extend(id.to_be_bytes());
+    out
+}
+
+/// Reads the value of `next_catalog_id`.
+///
+/// # Errors
+///
+/// For bytes that [`encode_next_catalog_id`] does not write.
+pub fn decode_next_catalog_id(bytes: &[u8]) -> Result<u32> {
+    let mut input = Input::value(bytes)?;
+    let id = input.u32()?;
+    input.end()?;
+    Ok(id)
+}
+
 /// The value of a key that says all by being there.
 pub const EMPTY: &[u8] = &[VERSION];
 
@@ -455,10 +683,18 @@ impl Receipt {
 /// One changed object in a log entry: its record, or `None` if it was removed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LogChange {
-    /// The object: a node or an edge.
+    /// The object: a node, an edge, or an object of the catalog.
     pub key: Key,
     /// Its record after the commit.
     pub value: Option<Vec<u8>>,
+}
+
+impl LogChange {
+    /// The bytes it takes in an entry.
+    pub fn size(&self) -> usize {
+        let value = self.value.as_ref().map_or(0, |value| 4 + value.len());
+        1 + 4 + self.key.encode().len() + value
+    }
 }
 
 /// What one commit changed (RFC-0001 §6.4).
@@ -470,19 +706,28 @@ pub struct LogEntry {
     pub principal: String,
     /// When, in milliseconds since 1970.
     pub time: i64,
-    /// The schema it was made under.
+    /// The schema it was made under, or the one it made.
     pub catalog_epoch: u64,
     /// Each changed object once, in key order.
     pub changes: Vec<LogChange>,
 }
 
 impl LogEntry {
+    /// The most bytes an entry may take (RFC-0001 §6.4).
+    pub const LIMIT: usize = 256 << 20;
+
+    /// What an entry takes before its changes.
+    pub fn header(principal: &str) -> usize {
+        // The version, the request, a length, the time, the epoch, and the count.
+        1 + 16 + 2 + principal.len() + 8 + 8 + 4
+    }
+
     /// The bytes.
     ///
     /// # Panics
     ///
-    /// If a change is to something other than a node or an edge, or a length does
-    /// not fit its field.
+    /// If a change is to something other than a node, an edge, or an object of the
+    /// catalog, or a length does not fit its field.
     pub fn encode(&self) -> Vec<u8> {
         let mut out = vec![VERSION];
         out.extend(self.request);
@@ -497,7 +742,9 @@ impl LogEntry {
                 (Key::Node(_), None) => 2,
                 (Key::Edge(_), Some(_)) => 3,
                 (Key::Edge(_), None) => 4,
-                _ => unreachable!("only nodes and edges are logged"),
+                (Key::Catalog { .. }, Some(_)) => 5,
+                (Key::Catalog { .. }, None) => 6,
+                _ => unreachable!("only records are logged"),
             });
             encode_bytes(&change.key.encode(), &mut out);
             if let Some(value) = &change.value {
@@ -532,8 +779,10 @@ impl LogEntry {
             before = bytes;
             let key = Key::decode(bytes)?;
             let value = match (operation, &key) {
-                (1, Key::Node(_)) | (3, Key::Edge(_)) => Some(input.bytes()?.to_vec()),
-                (2, Key::Node(_)) | (4, Key::Edge(_)) => None,
+                (1, Key::Node(_)) | (3, Key::Edge(_)) | (5, Key::Catalog { .. }) => {
+                    Some(input.bytes()?.to_vec())
+                }
+                (2, Key::Node(_)) | (4, Key::Edge(_)) | (6, Key::Catalog { .. }) => None,
                 _ => return Err(Corrupt),
             };
             changes.push(LogChange { key, value });
@@ -606,6 +855,14 @@ impl<'a> Input<'a> {
 
     fn byte(&mut self) -> Result<u8> {
         self.array().map(|[byte]| byte)
+    }
+
+    fn flag(&mut self) -> Result<bool> {
+        match self.byte()? {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => Err(Corrupt),
+        }
     }
 
     fn u32(&mut self) -> Result<u32> {

@@ -6,7 +6,7 @@ use manjo_graph::check::check;
 use manjo_graph::layout::{Key, Properties, PropertyKey, decode_number};
 use manjo_graph::store::{Read, Store, Write};
 use manjo_graph::sum;
-use manjo_graph::{Element, Error, Graph, Request, Transaction};
+use manjo_graph::{Element, Error, Graph, Identity, Request, Transaction};
 
 use crate::Dice;
 
@@ -25,17 +25,23 @@ pub(crate) fn catalog() -> Catalog {
     Catalog::from_schema_document(SCHEMA).expect("the schema is valid")
 }
 
-/// Opens the graph in a store, or makes an empty one.
+/// Opens the graph in a store, or makes one with the schema, which is commit 1.
 pub(crate) fn open<S: Store>(store: S) -> Result<Graph<S>, String> {
-    Graph::open(store, catalog(), [7; 16]).map_err(|error| error.to_string())
+    let new = Identity {
+        database: [7; 16],
+        timeline: [8; 16],
+    };
+    let graph = Graph::open(store, new).and_then(|graph| graph.with_schema(&catalog()));
+    graph.map_err(|error| error.to_string())
 }
 
-/// The number of the last commit.
+/// The number of the last commit of this workload. The schema is not one of them.
 pub(crate) fn last(read: &impl Read) -> Result<u64, String> {
     let key = Key::Meta("commit_seq".to_owned()).encode();
     let bytes = sum::get(read, &key).map_err(|error| error.to_string())?;
     let number = bytes.and_then(|bytes| decode_number(bytes.as_ref()).ok());
-    number.ok_or_else(|| "half-done: there is no commit number".to_owned())
+    let number = number.ok_or_else(|| "half-done: there is no commit number".to_owned())?;
+    Ok(number.saturating_sub(1))
 }
 
 /// Makes commit `n`, which follows from the seed and the commits before it.
@@ -70,9 +76,13 @@ pub(crate) fn commit<S: Store>(graph: &Graph<S>, seed: u64, n: u64) -> Result<()
         Ok(n.to_be_bytes().repeat(dice.roll(40) as usize))
     });
     let receipt = done.map_err(|error| error.to_string())?;
-    match receipt.commit_seq == n {
+    match receipt.commit_seq == n + 1 {
         true => Ok(()),
-        false => Err(format!("commit {n} got number {}", receipt.commit_seq)),
+        false => Err(format!(
+            "commit {} got number {}",
+            n + 1,
+            receipt.commit_seq
+        )),
     }
 }
 

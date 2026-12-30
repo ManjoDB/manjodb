@@ -336,7 +336,7 @@ impl Transaction<'_> {
                 .catalog
                 .node_type(&variable.type_name)
                 .and_then(|t| t.properties.get(name))
-                .is_some_and(|p| p.indexed);
+                .is_some_and(|p| p.index.is_some());
         if indexed {
             let mut key = Vec::new();
             encode_ordered(&value, &mut key);

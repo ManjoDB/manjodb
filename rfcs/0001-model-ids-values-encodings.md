@@ -93,7 +93,7 @@ Declared properties are stored by ID, so renaming one changes only the catalog. 
 
 | Name | Content |
 | --- | --- |
-| `format` | `u32`. 0 while the layout is unfrozen |
+| `format` | `u32`. 1. A store with 0 is a prototype, and is refused |
 | `database_uuid` | 16 bytes. A restore keeps it |
 | `timeline_id` | 16 random bytes. Made with the database, and **made anew by every restore** |
 | `next_node_id`, `next_edge_id` | `u64`, the next unallocated ID |
@@ -116,7 +116,7 @@ Declared properties are stored by ID, so renaming one changes only the catalog. 
 | `05` | Index | `u32` property, `u8` unique |
 | `06` | Migration record | `u32` number, 32-byte checksum, `u64` epoch it produced |
 
-**An index has an ID of its own,** from the shared counter, and index entries (family `07`) carry that ID, not the property's. An index that is dropped and made again gets a new ID, so it never meets old entries. Making an index unique, or no longer unique, keeps its ID: the entries are the same (§7).
+**An index has an ID of its own,** from the shared counter, and index entries (family `07`) carry that ID, not the property's. An index that is dropped and made again gets a new ID, so it never meets old entries. The same holds for an index that becomes unique, or stops being unique: no step changes an index, so it is dropped and made again ([RFC-0003](0003-schema-document-and-catalog.md) §4.2).
 
 ### 6.3 Receipts
 
@@ -264,3 +264,4 @@ For `manjo-core` (M1.1) and `manjo-graph` (M3.3):
 - **2026-12-29, G-STORAGE.** The key layout and the value formats are frozen for v0.1, on redb. `format` becomes 1 with the first engine that stores the catalog (§6.2), because a store without one cannot be read by itself. A store with `format` 0 is a prototype and is not carried over.
 - **2026-12-29, what may still be added.** The owner allows the additions of task T2 in the [M4 plan](m4-implementation-plan.md) before `format` becomes 1: a timeline ID for a restored database, an ID for each index in the catalog, and a limit on the size of a migration's log entry. How nodes, edges, properties, and values are stored does not change.
 - **2026-12-30, the additions of task T2** (accepted by the owner the same day). A timeline ID (§6.1), a clear rule for index IDs (§6.2), and a limit of 256 MiB on a log entry (§6.4), after measuring [what large migrations cost](../research/storage/entries.md). With these, the list of what may still be added is done. From `format` 1 on, any change to the bytes needs a new `format`.
+- **2026-12-30, `format` is 1** (M4, T3): the schema is stored. The rule for index IDs in §6.2 is corrected. It had said that an index keeps its ID when it becomes unique, but RFC-0003 has no step that changes an index.
