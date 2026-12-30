@@ -11,6 +11,7 @@
 //! manjo-lab steady redb <folder> [--seconds n] [--rate n] [--reader yes]
 //! manjo-lab entries redb [--objects n] [--text n]
 //! manjo-lab steps redb [--objects n]
+//! manjo-lab reopen <folder>
 //! ```
 //!
 //! `load` fills a store from a dataset and checks it. `--compare` also loads the
@@ -22,7 +23,8 @@
 //! gate S11: what receipts and the log add to a commit, and to the disk in a day.
 //! `steady` is for gates S9 and S12, on a store that `shapes` made. `entries`
 //! shows what one transaction costs that changes many objects, and `steps` what
-//! each kind of migration step does.
+//! each kind of migration step does. `reopen` times opening a store that was not
+//! closed.
 //!
 //! Run it with `cargo run --release -p manjo-lab --`.
 
@@ -31,6 +33,7 @@ mod layouts;
 mod load;
 mod measure;
 mod place;
+mod reopen;
 mod shapes;
 mod steady;
 
@@ -49,7 +52,8 @@ const USAGE: &str =
        manjo-lab day redb [--writes n]
        manjo-lab steady redb <folder> [--seconds n] [--rate n] [--reader yes]
        manjo-lab entries redb [--objects n] [--text n]
-       manjo-lab steps redb [--objects n]";
+       manjo-lab steps redb [--objects n]
+       manjo-lab reopen <folder>";
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -134,6 +138,8 @@ fn start(words: &[&str]) -> Result<String> {
             let [objects] = values(options, ["--objects"])?;
             entries::steps(store.parse()?, objects.unwrap_or("10000").parse()?)
         }
+        ["reopen", folder] => reopen::run(Path::new(folder)),
+        ["reopen", folder, "--leave", "yes"] => reopen::leave(Path::new(folder)),
         ["compare", first, second] => {
             let read = |file: &str| -> Result<serde_json::Value> {
                 Ok(serde_json::from_str(&std::fs::read_to_string(file)?)?)

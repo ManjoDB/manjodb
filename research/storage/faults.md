@@ -57,6 +57,18 @@ Added 2026-12-30 (M4, T1). The tests above end by opening the store again. A pro
 
 **Not tested:** a full disk on Windows and macOS with a real disk. On Windows the same path is tested with simulated storage. macOS reserves nothing, so there a full disk can still stop writes until the program opens the store again. xfs and btrfs were not at hand.
 
+**How long reopening takes** when the store was not closed, as after a crash, or after a disk that became full during a commit. Measured in WSL, on ext4; the last column is one run after another with the file out of memory.
+
+| Database | File in memory | File not in memory |
+| --- | --- | --- |
+| 20,000 nodes, 0.42 million edges, 0.14 GB | 0.06 s | Not measured |
+| 100,000 nodes, 1.2 million edges, 0.31 GB | 0.2 s | Not measured |
+| 1 million nodes, 10 million edges, 2.6 GB | 3.4 to 5.6 s | 36 to 37 s |
+
+A store that was closed properly opens in a few milliseconds. The time grows with the file, because redb reads all of it, and it depends on the disk. Nobody can read or write meanwhile. `manjo-lab reopen <folder>` repeats the measurement in memory.
+
+redb can avoid this with *quick repair*: each commit then also saves what the repair works out. By its documentation, commits are slower and recovery is almost instant. It also no longer reads all data after a crash, which is what notices most damage in the table above. ManjoDB does not use it, and what it costs a commit is not measured.
+
 ## Write documents and their receipts
 
 Added 2026-12-30 (M4, T9). The tests above write through the graph layer. These send MQL to the engine, like a client that remembers every answer. Some requests are refused, some change nothing, and some change hundreds of objects. After each kill or cut:
