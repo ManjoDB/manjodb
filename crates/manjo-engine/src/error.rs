@@ -15,6 +15,10 @@ pub enum Code {
     Catalog(CatalogCode),
     /// `invalid_schema_document`
     InvalidSchemaDocument,
+    /// `invalid_request`: a path request that makes no sense.
+    InvalidRequest,
+    /// `invalid_value`: a value in it that is none.
+    InvalidValue,
     /// `writer_busy`
     WriterBusy,
     /// `storage_full`
@@ -34,6 +38,8 @@ impl Code {
             Self::Mql(code) => code.code(),
             Self::Catalog(code) => code.code(),
             Self::InvalidSchemaDocument => SchemaError::CODE,
+            Self::InvalidRequest => "P0001",
+            Self::InvalidValue => "P0002",
             Self::WriterBusy => "T0004",
             Self::StorageFull => "T0006",
             Self::StorageFailed => "T0007",
@@ -48,6 +54,8 @@ impl Code {
             Self::Mql(code) => code.name(),
             Self::Catalog(code) => code.name(),
             Self::InvalidSchemaDocument => "invalid_schema_document",
+            Self::InvalidRequest => "invalid_request",
+            Self::InvalidValue => "invalid_value",
             Self::WriterBusy => "writer_busy",
             Self::StorageFull => "storage_full",
             Self::StorageFailed => "storage_failed",
@@ -305,6 +313,8 @@ mod tests {
         let catalog = CatalogCode::ALL.iter().map(|code| Code::Catalog(*code));
         let own = [
             Code::InvalidSchemaDocument,
+            Code::InvalidRequest,
+            Code::InvalidValue,
             Code::WriterBusy,
             Code::StorageFull,
             Code::StorageFailed,

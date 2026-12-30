@@ -10,6 +10,7 @@
 //! | `cut` | The same, and the power fails in the middle. Then the client asks again |
 //! | `dry` | A dry run |
 //! | `read` | The first page of a query. `next` gets the one after it, whatever happened since |
+//! | `path` | `reach` or `shortest_path` |
 //! | `migrate` | A migration file with these steps |
 //! | `push` | Another schema document |
 //! | `reopen` | The database is closed and opened |
@@ -240,6 +241,7 @@ impl Pair {
             "dry" => self.dry(step)?,
             "read" => self.read(step["key"].as_u64(), step, &step["mql"], None)?,
             "next" => self.next(step)?,
+            "path" => self.path(step)?,
             "migrate" => self.migrate(step)?,
             "push" => self.push(step)?,
             "reopen" => {
@@ -420,6 +422,41 @@ impl Pair {
             return Ok(json!(["", "nothing_left"]));
         };
         self.read(Some(key), &first, &first["mql"], Some(cursors))
+    }
+
+    fn path(&mut self, step: &Json) -> Answer<Json> {
+        let request = &step["request"];
+        let limits = Limits::default();
+        let (ours, theirs) = match text(step, "op") {
+            "reach" => (
+                self.db().reach(request),
+                self.reference.reach(request, limits),
+            ),
+            _ => (
+                self.db().shortest_path(request),
+                self.reference.shortest_path(request, limits),
+            ),
+        };
+        // The numbers of commits differ, and how much was looked at may.
+        let seen = |mut body: Json| {
+            body.as_object_mut().map(|body| body.remove("meta"));
+            body
+        };
+        let theirs = theirs.map_or_else(|error| json!([error.code, error.name]), seen);
+        let ours = match ours {
+            Ok(body) => seen(body),
+            Err(error) => json!([error.code.code(), error.code.name()]),
+        };
+        agree(&ours, &theirs)?;
+        // For the tally: whether anything was found.
+        let found = ours["results"]
+            .as_array()
+            .is_some_and(|results| !results.is_empty());
+        Ok(match ours.is_array() {
+            true => ours,
+            false if found || ours["outcome"] == "found" => json!({}),
+            false => json!(["", "no_path"]),
+        })
     }
 
     fn migrate(&mut self, step: &Json) -> Answer<Json> {

@@ -126,14 +126,22 @@ impl Maker {
     /// The next step.
     pub fn step(&mut self, dice: &mut Dice, now: &Now<'_>) -> Json {
         let catalog = now.catalog;
+        let mut joined = Vec::new();
         let lines = now.objects.lines().map(|line| {
             let line: Json = serde_json::from_str(line).expect("the reference writes JSON");
+            let ends = [&line["from"], &line["to"]];
+            joined.extend(
+                ends.iter()
+                    .filter_map(|end| end.as_str().map(str::to_owned)),
+            );
             let id = line.get("node").or(line.get("edge")).and_then(Json::as_str);
             let text = |json: Option<&str>| json.unwrap_or_default().to_owned();
             (text(line["type"].as_str()), text(id))
         });
+        let there = lines.collect();
         let mut document = Document {
-            there: lines.collect(),
+            there,
+            joined,
             dice,
             catalog,
             aliases: Vec::new(),
@@ -159,9 +167,10 @@ impl Maker {
                 json!({"do": "read", "key": self.queries, "mql": mql, "take": take,
                        "params": document.given})
             }
-            80..93 if !now.queries.is_empty() => {
+            80..88 if !now.queries.is_empty() => {
                 json!({"do": "next", "key": dice.pick(&now.queries)})
             }
+            88..93 if document.join().is_some() => document.path(),
             93..97 => json!({"do": "migrate", "steps": migration(dice, catalog)}),
             97 => json!({"do": "push", "schema": schema(dice), "accept": dice.chance(2)}),
             98.. => json!({"do": "reopen"}),
@@ -206,6 +215,8 @@ struct Document<'d> {
     given: BTreeMap<String, Json>,
     /// The type and ID of what there is.
     there: Vec<(String, String)>,
+    /// The IDs of nodes at the ends of edges.
+    joined: Vec<String>,
 }
 
 impl Document<'_> {
@@ -429,8 +440,11 @@ impl Document<'_> {
         else {
             return Vec::new();
         };
-        let (declared, _) = self.declared(&alias.of, alias.is_edge);
+        let (declared, open) = self.declared(&alias.of, alias.is_edge);
         let mut lines = Vec::new();
+        if open && self.dice.chance(2) && declared.iter().all(|(name, _)| name != "free") {
+            lines.push(format!("set {}.free = {}", alias.name, self.value(None)));
+        }
         for (name, property) in declared {
             let wanted = match property.optional {
                 true => self.dice.chance(3),
@@ -673,6 +687,152 @@ impl Document<'_> {
         let word = if distinct { "distinct " } else { "" };
         lines.push(format!("show {word}{}", shown.join(", ")));
         lines.join("\n")
+    }
+}
+
+impl Document<'_> {
+    /// A request for `reach` or `shortest_path`. Most start from a node that is there,
+    /// and take steps that the schema allows.
+    fn path(&mut self) -> Json {
+        let node_types: Vec<String> = self
+            .catalog
+            .node_types()
+            .map(|(name, _)| name.to_owned())
+            .collect();
+        let mut nodes = self.there.clone();
+        nodes.retain(|(of, _)| node_types.contains(of));
+        // Mostly one that a path can leave.
+        let mut good = nodes.clone();
+        good.retain(|(_, id)| self.joined.contains(id));
+        if good.is_empty() || self.dice.chance(12) {
+            good.clone_from(&nodes);
+        }
+        let start = (!good.is_empty()).then(|| self.dice.pick(&good));
+        // The types that a path can be at, step by step.
+        let mut at: Vec<String> = start.iter().map(|(of, _)| of.clone()).collect();
+        let mut steps = Vec::new();
+        for _ in 0..self.dice.pick(&[1, 1, 1, 2, 2, 3]) {
+            let (step, next) = self.hop(&at);
+            steps.push(step);
+            at = next;
+        }
+        let mut request = json!({"steps": steps, "max_depth": 1 + self.dice.roll(6)});
+        if self.dice.chance(3) {
+            let from: Vec<String> = start.iter().map(|(of, _)| of.clone()).collect();
+            request["finish"] = self.hop(&from).0;
+        }
+        if self.dice.chance(4) {
+            let last = steps.len() as u64;
+            let mut ends = vec![json!(1 + self.dice.roll(last))];
+            let has_finish = request.get("finish").is_some();
+            if if has_finish {
+                self.dice.chance(2)
+            } else {
+                self.dice.chance(30)
+            } {
+                ends.push(json!("finish"));
+            }
+            request["ends_at"] = Json::Array(ends);
+        }
+        let place = |document: &mut Self| match good.is_empty() || document.dice.chance(25) {
+            true => json!({"id": "9999"}),
+            false => json!({"id": document.dice.pick(&good).1}),
+        };
+        request["start"] = match &start {
+            Some((_, id)) if !self.dice.chance(25) => json!({"id": id}),
+            _ => place(self),
+        };
+        if let Some(by_key) = self.by_key().filter(|_| self.dice.chance(12)) {
+            request["start"] = by_key;
+        }
+        if self.dice.chance(3) {
+            request["show"] = self.shown();
+        }
+        if self.dice.chance(2) {
+            if self.dice.chance(4) {
+                request["include_start"] = json!(true);
+            }
+            return json!({"do": "path", "op": "reach", "request": request});
+        }
+        request["target"] = match self.dice.chance(4) {
+            true => request["start"].clone(),
+            false => place(self),
+        };
+        if self.dice.chance(3) {
+            request["min_depth"] = json!(1);
+        }
+        json!({"do": "path", "op": "shortest_path", "request": request})
+    }
+
+    /// A step that can be taken from one of these types, mostly, and the types it can
+    /// lead to.
+    fn hop(&mut self, at: &[String]) -> (Json, Vec<String>) {
+        let joins = self.joins();
+        let mut ways: Vec<(String, &str, String)> = Vec::new();
+        for (of, from, to) in joins {
+            if at.contains(&from) {
+                ways.push((of.clone(), "out", to.clone()));
+            }
+            if at.contains(&to) {
+                ways.push((of, "in", from));
+            }
+        }
+        if ways.is_empty() || self.dice.chance(25) {
+            let direction = self.dice.pick(&["in", "out"]);
+            let of = match self.join() {
+                Some((of, ..)) if !self.dice.chance(12) => of,
+                _ => self.dice.pick(&EDGES).to_owned(),
+            };
+            return (json!({"direction": direction, "types": [of]}), Vec::new());
+        }
+        let (_, direction, _) = self.dice.pick(&ways);
+        ways.retain(|(_, way, _)| *way == direction);
+        let mut types: Vec<String> = Vec::new();
+        for _ in 0..1 + self.dice.roll(3) {
+            let (of, ..) = self.dice.pick(&ways);
+            if !types.contains(&of) {
+                types.push(of);
+            }
+        }
+        ways.retain(|(of, ..)| types.contains(of));
+        let next = ways.into_iter().map(|(_, _, to)| to).collect();
+        (json!({"direction": direction, "types": types}), next)
+    }
+
+    /// A node by a unique property, whether or not there is one with this value.
+    fn by_key(&mut self) -> Option<Json> {
+        let of = self.node_type()?;
+        let (declared, _) = self.declared(&of, false);
+        let (name, property) = declared.into_iter().find(|(_, property)| property.unique)?;
+        let value = match property.kind {
+            Kind::Int => json!(self.dice.roll(500)),
+            Kind::Float => json!({"$float": self.dice.pick(&["0.5", "1", "3"])}),
+            Kind::Boolean => json!(self.dice.chance(2)),
+            Kind::String => json!(format!("u{}", self.dice.roll(500))),
+        };
+        Some(json!({"type": of, "key": name, "value": value}))
+    }
+
+    /// Mostly a property that the type declares.
+    fn name_of(&mut self, of: &str, is_edge: bool) -> String {
+        let (declared, _) = self.declared(of, is_edge);
+        match declared.is_empty() || self.dice.chance(12) {
+            true => self.dice.pick(&NAMES).to_owned(),
+            false => self.dice.pick(&declared).0,
+        }
+    }
+
+    fn shown(&mut self) -> Json {
+        let mut shown = json!({});
+        if let Some(of) = self.node_type() {
+            let name = self.name_of(&of, false);
+            shown["nodes"] = json!({of: [name]});
+        }
+        if let Some((of, ..)) = self.join() {
+            let name = self.name_of(&of, true);
+            shown["edges"] = json!({of: [name]});
+        }
+        shown
     }
 }
 
