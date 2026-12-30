@@ -2330,7 +2330,9 @@ flowchart LR
 - **Relate by Neo4j,** the closest competitor, in the cheap pilot. It joins the main run only if the pilot shows that it is worth it.
 - **81 new tasks** beside the 27 frozen ones, by people who do not know MQL. Only the new ones decide. The pilot may change their number, before anyone looks at who leads.
 - **Marks for better, worse, and undecided,** written before the main run. Undecided is a likely result, and no runs are added to change it.
-- **A budget that the owner approves** before any run. The middle estimate is about $1,190, without Relate.
+- **A budget of zero** (decided by the owner, 2026-12-30). No paid model calls, no billed API key, and no account with a payment method. The full design above, estimated at about $1,190 without Relate, and its pilot of about $83 are **not approved**. They stay here as the design for a stronger answer, if that is ever wanted.
+- **Small steps instead:** first the plan, the PostgreSQL version, and a few questions by hand; then a handful of questions with one model; then a small trial, only if that looks promising. The runs happen only if there is a free way: a model on this computer, a provider's free tier, or a subscription the owner already has, where its terms allow it. The owner sees the plan and the chosen way before any run.
+- **What a small free run can show:** an obvious problem, where agents get stuck, or that PostgreSQL already gets nearly everything right. It **cannot** show that ManjoDB is better, and no such claim is made from it.
 
 The rest of M2 (PostgreSQL baseline, SQL compiler spike) can be done at any point before the agent experiment, which needs the baseline. The studies with people, and the interviews and pilots, are postponed, not cancelled.
 
