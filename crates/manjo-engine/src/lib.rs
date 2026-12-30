@@ -7,9 +7,12 @@
 //! let db = Database::open("services.manjo")?;
 //! db.push(r#"{"format": 1, "nodeTypes": {"Service": {"properties": {
 //!     "name": {"kind": "string", "unique": true}}}}}"#, false)?;
-//! db.write_tx(|tx| {
-//!     tx.add_node("Service", [("name", Value::String("billing".into()))])
-//! })?;
+//! let name = Some(Value::String("billing".into()));
+//! let receipt = db.write(
+//!     "write\n  add s: Service\n  set s.name = $name\n  show s._id\nend",
+//!     &[("name".into(), name)].into(),
+//! )?;
+//! println!("{}", receipt.to_json());
 //! # Ok(())
 //! # }
 //! ```
@@ -20,12 +23,16 @@
 mod database;
 mod error;
 mod queue;
+mod receipt;
 mod snapshot;
 mod transaction;
+mod value;
+mod write;
 
-pub use database::{Clock, Database, Options};
+pub use database::{Clock, Database, Options, Parameters};
 pub use error::{Code, Error, Outcome, Result};
 pub use manjo_core::{Catalog, EdgeId, Float, NodeId, Value};
 pub use manjo_graph::layout::Direction;
+pub use receipt::{Counts, Created, Receipt, Row};
 pub use snapshot::{Edge, Node, Snapshot};
 pub use transaction::Transaction;

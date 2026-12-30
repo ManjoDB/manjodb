@@ -261,6 +261,7 @@ dependencies = [
  "manjo-core",
  "manjo-graph",
  "manjo-mql",
+ "manjo-ref",
  "manjo-store-redb",
  "serde_json",
 ]
