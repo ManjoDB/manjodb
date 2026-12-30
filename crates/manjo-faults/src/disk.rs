@@ -1,9 +1,10 @@
 //! Makes every disk call of a store fail, one at a time, on Linux.
 //!
 //! A child makes a few commits while one call to the system fails: a write, a
-//! flush, a change of the file's length, or a rename. It checks what the store
-//! says and does next. Then the parent opens the files without the fault, and
-//! checks what is in them (RFC-0004 §9).
+//! flush, a change of the file's length, space set aside for it, or a rename. It
+//! checks what the store says and does next. If the disk was full, it gets space
+//! again, and the same child has to go on. Then the parent opens the files without
+//! the fault, and checks what is in them (RFC-0004 §9).
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -183,6 +184,7 @@ fn attempt(
     child.env("MANJO_FAIL_IN", &store);
     child.env("MANJO_FAIL_AT", case.at.to_string());
     child.env("MANJO_FAIL_HOW", case.way);
+    child.env("MANJO_FAIL_END", space(&store));
     if case.stay {
         child.env("MANJO_FAIL_STAY", "1");
     }
@@ -236,7 +238,13 @@ fn attempt(
         ));
     }
     std::fs::remove_dir_all(&store).map_err(text)?;
+    let _ = std::fs::remove_file(space(&store));
     Ok((calls, answer))
+}
+
+/// The file whose existence means that the disk works again.
+fn space(store: &Path) -> PathBuf {
+    store.with_extension("space")
 }
 
 /// What the child does: commits up to `until`, and a close look at the store
@@ -247,23 +255,47 @@ fn attempt(
 ///
 /// When the store does what it must not.
 pub fn child(folder: &Path, seed: u64, until: u64, die: bool) -> Result<(), String> {
-    let said = open(folder).map(|store| look(store, seed, until, die));
-    match said {
-        Ok(said) => println!("{}", said?),
+    let free = || std::fs::write(space(folder), "").map_err(|error| error.to_string());
+    let mut opened = open(folder);
+    let mut first = None;
+    if opened.as_ref().err() == Some(&Error::Full) {
+        first = Some("opening: full");
+        free()?;
+        opened = open(folder);
+        if let Err(error) = &opened {
+            return Err(format!("there is space, and it does not open: {error}"));
+        }
+    }
+    match opened {
+        Ok(store) => println!("{}", look(store, seed, until, die, first, &free)?),
         Err(error) => println!("0 false opening: {}", kind(&error)),
     }
     Ok(())
 }
 
-fn look<S: Store>(store: S, seed: u64, until: u64, die: bool) -> Result<String, String> {
-    let said = watch(&store, seed, until, die);
+fn look<S: Store>(
+    store: S,
+    seed: u64,
+    until: u64,
+    die: bool,
+    first: Option<&str>,
+    free: &dyn Fn() -> Result<(), String>,
+) -> Result<String, String> {
+    let said = watch(&store, seed, until, die, first, free);
     // What fails from here on has no one left to tell.
     eprintln!("{CLOSING}");
     said
 }
 
-fn watch<S: Store>(store: &S, seed: u64, until: u64, die: bool) -> Result<String, String> {
-    let mut answers: Vec<String> = Vec::new();
+fn watch<S: Store>(
+    store: &S,
+    seed: u64,
+    until: u64,
+    die: bool,
+    first: Option<&str>,
+    free: &dyn Fn() -> Result<(), String>,
+) -> Result<String, String> {
+    let mut answers: Vec<String> = first.iter().map(|&first| first.to_owned()).collect();
     // A failure that is not final may be followed by a few more.
     for _ in 0..4 {
         let failed = commits(store, seed, Mode::Honest, Some(until), &mut |_| Ok(()));
@@ -291,6 +323,17 @@ fn watch<S: Store>(store: &S, seed: u64, until: u64, die: bool) -> Result<String
             },
         };
         answers.push(format!("{}, {read}", kind(&error)));
+        if error == Error::Full {
+            // With space again, all is as if nothing had happened.
+            free()?;
+            let read = store.read().map_err(|error| error.to_string());
+            read.and_then(|read| same(&read, &State::after(seed, last)))
+                .map_err(|problem| format!("there is space, and reads fail: {problem}"))?;
+            commits(store, seed, Mode::Honest, Some(until), &mut |_| Ok(()))
+                .map_err(|failed| format!("there is space, and writes fail: {}", failed.error))?;
+            answers.push("then all went well".to_owned());
+            return Ok(format!("{until} false {}", answers.join(", ")));
+        }
         let uncertain = matches!(error, Error::Uncertain(_));
         if uncertain || error == Error::Reopen {
             // Nothing may be written until the store is opened again.
@@ -314,6 +357,7 @@ fn kind(error: &Error) -> &'static str {
     match error {
         Error::Size(_) => "size",
         Error::Full => "full",
+        Error::Busy => "busy",
         Error::Io(_) => "failed",
         Error::Uncertain(_) => "uncertain",
         Error::Reopen => "stopped",

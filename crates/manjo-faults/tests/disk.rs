@@ -22,6 +22,10 @@ fn the_store_survives_failing_calls() {
     };
     let report = run(&settings).unwrap();
     assert_eq!(report.failures, Vec::<String>::new(), "{report}");
+    // Reserving space failed, and the same process went on.
+    let mut answers = report.answers.keys();
+    let survived = |a: &&String| a.starts_with("reserve full") && a.ends_with("all went well");
+    assert!(answers.any(|a| survived(&a)), "{report}");
     // Otherwise no failure fell into a commit.
     let mut answers = report.answers.keys();
     assert!(answers.any(|a| a.contains("uncertain")), "{report}");

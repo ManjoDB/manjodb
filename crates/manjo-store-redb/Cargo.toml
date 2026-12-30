@@ -13,6 +13,10 @@ workspace = true
 manjo-graph.workspace = true
 redb = "5.0.1"
 
+# Through libc, so that the fault tests can make its calls fail.
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1.1.6", features = ["fs", "use-libc"] }
+
 [dev-dependencies]
 manjo-graph = { workspace = true, features = ["contract"] }
 

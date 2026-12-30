@@ -20,8 +20,12 @@ pub const KEY_BYTES: usize = 511;
 pub enum Error {
     /// A key or value has a size the store does not take. Nothing was changed.
     Size(String),
-    /// The disk or the store is full. The transaction cannot commit.
+    /// The disk or the store is full. The transaction cannot commit. Reads go
+    /// on, and so do writes, once there is space.
     Full,
+    /// Writes cannot go on after a full disk before older snapshots are dropped.
+    /// Nothing was changed.
+    Busy,
     /// Reading or writing failed. The transaction cannot commit.
     Io(String),
     /// The commit itself failed, so the write may or may not have happened.
@@ -38,6 +42,7 @@ impl fmt::Display for Error {
         match self {
             Self::Size(what) => f.write_str(what),
             Self::Full => f.write_str("the store is full"),
+            Self::Busy => f.write_str("older snapshots hold up the store after a full disk"),
             Self::Io(what) => write!(f, "the storage failed: {what}"),
             Self::Uncertain(what) => write!(f, "the commit failed, and may have happened: {what}"),
             Self::Reopen => f.write_str("the store stopped after a failure; reopen it"),

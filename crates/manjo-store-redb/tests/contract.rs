@@ -101,3 +101,13 @@ fn a_store_that_was_never_finished_does_not_get_in_the_way() {
             .is_some()
     );
 }
+
+#[test]
+fn an_empty_file_is_not_taken_for_a_new_store() {
+    // Something cut it off. Starting over would hide that everything is gone.
+    let path = fresh("empty");
+    std::fs::write(&path, b"").unwrap();
+    let error = Redb::open(&path).unwrap_err();
+    assert!(matches!(error, Error::Corrupt(_)), "{error}");
+    assert_eq!(std::fs::read(&path).unwrap(), b"");
+}

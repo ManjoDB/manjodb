@@ -33,8 +33,8 @@ Found while preparing this plan. T2 settles those that touch the stored bytes.
 | RFC-0001 §6.2 gives an index an ID of its own. The catalog in `manjo-core` does not | Follow the RFC. Dropping and making an index again then never meets old entries | T2, T3 |
 | After a restore, `commit_seq` values are used again for other commits (RFC-0004 §15) | *Decided (§7).* Store a random 16-byte **timeline** ID, new after each restore, beside the database UUID. Cheap now, and a layout change later | T2 |
 | A migration can rewrite millions of objects, and its log entry is one value (RFC-0001 §13) | Measure entries of 10⁴ to 10⁶ changes, then set a limit on the objects one migration may change. Splitting an entry would break "one entry, one transaction" | T2 |
-| After a full disk, redb refuses every write until the file is reopened. RFC-0004 §9 promises only that the write aborts and reads go on | The store reopens the file by itself, once older snapshots are gone | T1 |
-| redb panics on some damaged pages (16 to 19 in 2,000 flips) | Catch it where the store is called, answer `corrupt`, and stop writing | T1 |
+| After a full disk, redb refuses every write until the file is reopened, and every read of what it does not hold in memory. RFC-0004 §9 promises that reads go on | *Done.* The adapter reserves space when the file grows, and gives the write up before redb meets an error. Only if the space runs out while redb commits does the store reopen the file by itself, once older snapshots are gone | T1 |
+| redb panics on some damaged pages (16 to 19 in 2,000 flips) | *Done.* Caught where redb is called: the answer is `corrupt`, and writes stop | T1 |
 | Plan §10.5 lists stored statistics. Experiment S2 found counting blocks quick enough | Store none in M4. Early refusal of a hub counts its blocks. `explain` shows what it does not know as absent, never as zero | T11, T12 |
 | RFC-0004 §4 calls the closure transaction `db.write(\|tx\| …)`; plan §14.6 calls it `write_tx` | `write_tx`: `write` already takes MQL | T7 |
 | `manjo` exits with 2 for a usage error and 1 for a failed query. Plan §14.4 says 1 and 2 | Follow the plan | T20 |
@@ -44,8 +44,8 @@ Found while preparing this plan. T2 settles those that touch the stored bytes.
 
 ### Wave 4a: records
 
-- [ ] **T1. A store that a long-running program can rely on.** Today each fault test ends by reopening the store; a running program cannot stop for that. In `manjo-graph`:
-  - after a full disk, the write is refused with `storage_full`, reads go on, and the next write reopens the file. While an old snapshot prevents that, the write is refused as `writer_busy`;
+- [x] **T1. A store that a long-running program can rely on.** *Done 2026-12-30; [results](../research/storage/faults.md#in-a-program-that-goes-on-running).* Until now each fault test ended by reopening the store; a running program cannot stop for that. In `manjo-store-redb`, because each of these is a habit of redb:
+  - after a full disk, the write is refused with `storage_full`, reads go on, and so do writes once there is space. If the file must be reopened for that, the store does it. While an old snapshot prevents that, the write is refused as `writer_busy`;
   - after a failed flush or an uncertain commit, writes are refused until the database is opened again, as RFC-0004 §9 says;
   - a panic inside redb becomes `corrupt`, and stops writes.
 
@@ -137,7 +137,7 @@ flowchart LR
 | --- | --- | --- |
 | The engine and `manjo-ref` share a wrong idea | The comparison always passes, and a person disagrees | The corpus, whose answers were worked out by hand. A change to shared code needs a new corpus case |
 | Damage right after a crash makes redb go back one commit without saying so (152 of 2,000 flips) | Only a client that remembers its receipt could tell | State it in the fault model. The request lookup of T14 lets a client find out |
-| Reopening after a full disk races with readers | T1's test hangs or fails now and then | Refuse writes until the program reopens, and document it |
+| Reopening after a full disk reads the whole file, and everyone waits | Long waits in a large database, right after a full disk | Rare since T1: only if the space ran out during a commit. Measure it with the large dataset in T7 |
 | Write amplification: about 100 KB for a small write | Disk use or wear in practice | Known since M3. Batching several writes into one flush is a later experiment (plan §11.1) |
 | Migrations of large databases hold the only writer | Long waits for `writer_busy` | The budgets of T6. No background migration in v0.1 |
 
