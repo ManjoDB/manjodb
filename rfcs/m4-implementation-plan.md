@@ -8,7 +8,7 @@
 
 Each task is test-first and ends with `pnpm check` passing. A task that finds a gap in a contract amends the RFC in the same change.
 
-**How detailed this is.** The core plan (§10) asks for two plans: waves 4a to 4d when M4 starts, and 4e to 4i once the engine answers its first query. So T1 to T12 are full tasks. T13 to T21 say what each must deliver, and get their detail after T11.
+**How detailed this is.** The core plan (§10) asks for two plans: waves 4a to 4d when M4 starts, and 4e to 4i once the engine answers its first query. The second was written on 2026-12-30, after T12. It added T22 and T23, which the agent experiment needs.
 
 ## 1. What exists
 
@@ -20,7 +20,7 @@ Each task is test-first and ends with `pnpm check` passing. A task that finds a 
 | MQL front end and IR | Complete for v0.1 | Uses it unchanged |
 | `manjo-ref` | Reads, writes, migrations, receipts, fences, and paths, in memory | Is the judge. It may be used by the engine **in tests only** |
 | `manjo-faults`, `manjo-lab` | Drive the graph layer | Drive the engine instead |
-| `manjo-engine` | Empty | Is most of M4 |
+| `manjo-engine` | Empty when M4 began. Opens, writes, reads, and explains since T12 | Is most of M4 |
 
 **Written twice on purpose.** The engine and `manjo-ref` share values, comparisons, the catalog model, and the front end. Everything else is written again, because a test cannot find a mistake that both sides share. Results are compared as the JSON of RFC-0005, so the engine has its own result types.
 
@@ -74,31 +74,83 @@ Found while preparing this plan. T2 settles those that touch the stored bytes.
 - [x] **T11. Paging and budgets.** *Done 2026-12-30. 4,800 random queries give the same pages as `manjo-ref`, with writes between the pages.* `distinct`, `take`, cursors, and every budget of plan §9.8. A follow from a hub that cannot fit its budget is refused before it is read, naming the clause and the number of edges. The snapshot is released before the result is returned. *Done when* reading any result page by page, with writes in between, gives each row that existed throughout exactly once; every budget has a test on both sides of its limit; and changing one byte of a cursor gives `invalid_cursor`.
 - [x] **T12. `explain` and `profile`.** *Done 2026-12-30. Not measured, and so absent: estimated fan-out, memory, single property reads, and calls of the store.* As in plan §9.6. Profiling a write is a dry run unless asked otherwise, so this task also builds the dry run (RFC-0004 §8). *Done when* the plan for each corpus query is a stored snapshot, and a dry run leaves every byte of the store as it was.
 
-**After T11, write the detail of the tasks below.**
-
 ### Wave 4e: comparison, from then on without end
 
-- [ ] **T13. Differential testing.** Random schemas, graphs, and documents; the engine and `manjo-ref` must agree on every row, order, page, receipt, and error (I11). Histories mix writes, migrations, crashes, and reopening. A short run in CI on every change, and a long one every night, for at most an hour. *Done when* each of at least 10 faults put into the engine on purpose is found by the short run, and a failure shrinks to a case small enough to read. Any later task that adds a feature adds it to this generator.
+*The detail from here on was written on 2026-12-30, after T12.*
 
-### Wave 4f: retry safety
-
-- [ ] **T14. Requests over time** (RFC-0004 §3, §6, §7). Dated request IDs, duplicates while the first is running, fences and the lookup states, pruning of receipts and of the log, and a clock that jumps. *Done when* the retry tests of RFC-0004 §13 pass with a restart between any two steps, and crashes during pruning lose nothing that is still inside the window.
+- [ ] **T13. Differential testing.** The engine and `manjo-ref` must agree on every row, order, page, receipt, and error (I11). T8, T10, and T11 left generators for writes and reads, on one fixed schema and an empty start. This task makes one tool of them, a library in `manjo-faults` with a command `crash compare`, because a history that crashes needs the harness.
+  - **Schemas are random too:** 1 to 4 node types and 0 to 4 relationship types, every kind, optional, unique, and indexed properties, undeclared ones allowed or not, and names that need quotes.
+  - **A history** is a list of steps: write, read page by page, migrate, push, dry run, send an old request again, close and open, kill. It is data that can be written to a file and run again, and not only a seed. After each step both sides hold the same objects; at the end, and after each kill, `check` finds nothing.
+  - **Shrinking** takes steps away, then lines of documents, then objects, for as long as the failure stays the same. It writes the history, the database, and a ready corpus case to a folder.
+  - **Shared code is not tested by this** (§1): the front end, values, and the catalog. For them the corpus stands.
+  - **Two runs:** in CI on every change, for at most a minute; and every night on GitHub's free machines, for at most an hour, with a new seed. A nightly failure opens no issue by itself. It keeps the shrunk history as an artifact.
+  - *Done when* each of at least 10 faults put into the engine on purpose is found by the short run, three in four of them shrink to at most 5 steps, and the first nightly run has passed. The 9 faults used on T10 to T12 are part of the list. Any later task that adds a feature adds it to this generator.
 
 ### Wave 4g: paths
 
-- [ ] **T15. `reach` and `shortest_path`** (RFC-0007), with a breadth-first search that merges relationship types by edge ID. *Done when* the path corpus passes, random graphs give the same results, depths, positions, and witnesses as `manjo-ref`, and a hub is refused rather than cut short.
+- [ ] **T15. `reach` and `shortest_path`** (RFC-0007), as `Database::reach` and `Database::shortest_path`. They take the request of RFC-0007 §2 as JSON, as `manjo-ref` does, so the same cases run on both.
+  - **The search** goes breadth first over pairs of node and position. At one node it merges the edges of a step's types by edge ID, because the path returned to a result depends on that order (RFC-0007 §3). The lists are sorted already, so nothing is sorted again.
+  - **What it holds** is bounded: each pair once, with the edge it was reached by. This is where the budget for records held at once returns (T10): at most 10,000 results, and a limit for the pairs visited, to be measured on D1 medium before it is fixed.
+  - **A hub is refused, not cut short,** with the count of T11, and the message names the node and the step.
+  - **The checks before running** (RFC-0007 §4) are written again in the engine, `endpoint_not_allowed` included.
+  - `explain` gets the operators of a path request.
+  - *Done when* the 49 cases of the path corpus pass; 5,000 random requests on random graphs, with cycles and parallel edges, give the same results, depths, positions, and paths as `manjo-ref`; both sides of each budget are tested; and paths are in the generator of T13.
+
+### Wave 4j: what the agent experiment needs
+
+These two come right after T15. The experiment itself has its own plan (plan §25.2), and needs the owner's approval of its budget.
+
+- [ ] **T22. RFC-0009 and `find_nodes`.** The lookup by name (plan §18.4). The RFC comes first and is accepted before any code. It settles:
+  - **which properties are searched.** Recommendation: those that the schema marks. A mark in the schema is seen by everyone and needs no guess by the agent. It is one more field in the schema document, which `format` 1 of the stored bytes must take without a change; if it cannot, the request names the properties instead;
+  - **where old names live:** in an ordinary property that is marked too, one text with a line for each, because v0.1 has no lists;
+  - **what matches, and the order.** Exact, then without regard to case, then the start, then a word, then a part. Equal ones by ID. No score that nobody can explain;
+  - **what comes back:** candidates with their type, ID, the property and the text that matched, and how; whether there are more; and never a single silent choice;
+  - **its limits.** It scans, so it has a deadline and a limit for nodes looked at, and refuses rather than answers from a part.
+  - *Done when* `manjo-ref` and the engine agree on the RFC's cases and on random texts, and a search of D1 medium (950,000 services) takes less than a second or the RFC says what to do about it.
+- [ ] **T23. A read-only connection for agents.** `manjo mcp --data-dir <folder>`: five tools over standard input and output (plan §18.4).
+  - **It opens the folder itself.** The plan has it talk to a server with a token of its own, and there is no server in M4. So this is a tool for one person on one machine, for the experiment, and it is labeled so. It opens no writing path: a type that has only the reading methods is handed to the tools. *This differs from the plan; the owner agreed on 2026-12-30 (§7).*
+  - **The tools:** `describe_schema`, `find_nodes`, `run_read_query`, `reach`, `shortest_path`. Each has an output schema. Results have smaller limits than the engine's, and say when they were cut. A failed query returns its diagnostics.
+  - **An empty result explains itself** where that is cheap: rows in the other direction, a value of another kind, a start that is not there.
+  - **The same descriptions for PostgreSQL.** The experiment also puts these tools on top of PostgreSQL, so their texts and schemas live in one place that both use.
+  - **Which revision of the MCP specification,** and which library, is looked up when the task starts, because both change quickly.
+  - **Commands it needs from T20:** `manjo init`, `schema push`, and `run` on a data folder, and a way to load a dataset. They are built here, and T20 completes them.
+  - *Done when* the 27 frozen task questions can be answered by hand through the tools on D1 and D2 small; no sequence of 10,000 random calls changes a byte of the store or ends the program; and one agent host lists and calls all five.
+
+### Wave 4f: retry safety
+
+- [ ] **T14. Requests over time** (RFC-0004 §3, §6, §7).
+  - **Dates:** an ID more than 5 minutes ahead is `invalid_request_id`. One older than the window, or not after `receipt_floor`, is `request_expired`, and never runs.
+  - **`Database::lookup`** gives `committed` with the receipt, `not_committed` after it has committed a fence, `pending` when its own deadline passes first, or `unknown`. A fence is a receipt record of another state, which the layout already has.
+  - **Duplicates at the same moment** are served by the queue already: the second finds the receipt (T9). What is added: it waits for that outcome up to its own deadline, and not for a turn of 5 seconds.
+  - **Pruning** takes the oldest receipts in batches of at most 1,000 and raises `receipt_floor` in the same commit; the same for the log and `log_floor`. It runs after a write when there is something to prune, and never holds the writer for more than one batch. `check` then knows that what is under a floor is gone on purpose, and stops making the records again from a log that no longer starts at the beginning: it says so.
+  - **A clock that jumps** moves no floor past the newest receipt, and a clock set back revives nothing.
+  - *Done when* the retry tests of RFC-0004 §13 pass with a restart between any two steps; 500 kills and 300 power cuts during pruning lose nothing that is still inside the window; and time is a step in the generator of T13, against the `time.rs` rules of `manjo-ref`.
 
 ### Wave 4h: operations
 
-- [ ] **T16. RFC-0008: backup, restore, export, and import.** The files, the manifest, what a restored database keeps and what is new (T2's timeline), and what happens on an interrupted restore. *Done when* the owner accepts it.
-- [ ] **T17. `check`.** Quick and full, saying what was checked **and what was not**; rebuilding indexes, type entries, and adjacency from the records, offline only. *Done when* each kind of damage M3 planted is found, and rebuilding repairs exactly the derived kinds.
-- [ ] **T18. Backup, verify, restore.** Taken from a snapshot while writes go on; restored only into a new folder. *Done when* a restored copy passes the full check and gives equal answers to the whole corpus (I10), a kill at any point of a backup or restore never leaves something that passes for a good one, and a changed byte in any file is noticed.
-- [ ] **T19. Export and import.** The logical format of plan §16.4, with IDs kept and counters set past the highest. Import goes through the normal write path in chunks and can be resumed. *Done when* export, import, and export again gives the same bytes, and a killed import resumes to the same result.
+- [ ] **T16. RFC-0008: backup, restore, export, and import.** It has to answer:
+  - **what a backup is.** Recommendation: our own file of all entries in key order with a checksum for each part, written from one snapshot. A copy of redb's file is quicker, but it ties a backup to one version of redb, and carries over damage that nothing has read;
+  - what the manifest says: format, database ID, timeline, `commit_seq`, epoch, counts, and a hash of every file;
+  - what a restored database keeps (its ID, receipts, and floors) and what is new (the timeline), and why a cursor from before stays valid or does not;
+  - how an interrupted backup or restore is told from a complete one: the manifest is written last, and a folder gets its name last;
+  - which bytes the export has, so that the same data always gives the same file, and what an import does with IDs, receipts, and the log.
+  - *Done when* the owner accepts it.
+- [ ] **T17. `check`.** What exists is the full check of T4 to T9, which makes the data again in memory.
+  - **Quick:** counters, the catalog, and a sample. **Full:** everything, in memory that does not grow with the data: it reads the families side by side in key order. Today a database larger than memory cannot be checked.
+  - Its report is data and not text: each finding has a kind, the objects, and whether it can be made again. It ends with what was **not** checked, such as receipts, whose content nothing else can confirm.
+  - **Rebuilding** indexes, type entries, and adjacency from the records, offline only, into a new file that takes the place of the old one when it is complete.
+  - *Done when* each kind of damage that M3 planted is found, rebuilding repairs exactly the derived kinds and refuses the others, and D1 medium is checked in less than 1 GB.
+- [ ] **T18. Backup, verify, restore,** as RFC-0008 says. Taken from a snapshot while writes go on; restored only into a new folder. *Done when* a restored copy passes the full check and gives equal answers to the whole corpus (I10); 300 kills during a backup and 300 during a restore never leave something that passes for a good one; every one of 2,000 changed bytes is noticed by verify; and a full disk during a backup leaves the database as it was.
+- [ ] **T19. Export and import.** The logical format of plan §16.4, with IDs kept and counters set past the highest. Import goes through the normal write path in chunks, whose request IDs follow from the import (RFC-0004 §7), so it can be resumed. *Done when* export, import, and export again gives the same bytes; a killed import resumes to the same result; and a file with a wrong line is refused with the number of that line.
 
 ### Wave 4i: ways in, and the end
 
-- [ ] **T20. Rust API and commands.** `Database::open`, `query`, `write`, `read`, `write_tx`, documented. `manjo` works on a data folder: `init`, `run`, `explain`, `profile`, `reach`, `shortest-path`, `schema push`, `migrate`, `check`, `backup`, `export`, `import --from-export`, with the exit codes of plan §14.4. *Done when* one script makes a database, migrates it, loads the D1 data, answers its tasks, backs up, restores, and gets the same answers, on Windows and Linux in CI.
-- [ ] **T21. Core done.** I1 to I12 each named with the test that checks it (I12: a list of every way in that can change data). The crash, power-cut, and lifecycle suites on the finished engine. The frozen reference tasks at medium scale, as RFC-0006 §5 asks. Gate S2 to S5 measured again **through MQL**. *Done when* a report with raw results is in `research/`, and the owner has accepted it.
+- [ ] **T20. Rust API and commands.** `Database::open`, `query`, `write`, `read`, `write_tx`, documented, with a runnable example for each. `manjo` works on a data folder with `--data-dir`: `init`, `run`, `explain`, `profile`, `reach`, `shortest-path`, `schema push`, `migrate`, `check`, `backup`, `export`, `import --from-export`.
+  - **Exit codes** of plan §14.4. Today a failed query ends with 1 and a usage error with 2; the plan has them the other way round.
+  - `--format json` is the body of RFC-0005, and `run` on a fixture keeps working through `manjo-ref`.
+  - `profile` of a write needs `--commit` to keep what it does.
+  - *Done when* one script makes a database, migrates it, loads the D1 data, answers its tasks, backs up, restores, and gets the same answers, on Windows and Linux in CI; and every exit code has a test.
+- [ ] **T21. Core done.** I1 to I12 each named with the test that checks it (I12: a list of every way in that can change data). The crash, power-cut, and lifecycle suites on the finished engine. The frozen reference tasks at medium scale, as RFC-0006 §5 asks. Gate S2 to S5 measured again **through MQL**, and quick repair measured, so that the owner can decide about slow restarts (§6). *Done when* a report with raw results is in `research/`, and the owner has accepted it.
 
 ## 4. Order
 
@@ -111,22 +163,25 @@ flowchart LR
   T11 --> T13
   T9 --> T14
   T10 --> T15
+  T23 -.->|the experiment| T14
+  T23 -.->|the experiment| T16
   T2 --> T16 --> T18 --> T19
   T6 --> T17 --> T18
   T12 --> T20
   T13 --> T21
   T14 --> T21
+  T15 --> T22 --> T23
   T15 --> T20
   T19 --> T20 --> T21
 ```
 
 - T1 to T4 come first and in order. After T7, reads (T10) do not wait for writes (T8): tests can fill a database through `write_tx`.
-- **The agent experiment comes after T15** (§7), and after the read-only connection with its lookup by name. That lookup is not in any task yet: it needs a short RFC and gets its own task when the detail after T11 is written. T14 and T16 to T21 come after the experiment.
+- **The agent experiment comes after T15** (§7), T22 (the lookup by name), and T23 (the read-only connection). T14 and T16 to T21 come after the experiment.
 - Each wave is merged as one or more pull requests, green before the next starts.
 
 ## 5. What keeps it from growing
 
-- **Not in M4:** a server, tokens and roles, MCP, the TypeScript client, `manjo shell`, `schema observe`, and importing CSV or JSONL by business key (plan §16.2). Import here restores an export.
+- **Not in M4:** a server, tokens and roles, MCP beyond the five read tools of T23, the TypeScript client, `manjo shell`, `schema observe`, and importing CSV or JSONL by business key (plan §16.2). Import here restores an export.
 - **Not in v0.1 at all:** what plan §25.3 lists, such as ordering, counting, and upserts. A task query that needs one stays failed.
 - **Speed is watched, not improved.** `manjo-lab` runs after waves 4c, 4d, and 4i. Only a result beyond a gate's limit is worked on. S8 is not one of the gates measured again: it failed in M3, and the reason is recorded in [`gate.md`](../research/storage/gate.md).
 - Everyday tests stay short: long runs go to a nightly job, and every failure keeps its seed and a copy of the database.
@@ -143,7 +198,13 @@ flowchart LR
 
 ## 7. Decisions
 
-Made by the owner on 2026-12-29.
+Made by the owner on 2026-12-30:
+
+| Question | Decision |
+| --- | --- |
+| May the read-only connection open the data folder itself, without a server and a token (T23)? | **Yes, for the experiment only,** and labeled so. A server first would put most of M5 before the experiment. It is for one person on one machine, and it cannot write |
+
+Made by the owner on 2026-12-29:
 
 | Question | Decision |
 | --- | --- |
