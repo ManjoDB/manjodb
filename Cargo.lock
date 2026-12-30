@@ -257,8 +257,12 @@ dependencies = [
 name = "manjo-engine"
 version = "0.0.0"
 dependencies = [
+ "getrandom",
+ "manjo-core",
  "manjo-graph",
  "manjo-mql",
+ "manjo-store-redb",
+ "serde_json",
 ]
 
 [[package]]

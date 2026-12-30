@@ -340,7 +340,7 @@ impl<W: Write> Transaction<'_, W> {
         progress.catalog.check_complete()?;
         let rules = Rules::new(&progress.catalog);
         for tightening in std::mem::take(&mut progress.tightened) {
-            let checked = self.check(&rules, &tightening, &mut progress);
+            let checked = self.enforce(&rules, &tightening, &mut progress);
             checked.map_err(at(tightening.step))?;
         }
         let mut migrations = self.schema.migrations.clone();
@@ -540,7 +540,12 @@ impl<W: Write> Transaction<'_, W> {
     }
 
     /// Checks a tightening, if the final catalog still has it, and builds an index.
-    fn check(&mut self, rules: &Rules, tightening: &Tightening, progress: &mut Progress) -> Result {
+    fn enforce(
+        &mut self,
+        rules: &Rules,
+        tightening: &Tightening,
+        progress: &mut Progress,
+    ) -> Result {
         let of = tightening.of;
         let Some(demands) = rules.types.get(&of.id()) else {
             return Ok(());

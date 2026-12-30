@@ -1,16 +1,31 @@
-//! Planner, executor, transactions, receipts, paths, and the embedded Rust API. Placeholder.
+//! The engine: a database that a Rust program opens (plan §14.6).
+//!
+//! ```no_run
+//! use manjo_engine::{Database, Value};
+//!
+//! # fn main() -> Result<(), manjo_engine::Error> {
+//! let db = Database::open("services.manjo")?;
+//! db.push(r#"{"format": 1, "nodeTypes": {"Service": {"properties": {
+//!     "name": {"kind": "string", "unique": true}}}}}"#, false)?;
+//! db.write_tx(|tx| {
+//!     tx.add_node("Service", [("name", Value::String("billing".into()))])
+//! })?;
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! Reads see the latest commit when they begin, and nothing after it. Writes take
+//! turns, in the order in which they ask.
 
-// Declared now so the crate graph is real; delete once code uses them.
-use manjo_graph as _;
-use manjo_mql as _;
+mod database;
+mod error;
+mod queue;
+mod snapshot;
+mod transaction;
 
-/// Name of this crate.
-pub const NAME: &str = "manjo-engine";
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn crate_has_its_name() {
-        assert_eq!(super::NAME, env!("CARGO_PKG_NAME"));
-    }
-}
+pub use database::{Clock, Database, Options};
+pub use error::{Code, Error, Outcome, Result};
+pub use manjo_core::{Catalog, EdgeId, Float, NodeId, Value};
+pub use manjo_graph::layout::Direction;
+pub use snapshot::{Edge, Node, Snapshot};
+pub use transaction::Transaction;

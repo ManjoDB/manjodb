@@ -27,10 +27,11 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock, TryLockError as Taken};
 
 use manjo_graph::store::{Error, Read, Result, Store, Write, check_key};
+use redb::backends::InMemoryBackend;
 use redb::{
-    AccessGuard, CommitError, Database, DatabaseError, ReadOnlyTable, ReadableDatabase,
-    ReadableTable, StorageBackend, StorageError, Table, TableDefinition, TableError,
-    TransactionError, WriteTransaction,
+    AccessGuard, BackendError, CommitError, Database, DatabaseError, ReadOnlyTable,
+    ReadableDatabase, ReadableTable, StorageBackend, StorageError, Table, TableDefinition,
+    TableError, TransactionError, WriteTransaction,
 };
 
 use disk::Disk;
@@ -253,6 +254,12 @@ impl Write for Writer<'_> {
     }
 }
 
+impl fmt::Debug for Reader {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Reader").finish_non_exhaustive()
+    }
+}
+
 impl fmt::Debug for Redb {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Redb").finish_non_exhaustive()
@@ -442,6 +449,16 @@ impl Redb {
         }))
     }
 
+    /// A store that is gone when it is dropped.
+    ///
+    /// # Errors
+    ///
+    /// None that a program could do something about.
+    pub fn in_memory() -> Result<Self> {
+        let memory = Arc::new(InMemoryBackend::new());
+        Self::on(move || Ok(Shared(Arc::clone(&memory))))
+    }
+
     /// Opens the store in storage of the caller's own, so that tests can make
     /// it fail. `storage` gives the same storage each time.
     ///
@@ -489,6 +506,34 @@ impl Redb {
         }
         let opened = Arc::new(Opened::new((self.open)()?)?);
         Ok(Arc::clone(now.insert(opened)))
+    }
+}
+
+/// Memory that is still there when the store opens it again.
+#[derive(Debug)]
+struct Shared(Arc<InMemoryBackend>);
+
+type Answer<T = ()> = std::result::Result<T, BackendError>;
+
+impl StorageBackend for Shared {
+    fn len(&self) -> Answer<u64> {
+        self.0.len()
+    }
+
+    fn read(&self, offset: u64, out: &mut [u8]) -> Answer {
+        self.0.read(offset, out)
+    }
+
+    fn set_len(&self, len: u64) -> Answer {
+        self.0.set_len(len)
+    }
+
+    fn sync_data(&self) -> Answer {
+        self.0.sync_data()
+    }
+
+    fn write(&self, offset: u64, data: &[u8]) -> Answer {
+        self.0.write(offset, data)
     }
 }
 
