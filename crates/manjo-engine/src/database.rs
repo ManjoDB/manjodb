@@ -90,7 +90,19 @@ pub struct Database {
     pub(crate) graph: Graph<Redb>,
     pub(crate) queue: Queue,
     pub(crate) options: Options,
-    _lock: Option<File>,
+    _lock: Option<Lock>,
+}
+
+/// Keeps other programs out of a folder.
+#[derive(Debug)]
+struct Lock(File);
+
+impl Drop for Lock {
+    /// On Linux a program that is just being started has a copy of the file for a
+    /// moment. Closing ours would leave the folder locked as long.
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
 }
 
 impl Database {
@@ -136,7 +148,13 @@ impl Database {
         Self::new(store, None, options)
     }
 
-    fn new(store: Redb, lock: Option<File>, options: Options) -> Result<Self> {
+    /// What it stands on. For tests that look at every byte.
+    #[doc(hidden)]
+    pub fn store(&self) -> &Redb {
+        self.graph.store()
+    }
+
+    fn new(store: Redb, lock: Option<Lock>, options: Options) -> Result<Self> {
         let new = Identity {
             database: random()?,
             timeline: random()?,
@@ -296,7 +314,7 @@ fn random() -> Result<[u8; 16]> {
 }
 
 /// Makes the folder, and keeps other programs out of it.
-fn prepare(folder: &Path) -> Result<File> {
+fn prepare(folder: &Path) -> Result<Lock> {
     let failed = |message: String| Error::new(Code::StorageFailed, message);
     let shown = folder.display();
     let io = |error: std::io::Error| match error.kind() {
@@ -320,7 +338,7 @@ fn prepare(folder: &Path) -> Result<File> {
     let file = file.create(true).truncate(false).write(true);
     let file = file.open(folder.join(LOCK)).map_err(io)?;
     match file.try_lock() {
-        Ok(()) => Ok(file),
+        Ok(()) => Ok(Lock(file)),
         Err(TryLockError::WouldBlock) => Err(failed(format!("another program has {shown} open"))),
         Err(TryLockError::Error(error)) => Err(io(error)),
     }

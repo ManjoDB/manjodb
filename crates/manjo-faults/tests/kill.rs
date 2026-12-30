@@ -30,8 +30,8 @@ fn survives(work: Work) {
     assert!(report.commits > 100, "{report}");
 }
 /// A broken way of writing must be found, and its evidence kept.
-fn is_caught(mode: Mode, sign: &str) {
-    let report = run(&settings(mode, Work::Plain, 200)).unwrap();
+fn is_caught(mode: Mode, work: Work, sign: &str) {
+    let report = run(&settings(mode, work, 200)).unwrap();
     let failure = report.failures.first().expect("the fault was not noticed");
     assert!(failure.problem.contains(sign), "{}", failure.problem);
     let kept = std::fs::read_dir(&failure.evidence).unwrap();
@@ -52,12 +52,20 @@ fn migrations_survive() {
     survives(Work::Migrations);
 }
 #[test]
+fn write_documents_and_their_receipts_survive() {
+    survives(Work::Mql);
+}
+#[test]
 fn reporting_before_the_commit_is_caught() {
-    is_caught(Mode::Early, "lost");
+    is_caught(Mode::Early, Work::Plain, "lost");
+}
+#[test]
+fn answering_a_request_before_the_commit_is_caught() {
+    is_caught(Mode::Early, Work::Mql, "lost");
 }
 #[test]
 fn splitting_a_commit_is_caught() {
-    is_caught(Mode::Split, "half-done");
+    is_caught(Mode::Split, Work::Plain, "half-done");
 }
 #[test]
 fn a_child_that_fails_by_itself_is_a_failure() {

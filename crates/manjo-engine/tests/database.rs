@@ -340,3 +340,33 @@ fn a_schema_is_migrated_and_pushed() {
     assert_eq!(lost, ("data_loss_not_accepted", Outcome::NotCommitted));
     sound(&db);
 }
+
+/// On Linux a new process has a copy of every open file for a moment, locks
+/// included. A program that starts others must still be able to open a database
+/// again right after it has closed it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_closed_database_does_not_look_open_while_programs_start() {
+    use std::sync::atomic::AtomicBool;
+    let folder = folder("programs");
+    let stop = AtomicBool::new(false);
+    let opened = std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                while !stop.load(Ordering::SeqCst) {
+                    std::process::Command::new("/bin/true").status().unwrap();
+                }
+            });
+        }
+        let until = Instant::now() + Duration::from_secs(2);
+        let mut opened = Ok(());
+        let mut openings = 0;
+        while opened.is_ok() && (openings < 20 || Instant::now() < until) {
+            openings += 1;
+            opened = Database::open(&folder).map(drop);
+        }
+        stop.store(true, Ordering::SeqCst);
+        opened
+    });
+    opened.unwrap();
+}

@@ -8,10 +8,14 @@ use std::fmt;
 use std::io::{self, Write as _};
 use std::path::Path;
 use std::str::FromStr;
+use std::sync::Arc;
 
 use manjo_graph::Graph;
 use manjo_graph::store::{Error, Memory, Read, Result, Store, Write};
 
+use manjo_store_redb::Redb;
+
+use crate::mql::{self, Timed};
 use crate::{Dice, graph, open, open_unflushed};
 
 /// The key that holds the number of the last commit.
@@ -41,6 +45,9 @@ pub enum Work {
     Graph,
     /// The same, with a migration in every fourth commit.
     Migrations,
+    /// Write documents, sent to `manjo-engine` by a client that remembers every
+    /// answer.
+    Mql,
 }
 
 impl fmt::Display for Work {
@@ -49,6 +56,7 @@ impl fmt::Display for Work {
             Self::Plain => "plain",
             Self::Graph => "graph",
             Self::Migrations => "migrations",
+            Self::Mql => "mql",
         })
     }
 }
@@ -61,8 +69,9 @@ impl FromStr for Work {
             "plain" => Ok(Self::Plain),
             "graph" => Ok(Self::Graph),
             "migrations" => Ok(Self::Migrations),
+            "mql" => Ok(Self::Mql),
             _ => Err(format!(
-                "no work `{text}`: it is plain, graph, or migrations"
+                "no work `{text}`: it is plain, graph, migrations, or mql"
             )),
         }
     }
@@ -141,36 +150,49 @@ fn last(read: &impl Read) -> Result<u64, String> {
 }
 
 /// Opens the store and writes commits until something kills the process. Prints
-/// `ready`, and then the number of each commit.
+/// `ready`, and then the number of each commit. A client of the engine also prints
+/// what it was answered. It goes on after request `from`; the others see for
+/// themselves how far the store is.
 ///
 /// # Errors
 ///
 /// Anything that goes wrong. A child never ends well.
-pub fn child(folder: &Path, seed: u64, mode: Mode, work: Work) -> Result<(), String> {
+pub fn child(folder: &Path, seed: u64, mode: Mode, work: Work, from: u64) -> Result<(), String> {
     let text = |error: Error| error.to_string();
+    if work == Work::Mql {
+        let timed = match mode {
+            Mode::Unflushed => Timed::on(open_unflushed(folder).map_err(text)?)?,
+            _ => Timed::open(folder)?,
+        };
+        say("ready\n")?;
+        return mql::requests(&timed, seed, mode, from, None, &mut |n, seen| {
+            say(&format!("{n} {seen}\n"))
+        });
+    }
     match mode {
         Mode::Unflushed => live(open_unflushed(folder).map_err(text)?, seed, mode, work),
         _ => live(open(folder).map_err(text)?, seed, mode, work),
     }
 }
 
-fn live<S: Store>(store: S, seed: u64, mode: Mode, work: Work) -> Result<(), String> {
+fn say(line: &str) -> Result<(), String> {
     let mut out = io::stdout().lock();
-    let mut line = |line: &str| {
-        let said = out.write_all(line.as_bytes()).and_then(|()| out.flush());
-        said.map_err(|error| error.to_string())
-    };
+    let said = out.write_all(line.as_bytes()).and_then(|()| out.flush());
+    said.map_err(|error| error.to_string())
+}
+
+fn live<S: Store>(store: S, seed: u64, mode: Mode, work: Work) -> Result<(), String> {
     match work {
         Work::Plain => {
-            line("ready\n")?;
-            commits(&store, seed, mode, None, &mut |n| line(&format!("{n}\n")))?;
+            say("ready\n")?;
+            commits(&store, seed, mode, None, &mut |n| say(&format!("{n}\n")))?;
             Ok(())
         }
-        Work::Graph | Work::Migrations => {
+        Work::Graph | Work::Migrations | Work::Mql => {
             let graph = graph::open(store)?;
-            line("ready\n")?;
+            say("ready\n")?;
             graph_commits(&graph, seed, mode, work, None, &mut |n| {
-                line(&format!("{n}\n"))
+                say(&format!("{n}\n"))
             })
         }
     }
@@ -269,9 +291,25 @@ pub struct State {
     /// How many commits.
     pub commits: u64,
     pub(crate) entries: BTreeMap<Vec<u8>, Vec<u8>>,
+    /// What a client of the engine was answered to each request, over all lives of
+    /// the store.
+    pub(crate) seen: BTreeMap<u64, String>,
+    /// A database in memory that got the same requests.
+    pub(crate) model: Option<Arc<Timed>>,
 }
 
 impl State {
+    /// Remembers what a client was answered.
+    pub(crate) fn hear(&mut self, n: u64, seen: String) -> Result<(), String> {
+        match self.seen.insert(n, seen) {
+            Some(before) if before != mql::EARLY && before != self.seen[&n] => Err(format!(
+                "request {n} was answered {before}, and later {}",
+                self.seen[&n]
+            )),
+            _ => Ok(()),
+        }
+    }
+
     /// The state after some plain commits.
     pub(crate) fn after(seed: u64, commits: u64) -> Self {
         let mut state = Self::default();
@@ -330,13 +368,17 @@ pub fn check(
     before: State,
     reported: u64,
 ) -> Result<State, String> {
+    if work == Work::Mql {
+        let timed = Timed::open(folder).map_err(|error| format!("it does not open: {error}"))?;
+        return mql::check(&timed, seed, before, reported);
+    }
     let text = |error: Error| format!("it does not open: {error}");
     let store = open(folder).map_err(text)?;
     check_store(store, seed, work, before, reported)
 }
 
-pub(crate) fn check_store<S: Store>(
-    store: S,
+pub(crate) fn check_store(
+    store: Redb,
     seed: u64,
     work: Work,
     mut state: State,
@@ -344,6 +386,10 @@ pub(crate) fn check_store<S: Store>(
 ) -> Result<State, String> {
     if work == Work::Plain {
         return compare(&store, seed, state, reported);
+    }
+    if work == Work::Mql {
+        let timed = Timed::on(store).map_err(|error| format!("it does not open: {error}"))?;
+        return mql::check(&timed, seed, state, reported);
     }
     let graph = graph::open(store).map_err(|error| format!("it does not open: {error}"))?;
     let read = graph.store().read().map_err(|error| error.to_string())?;

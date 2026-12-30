@@ -246,6 +246,41 @@ fn a_request_is_answered_from_its_receipt() {
 }
 
 #[test]
+fn a_write_that_changes_nothing_has_a_receipt_and_no_commit() {
+    let (db, _) = fixture(Options::default());
+    let before = db.snapshot().unwrap().commit_seq().unwrap();
+    let same = "write\n  node u: User by _id = $id\n  require u.age = 30\n  set u.age = 30\nend";
+    let given = parameters(&json!({"id": "1"}));
+    let first = db.write_once(&request(1), same, &given).unwrap();
+    assert_eq!((first.commit_seq, first.counts_json()), (before, json!({})));
+    assert_eq!(
+        db.commit_time(before + 1),
+        Ok(None),
+        "there is no log entry"
+    );
+    let older = "write\n  node u: User by _id = $id\n  set u.age = 31\nend";
+    db.write(older, &given).unwrap();
+    // It would be refused now, but it has been answered already.
+    assert_eq!(db.write_once(&request(1), same, &given), Ok(first));
+    sound(&db);
+}
+
+#[test]
+fn a_request_sent_many_times_at_once_runs_once() {
+    let (db, _) = fixture(Options::default());
+    let before = db.snapshot().unwrap().commit_seq().unwrap();
+    let mql = "write\n  add d: User\n  set d.name = \"D\"\nend";
+    let receipts: Vec<Receipt> = std::thread::scope(|scope| {
+        let send = || db.write_once(&request(1), mql, &Parameters::new()).unwrap();
+        let threads: Vec<_> = (0..16).map(|_| scope.spawn(send)).collect();
+        threads.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    assert!(receipts.iter().all(|receipt| *receipt == receipts[0]));
+    assert_eq!(db.snapshot().unwrap().commit_seq().unwrap(), before + 1);
+    sound(&db);
+}
+
+#[test]
 fn a_receipt_keeps_the_names_of_its_time() {
     let (db, _) = fixture(Options::default());
     let mql = "write\n  add d: User\n  set d.name = \"D\"\nend";

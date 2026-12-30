@@ -30,8 +30,8 @@ fn cuts(mode: Mode, work: Work, kills: u32) -> Report {
 
 #[test]
 #[ignore = "needs LazyFS"]
-fn both_kinds_of_work_survive() {
-    for work in [Work::Plain, Work::Graph] {
+fn every_kind_of_work_survives() {
+    for work in [Work::Plain, Work::Graph, Work::Mql] {
         let report = cuts(Mode::Honest, work, 25);
         assert_eq!(report.failures, [], "{work}: {report}");
         assert!(report.commits > 25, "{work}: {report}");
@@ -42,8 +42,14 @@ fn both_kinds_of_work_survive() {
 #[ignore = "needs LazyFS"]
 fn every_broken_way_of_writing_is_noticed() {
     // Only a power cut shows the last one.
-    for mode in [Mode::Early, Mode::Split, Mode::Unflushed] {
-        let report = cuts(mode, Work::Plain, 200);
-        assert!(!report.failures.is_empty(), "{mode}: {report}");
+    for (mode, work) in [
+        (Mode::Early, Work::Plain),
+        (Mode::Split, Work::Plain),
+        (Mode::Unflushed, Work::Plain),
+        (Mode::Early, Work::Mql),
+        (Mode::Unflushed, Work::Mql),
+    ] {
+        let report = cuts(mode, work, 200);
+        assert!(!report.failures.is_empty(), "{mode} {work}: {report}");
     }
 }

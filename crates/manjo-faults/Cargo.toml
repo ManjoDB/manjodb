@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 manjo-core.workspace = true
+manjo-engine.workspace = true
 manjo-graph.workspace = true
 manjo-store-redb = { path = "../manjo-store-redb" }
 redb = "5.0.1"

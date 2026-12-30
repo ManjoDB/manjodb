@@ -57,6 +57,26 @@ Added 2026-12-30 (M4, T1). The tests above end by opening the store again. A pro
 
 **Not tested:** a full disk on Windows and macOS with a real disk. On Windows the same path is tested with simulated storage. macOS reserves nothing, so there a full disk can still stop writes until the program opens the store again. xfs and btrfs were not at hand.
 
+## Write documents and their receipts
+
+Added 2026-12-30 (M4, T9). The tests above write through the graph layer. These send MQL to the engine, like a client that remembers every answer. Some requests are refused, some change nothing, and some change hundreds of objects. After each kill or cut:
+
+- `check` finds nothing wrong;
+- every request that was answered has exactly the receipt that the client saw, and every refused one has none;
+- the last requests are sent again, and get the same receipts;
+- every stored byte is the same as in a database in memory that got the same requests, except the random IDs of the database and the commit that made its schema.
+
+| | Requests | After a commit that was not reported | Failures |
+| --- | --- | --- | --- |
+| 1,000 kills, on Windows | 10,928 | 462 | 0 |
+| 300 power cuts, on LazyFS | 3,099 | 2 | 0 |
+
+A client that is answered before the commit, and a disk that is never flushed, were both noticed at once.
+
+```sh
+cargo run --release -p manjo-faults --bin crash -- kill --work mql --kills 1000
+```
+
 ## Answer to the open question of RFC-0001
 
 **Records need a checksum of their own.** RFC-0004 promises that damage is never decoded as data, and neither library keeps that promise. A checksum of the key and the value, checked at every read, would catch a changed record. It would not catch a record that has vanished, nor stop LMDB from crashing on a damaged page.
