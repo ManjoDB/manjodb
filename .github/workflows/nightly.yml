@@ -1,0 +1,39 @@
+# Compares the engine with the reference on random histories, with new ones every
+# night (rfcs/m4-implementation-plan.md, T13). A difference fails the run and keeps
+# the smallest history that shows it.
+name: nightly
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: How long to compare
+        default: '40'
+permissions:
+  contents: read
+concurrency:
+  group: nightly
+jobs:
+  compare:
+    # Schedules run in forks too, where nobody asked for them.
+    if: github.repository == 'ManjoDB/manjodb'
+    runs-on: ubuntu-latest
+    # At most an hour, building included.
+    timeout-minutes: 60
+    env:
+      MINUTES: ${{ inputs.minutes || '40' }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p manjo-faults
+      # The seeds of two nights never overlap: a night makes far fewer histories.
+      - run: |
+          target/release/crash compare --seconds $((MINUTES * 60)) \
+            --seed "$((GITHUB_RUN_NUMBER * 1000000000))" --folder "$RUNNER_TEMP/difference"
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: difference
+          path: ${{ runner.temp }}/difference

@@ -1,0 +1,699 @@
+//! Histories that the engine and `manjo-ref` must agree on (I11).
+//!
+//! A history is a schema and a list of steps, kept as JSON: whatever fails can be
+//! saved, run again, and made smaller. Both sides start empty. After each step they
+//! must have given the same answer and hold the same objects.
+//!
+//! | `do` | What happens |
+//! | --- | --- |
+//! | `write` | A document under request number `id`. The same number again is a retry |
+//! | `cut` | The same, and the power fails in the middle. Then the client asks again |
+//! | `dry` | A dry run |
+//! | `read` | The first page of a query. `next` gets the one after it, whatever happened since |
+//! | `migrate` | A migration file with these steps |
+//! | `push` | Another schema document |
+//! | `reopen` | The database is closed and opened |
+//!
+//! Both share the front end, the values, and the catalog. A mistake in those stays
+//! hidden here, and only the corpus can show it.
+
+mod generate;
+mod shrink;
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+use manjo_core::{Catalog, CatalogError, Change, migration_checksum, migration_file};
+use manjo_core::{value_from_json, value_to_json};
+use manjo_engine::{Database, Error, Options, Parameters, Receipt, Snapshot, Value};
+use manjo_ref::Limits;
+use serde_json::{Map, Value as Json, json};
+
+use crate::power::Life;
+
+pub use shrink::shrink;
+
+/// The first thing on which the two sides differ.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Difference {
+    /// The number of the step, from 0.
+    pub step: usize,
+    /// What differs: `answer`, `data`, `check`, or `panic`, and at which kind of step.
+    pub what: String,
+    /// Both sides.
+    pub detail: String,
+}
+
+impl fmt::Display for Difference {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let detail: String = self.detail.chars().take(3000).collect();
+        write!(f, "step {}: {}\n{detail}", self.step, self.what)
+    }
+}
+
+/// How often each answer was given, by kind of step.
+pub type Tally = BTreeMap<String, u64>;
+
+type Answer<T = ()> = Result<T, (&'static str, String)>;
+
+/// Both databases on their way through a history.
+struct Pair {
+    life: Life,
+    db: Option<Database>,
+    reference: manjo_ref::Database,
+    /// The next number for a migration file. A push is one for the reference only.
+    numbers: [u64; 2],
+    /// Where each query goes on: with the engine, and with the reference.
+    cursors: BTreeMap<u64, (Json, [String; 2])>,
+    /// Every receipt that the client has, by request number.
+    receipts: BTreeMap<u64, Receipt>,
+}
+
+fn options() -> Options {
+    Options {
+        // A slow machine must not decide what is refused.
+        writer_wait: Duration::from_secs(600),
+        write_time: Duration::from_secs(600),
+        read_time: Duration::from_secs(600),
+        ..Options::default()
+    }
+}
+
+/// The request ID for a number.
+fn request_id(n: u64) -> String {
+    format!("0198c2f4-7b1a-7cc3-9d1e-{n:012x}")
+}
+
+fn parameters(step: &Json) -> Parameters {
+    let given = step["params"].as_object().into_iter().flatten();
+    let given = given.map(|(name, value)| {
+        let value = value_from_json(value).expect("the history holds wire values");
+        (name.clone(), Some(value))
+    });
+    given.collect()
+}
+
+fn text<'j>(step: &'j Json, key: &str) -> &'j str {
+    step[key].as_str().expect("the step has this text")
+}
+
+/// The objects as `manjo-ref` dumps its own, without the counters.
+fn dump(read: &Snapshot) -> Result<String, Error> {
+    let properties = |properties: &BTreeMap<String, Value>| -> Map<String, Json> {
+        let all = properties.iter();
+        all.map(|(name, value)| (name.clone(), value_to_json(value)))
+            .collect()
+    };
+    let (mut nodes, mut edges) = (BTreeMap::new(), BTreeMap::new());
+    for (name, _) in read.catalog().node_types() {
+        for id in read.nodes(name)? {
+            let id = id?;
+            let node = read.node(id)?.expect("it is a member of its type");
+            let line = json!({"node": id.to_string(), "type": node.node_type,
+                              "properties": properties(&node.properties)});
+            nodes.insert(id, line);
+        }
+    }
+    for (name, _) in read.catalog().relationship_types() {
+        for id in read.edges(name)? {
+            let id = id?;
+            let edge = read.edge(id)?.expect("it was just listed");
+            let line = json!({"edge": id.to_string(), "type": edge.relationship_type,
+                              "from": edge.from.to_string(), "to": edge.to.to_string(),
+                              "properties": properties(&edge.properties)});
+            edges.insert(id, line);
+        }
+    }
+    let lines = nodes.values().chain(edges.values());
+    Ok(lines.map(|line| format!("{line}\n")).collect())
+}
+
+fn dump_ref(reference: &manjo_ref::Database) -> String {
+    let all = reference.dump();
+    all.split_once('\n')
+        .map_or(String::new(), |(_, objects)| objects.to_owned())
+}
+
+/// What a client sees of an error: the code, and the place in the document.
+fn seen_error(error: &Error) -> Json {
+    let span = error.span.unwrap_or_default();
+    json!([error.code.code(), error.code.name(), span.start, span.end])
+}
+fn seen_diagnostic(found: &manjo_mql::Diagnostic) -> Json {
+    json!([
+        found.code.code(),
+        found.code.name(),
+        found.span.start,
+        found.span.end
+    ])
+}
+/// The engine has made a commit for the schema, so its numbers are ahead.
+fn without_commit(mut receipt: Json) -> Json {
+    receipt
+        .as_object_mut()
+        .map(|receipt| receipt.remove("commit_seq"));
+    receipt
+}
+/// A page without what may differ: the cursor, and how much was looked at.
+fn seen_page(page: &Json) -> Json {
+    json!([
+        page["rows"],
+        page["columns"],
+        page["page"]["has_more"],
+        page["page"]["continuation"]
+    ])
+}
+fn seen_schema_error(code: &str, step: Option<usize>, count: usize, ids: &[String]) -> Json {
+    json!([code, step, count, ids])
+}
+
+fn agree(ours: &Json, theirs: &Json) -> Answer {
+    match ours == theirs {
+        true => Ok(()),
+        false => Err((
+            "answer",
+            format!("the engine: {ours}\nthe reference: {theirs}"),
+        )),
+    }
+}
+
+/// The name of an answer, for the tally.
+fn name(answer: &Json) -> String {
+    let code = answer.as_array().and_then(|parts| parts.get(1)?.as_str());
+    code.unwrap_or("done").to_owned()
+}
+
+impl Pair {
+    fn new(schema: &Json) -> Result<Self, String> {
+        let document = schema.to_string();
+        let catalog = Catalog::from_schema_document(&document);
+        let catalog = catalog.map_err(|error| error.to_string())?;
+        let header = r#"{"next_node_id": 1, "next_edge_id": 1}"#;
+        let reference = manjo_ref::Database::load(catalog, [7; 16], header);
+        let life = Life::new();
+        let db = life.open(options()).map_err(|error| error.to_string())?;
+        db.push(&document, false)
+            .map_err(|error| error.to_string())?;
+        Ok(Self {
+            life,
+            db: Some(db),
+            reference: reference.map_err(|error| error.to_string())?,
+            numbers: [1, 1],
+            cursors: BTreeMap::new(),
+            receipts: BTreeMap::new(),
+        })
+    }
+
+    fn db(&self) -> &Database {
+        self.db.as_ref().expect("it is open between steps")
+    }
+
+    /// Opens the database on what is on its disk now.
+    fn open(&mut self) -> Answer {
+        let opened = self.life.open(options());
+        self.db = Some(opened.map_err(|error| ("answer", format!("it does not open: {error}")))?);
+        self.sound()
+    }
+
+    fn sound(&self) -> Answer {
+        let problems = self.db().check();
+        let problems = problems.map_err(|error| ("check", error.to_string()))?;
+        match problems.first() {
+            None => Ok(()),
+            Some(first) => Err(("check", format!("{} problems: {first}", problems.len()))),
+        }
+    }
+
+    /// Does one step on both sides. Returns the answer they agreed on.
+    fn step(&mut self, step: &Json) -> Answer<Json> {
+        let before = self.commit_seq()?;
+        let objects = dump_ref(&self.reference);
+        let kind = text(step, "do");
+        let answer = match kind {
+            "write" => self.write(step)?,
+            "cut" => self.cut(step)?,
+            "dry" => self.dry(step)?,
+            "read" => self.read(step["key"].as_u64(), step, &step["mql"], None)?,
+            "next" => self.next(step)?,
+            "migrate" => self.migrate(step)?,
+            "push" => self.push(step)?,
+            "reopen" => {
+                self.db = None;
+                self.life.close();
+                self.open()?;
+                json!([])
+            }
+            other => panic!("no step `{other}`"),
+        };
+
+        let failed = |error: Error| ("data", error.to_string());
+        let read = self.db().snapshot().map_err(failed)?;
+        let (ours, theirs) = (dump(&read).map_err(failed)?, dump_ref(&self.reference));
+        if ours != theirs {
+            return Err((
+                "data",
+                format!("the engine:\n{ours}\nthe reference:\n{theirs}"),
+            ));
+        }
+        if read.catalog_epoch() != self.reference.epoch() {
+            let epochs = [read.catalog_epoch(), self.reference.epoch()];
+            return Err(("data", format!("epochs {epochs:?}")));
+        }
+        let changed = match kind {
+            "migrate" | "push" => answer == json!(true),
+            _ => theirs != objects,
+        };
+        let after = self.commit_seq()?;
+        if after != before + u64::from(changed) {
+            return Err((
+                "data",
+                format!("commit {before} became {after}, changed: {changed}"),
+            ));
+        }
+        Ok(answer)
+    }
+
+    fn commit_seq(&self) -> Answer<u64> {
+        let seq = self.db().snapshot().and_then(|read| read.commit_seq());
+        seq.map_err(|error| ("data", error.to_string()))
+    }
+
+    fn write(&mut self, step: &Json) -> Answer<Json> {
+        let id = step["id"].as_u64().expect("a request number");
+        let (mql, given) = (text(step, "mql"), parameters(step));
+        let ours = self.db().write_once(&request_id(id), mql, &given);
+        self.written(id, mql, &given, ours)
+    }
+
+    /// Lets the reference do a write that the engine has done.
+    fn written(
+        &mut self,
+        id: u64,
+        mql: &str,
+        given: &Parameters,
+        ours: Result<Receipt, Error>,
+    ) -> Answer<Json> {
+        let limits = Limits::default();
+        let theirs = self.reference.write(&request_id(id), mql, given, limits);
+        let theirs = match &theirs {
+            Ok(receipt) => without_commit(receipt.to_json()),
+            Err(error) => seen_diagnostic(error),
+        };
+        match ours {
+            Ok(receipt) => {
+                let seen = without_commit(receipt.to_json());
+                agree(&seen, &theirs)?;
+                self.receipts.insert(id, receipt);
+                Ok(json!({}))
+            }
+            Err(error) => {
+                let seen = seen_error(&error);
+                agree(&seen, &theirs)?;
+                Ok(seen)
+            }
+        }
+    }
+
+    fn cut(&mut self, step: &Json) -> Answer<Json> {
+        let id = step["id"].as_u64().expect("a request number");
+        let (mql, given) = (text(step, "mql"), parameters(step));
+        let start = self.life.events();
+        let reported = self.db().write_once(&request_id(id), mql, &given);
+        let number = |key: &str| step[key].as_u64().expect("a number");
+        // The client hears of it only if the power outlasts the write.
+        let end = self.life.events();
+        let at = start + (end - start) * number("at") as usize / 1000;
+        self.db = None;
+        self.life.cut(at, number("seed"));
+        self.open()?;
+        let kept = self.db().receipt(&request_id(id));
+        let kept = kept.map_err(|error| ("answer", error.to_string()))?;
+        // The number can have been used before, and then this is the old receipt.
+        let is_new = !self.receipts.contains_key(&id);
+        if let Some(receipt) = kept.as_ref().filter(|_| is_new) {
+            self.written(id, mql, &given, Ok(receipt.clone()))?;
+        }
+        if at == end && reported.is_ok() && kept.is_none() {
+            return Err(("answer", "a write that was reported is lost".to_owned()));
+        }
+        // It cannot know, and asks again.
+        let ours = self.db().write_once(&request_id(id), mql, &given);
+        self.written(id, mql, &given, ours)
+    }
+
+    fn dry(&mut self, step: &Json) -> Answer<Json> {
+        let (mql, given) = (text(step, "mql"), parameters(step));
+        let theirs = self.reference.dry_run(mql, &given, Limits::default());
+        let (theirs, failed) = match &theirs {
+            Ok(receipt) => (receipt.to_json(), false),
+            Err(error) => (seen_diagnostic(error), true),
+        };
+        let ours = match self.db().dry_run(mql, &given) {
+            Ok(receipt) => receipt.to_json(),
+            Err(error) => seen_error(&error),
+        };
+        agree(&ours, &theirs)?;
+        Ok(if failed { ours } else { json!({}) })
+    }
+
+    fn read(
+        &mut self,
+        key: Option<u64>,
+        step: &Json,
+        mql: &Json,
+        after: Option<[String; 2]>,
+    ) -> Answer<Json> {
+        let mql = mql.as_str().expect("a document");
+        let take = step["take"].as_u64().unwrap_or(100);
+        let mql = match after {
+            None => format!("{mql}\ntake {take}"),
+            Some(_) => format!("{mql}\ntake {take} after $cursor"),
+        };
+        let with = |side: usize| {
+            let mut given = parameters(step);
+            if let Some(after) = &after {
+                let cursor = Value::String(after[side].clone());
+                given.insert("cursor".to_owned(), Some(cursor));
+            }
+            given
+        };
+        let theirs = self.reference.read(&mql, &with(1), Limits::default());
+        let ours = self.db().query(&mql, &with(0));
+        let seen = match &ours {
+            Ok(page) => seen_page(&page.to_json()),
+            Err(error) => seen_error(error),
+        };
+        let expected = match &theirs {
+            Ok(page) => seen_page(&page.to_json()),
+            Err(error) => seen_diagnostic(error),
+        };
+        agree(&seen, &expected)?;
+        let (Ok(ours), Ok(theirs)) = (ours, theirs) else {
+            return Ok(seen);
+        };
+        match (key, ours.cursor, theirs.cursor) {
+            (Some(key), Some(ours), Some(theirs)) => {
+                self.cursors.insert(key, (step.clone(), [ours, theirs]));
+            }
+            (Some(key), None, None) => drop(self.cursors.remove(&key)),
+            (_, ours, theirs) if ours.is_some() != theirs.is_some() => {
+                return Err(("answer", "only one side gives a cursor".to_owned()));
+            }
+            _ => {}
+        }
+        Ok(if ours.rows.is_empty() {
+            json!([])
+        } else {
+            json!({})
+        })
+    }
+
+    fn next(&mut self, step: &Json) -> Answer<Json> {
+        let key = step["key"].as_u64().expect("the key of a query");
+        // The query had one page, or making the history smaller took it away.
+        let Some((first, cursors)) = self.cursors.get(&key).cloned() else {
+            return Ok(json!(["", "nothing_left"]));
+        };
+        self.read(Some(key), &first, &first["mql"], Some(cursors))
+    }
+
+    fn migrate(&mut self, step: &Json) -> Answer<Json> {
+        let files = self.numbers.map(|number| {
+            let mut file = json!({
+                "format": 1, "number": number, "name": "m",
+                "expected_epoch": self.reference.epoch(), "steps": step["steps"]
+            });
+            file["checksum"] = json!(migration_checksum(&file));
+            file.to_string()
+        });
+        let ours = self.db().migrate(&files[0]);
+        let theirs = self.reference.migrate(&files[1], Limits::default());
+        self.migrated(ours, theirs, true)
+    }
+
+    fn migrated(
+        &mut self,
+        ours: Result<bool, Error>,
+        theirs: Result<bool, CatalogError>,
+        is_file: bool,
+    ) -> Answer<Json> {
+        // The steps of a push are not the caller's, so its errors name none.
+        let at = |step: Option<usize>| step.filter(|_| is_file);
+        let expected = match &theirs {
+            Ok(applied) => json!(applied),
+            Err(e) => seen_schema_error(e.code.name(), at(e.step), e.count, &e.ids),
+        };
+        let seen = match &ours {
+            Ok(applied) => json!(applied),
+            Err(e) => seen_schema_error(e.code.name(), at(e.step), e.count, &e.ids),
+        };
+        agree(&seen, &expected)?;
+        if theirs == Ok(true) {
+            self.numbers[0] += u64::from(is_file);
+            self.numbers[1] += 1;
+        }
+        Ok(match theirs {
+            Ok(applied) => json!(applied),
+            Err(error) => json!(["", error.code.name()]),
+        })
+    }
+
+    fn push(&mut self, step: &Json) -> Answer<Json> {
+        let document = step["schema"].to_string();
+        let accept = step["accept"] == true;
+        let ours = self.db().push(&document, accept);
+        let desired = Catalog::from_schema_document(&document).expect("the history is valid");
+        // The reference has no push. It gets the same steps as a file.
+        let theirs = match self.changes(&desired) {
+            Ok(changes) if changes.is_empty() => Ok(false),
+            Ok(changes) => {
+                let mut file =
+                    migration_file(self.numbers[1], "m", self.reference.epoch(), &changes);
+                for step in file["steps"].as_array_mut().into_iter().flatten() {
+                    if accept {
+                        step["accept_data_loss"] = json!(true);
+                    }
+                }
+                file["checksum"] = json!(migration_checksum(&file));
+                self.reference.migrate(&file.to_string(), Limits::default())
+            }
+            Err(error) => Err(error),
+        };
+        self.migrated(ours, theirs, false)
+    }
+
+    fn changes(&self, desired: &Catalog) -> Result<Vec<Change>, CatalogError> {
+        self.reference.catalog().diff(desired)
+    }
+
+    fn now(&self) -> generate::Now<'_> {
+        generate::Now {
+            catalog: self.reference.catalog(),
+            objects: dump_ref(&self.reference),
+            queries: self.cursors.keys().copied().collect(),
+        }
+    }
+
+    /// What must hold at the end of any history.
+    fn finish(&self) -> Answer {
+        self.sound()?;
+        for (id, receipt) in &self.receipts {
+            let found = self.db().receipt(&request_id(*id));
+            let found = found.map_err(|error| ("answer", error.to_string()))?;
+            if found.as_ref() != Some(receipt) {
+                let detail = format!("request {id} had {receipt:?}\nand now {found:?}");
+                return Err(("answer", detail));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Does something, and turns a panic into a difference.
+fn guarded<T>(work: impl FnOnce() -> Answer<T>) -> Answer<T> {
+    catch_unwind(AssertUnwindSafe(work)).unwrap_or_else(|cause| {
+        let text = cause.downcast_ref::<String>().cloned();
+        let text = text.or_else(|| cause.downcast_ref::<&str>().map(|text| (*text).to_owned()));
+        Err(("panic", text.unwrap_or_default()))
+    })
+}
+
+/// Runs a history from beginning to end.
+///
+/// # Errors
+///
+/// The first difference.
+pub fn replay(history: &Json) -> Result<Tally, Difference> {
+    let mut tally = Tally::new();
+    let differ = |step: usize, kind: &str, (what, detail): (&str, String)| Difference {
+        step,
+        what: format!("{what} at `{kind}`"),
+        detail,
+    };
+    let mut pair = guarded(|| Pair::new(&history["schema"]).map_err(|error| ("answer", error)))
+        .map_err(|found| differ(0, "schema", found))?;
+    let steps = history["steps"].as_array().expect("a history has steps");
+    for (number, step) in steps.iter().enumerate() {
+        let kind = text(step, "do");
+        let answer = guarded(|| pair.step(step)).map_err(|found| differ(number, kind, found))?;
+        *tally
+            .entry(format!("{kind} {}", name(&answer)))
+            .or_default() += 1;
+    }
+    let end = steps.len().saturating_sub(1);
+    guarded(|| pair.finish()).map_err(|found| differ(end, "end", found))?;
+    Ok(tally)
+}
+
+/// Makes a history up from a seed while running it, because what comes next depends
+/// on what is there. The history ends at the first difference.
+pub fn explore(seed: u64, steps: usize) -> (Json, Result<Tally, Difference>) {
+    let mut dice = generate::Dice::new(seed);
+    let schema = generate::schema(&mut dice);
+    let mut history = json!({"seed": seed, "schema": schema, "steps": []});
+    let mut tally = Tally::new();
+    let mut pair = match Pair::new(&history["schema"]) {
+        Ok(pair) => pair,
+        Err(error) => {
+            let difference = Difference {
+                step: 0,
+                what: "answer at `schema`".to_owned(),
+                detail: error,
+            };
+            return (history, Err(difference));
+        }
+    };
+    let mut maker = generate::Maker::default();
+    for number in 0..steps {
+        let step = maker.step(&mut dice, &pair.now());
+        let kind = text(&step, "do").to_owned();
+        let answer = guarded(|| pair.step(&step));
+        history["steps"]
+            .as_array_mut()
+            .expect("made above")
+            .push(step);
+        match answer {
+            Ok(answer) => {
+                *tally
+                    .entry(format!("{kind} {}", name(&answer)))
+                    .or_default() += 1
+            }
+            Err((what, detail)) => {
+                let what = format!("{what} at `{kind}`");
+                return (
+                    history,
+                    Err(Difference {
+                        step: number,
+                        what,
+                        detail,
+                    }),
+                );
+            }
+        }
+    }
+    let end = guarded(|| pair.finish()).map_err(|(what, detail)| Difference {
+        step: steps.saturating_sub(1),
+        what: format!("{what} at `end`"),
+        detail,
+    });
+    (history, end.map(|()| tally))
+}
+
+/// A run over many histories.
+#[derive(Clone, Copy, Debug)]
+pub struct Settings {
+    /// The first seed. Each history takes the next one.
+    pub seed: u64,
+    /// How many histories. `None` goes on until the time is over.
+    pub histories: Option<u64>,
+    /// How long no new history is started after.
+    pub time: Duration,
+    /// Steps in each.
+    pub steps: usize,
+    /// How many threads.
+    pub jobs: u32,
+}
+
+/// What a run found.
+#[derive(Clone, Debug, Default)]
+pub struct Report {
+    /// Histories that ended well.
+    pub histories: u64,
+    /// What came of their steps.
+    pub tally: Tally,
+    /// The first history that did not, as it was made.
+    pub failure: Option<(Json, Difference)>,
+}
+
+/// Runs histories until there are enough, the time is over, or one fails.
+pub fn run(settings: Settings) -> Report {
+    let report = Mutex::new(Report::default());
+    let (next, stop) = (AtomicU64::new(0), AtomicBool::new(false));
+    let until = Instant::now() + settings.time;
+    std::thread::scope(|scope| {
+        for _ in 0..settings.jobs {
+            scope.spawn(|| {
+                while !stop.load(Ordering::SeqCst) && Instant::now() < until {
+                    let n = next.fetch_add(1, Ordering::SeqCst);
+                    if settings.histories.is_some_and(|most| n >= most) {
+                        break;
+                    }
+                    let (history, end) = explore(settings.seed + n, settings.steps);
+                    let mut report = report.lock().expect("no thread panics with it");
+                    match end {
+                        Ok(tally) => {
+                            report.histories += 1;
+                            for (name, times) in tally {
+                                *report.tally.entry(name).or_default() += times;
+                            }
+                        }
+                        Err(difference) => {
+                            stop.store(true, Ordering::SeqCst);
+                            report.failure.get_or_insert((history, difference));
+                        }
+                    }
+                }
+            });
+        }
+    });
+    report.into_inner().expect("no thread panics with it")
+}
+
+/// Writes a failure to a folder: the history, and the same for people.
+///
+/// # Errors
+///
+/// When the files cannot be written.
+pub fn keep(folder: &Path, history: &Json, difference: &Difference) -> std::io::Result<()> {
+    std::fs::create_dir_all(folder)?;
+    let pretty = serde_json::to_string_pretty(history).expect("it is JSON");
+    std::fs::write(folder.join("history.json"), pretty + "\n")?;
+    std::fs::write(folder.join("history.txt"), show(history, difference))
+}
+
+/// A history as text.
+pub fn show(history: &Json, difference: &Difference) -> String {
+    let mut out = format!("schema: {}\n", history["schema"]);
+    for (number, step) in history["steps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        let mut rest = step.clone();
+        let rest = rest.as_object_mut().expect("a step is an object");
+        let kind = rest.remove("do");
+        let mql = rest.remove("mql");
+        let kind = kind.as_ref().and_then(Json::as_str).unwrap_or("?");
+        out += &format!("\n{number}. {kind} {}\n", Json::Object(rest.clone()));
+        if let Some(mql) = mql.as_ref().and_then(Json::as_str) {
+            out += &format!("{mql}\n");
+        }
+    }
+    out + &format!("\n{difference}\n")
+}

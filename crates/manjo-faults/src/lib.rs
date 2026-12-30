@@ -5,6 +5,8 @@
 //! cargo run --release -p manjo-faults --bin crash -- power [--work …] [--cuts n] [--jobs n] [--seed n]
 //! cargo run --release -p manjo-faults --bin crash -- disk [--jobs n] [--seed n] [--folder …]
 //! cargo run --release -p manjo-faults --bin crash -- flip [--flips n] [--killed yes] [--verify yes] …
+//! cargo run --release -p manjo-faults --bin crash -- compare [--histories n] [--seconds n] [--steps n] [--jobs n] [--seed n]
+//! cargo run --release -p manjo-faults --bin crash -- replay history.json
 //! cargo run --release -p manjo-faults --bin crash -- full --folder on-a-small-disk [--rounds n] [--seed n]
 //! ```
 //!
@@ -21,6 +23,7 @@ use manjo_store_redb::Redb;
 use redb::backends::FileBackend;
 use redb::{BackendError, StorageBackend};
 
+pub mod compare;
 pub mod disk;
 pub mod flip;
 pub mod full;

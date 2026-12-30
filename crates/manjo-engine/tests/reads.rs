@@ -2,54 +2,13 @@
 
 mod common;
 
-use std::collections::BTreeMap;
 use std::time::Duration;
 
 use common::*;
-use manjo_engine::{Catalog, Continuation, Database, Error, Options, Outcome, Page, Parameters};
+use manjo_engine::{Continuation, Database, Error, Options, Outcome, Page, Parameters};
 use manjo_mql::position;
-use manjo_ref::Limits;
 use serde_json::{Value as Json, json};
 
-fn seen_page(done: &Result<Page, Error>) -> Json {
-    match done {
-        Ok(page) => {
-            let body = page.to_json();
-            json!([
-                body["rows"],
-                body["columns"],
-                page.has_more,
-                body["page"]["continuation"]
-            ])
-        }
-        Err(error) => {
-            assert_eq!(error.outcome, Outcome::NotApplicable, "{error}");
-            let span = error.span.unwrap_or_default();
-            json!([error.code.code(), error.code.name(), span.start, span.end])
-        }
-    }
-}
-fn seen_page_ref(done: &Result<manjo_ref::Page, manjo_mql::Diagnostic>) -> Json {
-    match done {
-        Ok(page) => {
-            let body = page.to_json();
-            json!([
-                body["rows"],
-                body["columns"],
-                page.has_more,
-                body["page"]["continuation"]
-            ])
-        }
-        Err(found) => {
-            json!([
-                found.code.code(),
-                found.code.name(),
-                found.span.start,
-                found.span.end
-            ])
-        }
-    }
-}
 fn small(change: impl FnOnce(&mut Options)) -> Options {
     let mut options = Options::default();
     change(&mut options);
@@ -132,146 +91,6 @@ fn the_corpus_reads_pass() {
         }
     }
     assert!(checked >= 29, "checked {checked}");
-}
-
-/// What came of the queries of one seed.
-#[derive(Default)]
-struct Tally {
-    rows: usize,
-    pages: usize,
-    writes_between: usize,
-    distinct: usize,
-    errors: BTreeMap<String, u32>,
-    queries: usize,
-    with_rows: usize,
-}
-
-fn queries(seed: u64, tally: &mut Tally) {
-    let mut dice = Dice(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
-    let catalog = Catalog::from_schema_document(RANDOM).unwrap();
-    let empty = r#"{"next_node_id": 1, "next_edge_id": 1}"#;
-    let mut reference = manjo_ref::Database::load(catalog, [7; 16], empty).unwrap();
-    let db = Database::open_in_memory().unwrap();
-    db.push(RANDOM, false).unwrap();
-    let mut sent = 0;
-    let mut write = |dice: &mut Dice, reference: &mut manjo_ref::Database| {
-        sent += 1;
-        let there = known(reference);
-        let mut writer = Writer {
-            dice,
-            aliases: Vec::new(),
-            given: BTreeMap::new(),
-            there,
-        };
-        let mql = writer.document();
-        let given = parameters(&json!(writer.given));
-        both(
-            &db,
-            reference,
-            &request(sent),
-            &mql,
-            &given,
-            &format!("seed {seed}"),
-        );
-    };
-    for _ in 0..80 {
-        write(&mut dice, &mut reference);
-    }
-    for n in 0..100 {
-        let mut writer = Writer {
-            dice: &mut dice,
-            aliases: Vec::new(),
-            given: BTreeMap::new(),
-            there: known(&reference),
-        };
-        let (mql, distinct) = writer.read();
-        let given = parameters(&json!(writer.given));
-        let take = dice.pick(&[1, 2, 3, 7, 1000]);
-        let case = format!("seed {seed}, query {n}\n{mql}\ntake {take}\n{given:?}");
-        let first = format!("{mql}\ntake {take}");
-        let next = format!("{mql}\ntake {take} after $cursor");
-        tally.queries += 1;
-        let (mut theirs, mut ours) = (None::<String>, None::<String>);
-        for page in 0.. {
-            let with = |cursor: &Option<String>| {
-                let mut given = given.clone();
-                if let Some(cursor) = cursor {
-                    let cursor = manjo_engine::Value::String(cursor.clone());
-                    given.insert("cursor".to_owned(), Some(cursor));
-                }
-                given
-            };
-            let mql = if page == 0 { &first } else { &next };
-            let expected = reference.read(mql, &with(&theirs), Limits::default());
-            let found = db.query(mql, &with(&ours));
-            assert_eq!(
-                seen_page(&found),
-                seen_page_ref(&expected),
-                "page {page} of {case}"
-            );
-            let found = match found {
-                Ok(found) => found,
-                Err(error) => {
-                    *tally
-                        .errors
-                        .entry(error.code.name().to_owned())
-                        .or_default() += 1;
-                    break;
-                }
-            };
-            tally.pages += 1;
-            tally.rows += found.rows.len();
-            tally.with_rows += usize::from(page == 0 && !found.rows.is_empty());
-            tally.distinct += usize::from(distinct);
-            (theirs, ours) = (expected.unwrap().cursor, found.cursor);
-            assert_eq!(theirs.is_some(), ours.is_some(), "{case}");
-            if ours.is_none() || page > 20 {
-                break;
-            }
-            if dice.chance(2) {
-                tally.writes_between += 1;
-                write(&mut dice, &mut reference);
-            }
-        }
-    }
-}
-
-#[test]
-fn random_queries_agree_with_the_reference_page_by_page() {
-    let tallies: Vec<Tally> = std::thread::scope(|scope| {
-        let threads = (0..4).map(|thread| {
-            scope.spawn(move || {
-                let mut tally = Tally::default();
-                (0..12).for_each(|n| queries(1 + thread + 4 * n, &mut tally));
-                tally
-            })
-        });
-        let threads: Vec<_> = threads.collect();
-        threads.into_iter().map(|t| t.join().unwrap()).collect()
-    });
-    let sum = |of: fn(&Tally) -> usize| tallies.iter().map(of).sum::<usize>();
-    let counts = [
-        sum(|t| t.queries),
-        sum(|t| t.with_rows),
-        sum(|t| t.rows),
-        sum(|t| t.pages),
-        sum(|t| t.writes_between),
-        sum(|t| t.distinct),
-    ];
-    println!("queries, with rows, rows, pages, writes between, distinct: {counts:?}");
-    println!(
-        "{:?}",
-        tallies.iter().map(|t| &t.errors).collect::<Vec<_>>()
-    );
-    // Otherwise the queries do not test what they are for.
-    let least = [4_800, 1_500, 10_000, 5_000, 1_000, 500];
-    assert!(
-        counts
-            .iter()
-            .zip(least)
-            .all(|(count, least)| *count >= least),
-        "{counts:?}"
-    );
 }
 
 /// Rows that exist from the first page to the last come exactly once.

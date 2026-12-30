@@ -3,11 +3,10 @@
 
 mod common;
 
-use std::collections::BTreeMap;
 use std::time::Duration;
 
 use common::*;
-use manjo_engine::{Catalog, Database, Options, Parameters, Receipt};
+use manjo_engine::{Database, Options, Parameters, Receipt};
 use manjo_ref::Limits;
 use serde_json::{Value as Json, json};
 
@@ -211,82 +210,4 @@ fn a_hub_is_not_removed_in_one_document() {
         "remove node t with edges"
     );
     sound(&db);
-}
-
-/// What came of the documents of one seed: how often each answer was given.
-fn history(seed: u64, documents: u64) -> BTreeMap<String, u32> {
-    let mut dice = Dice(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
-    let catalog = Catalog::from_schema_document(RANDOM).unwrap();
-    let empty = r#"{"next_node_id": 1, "next_edge_id": 1}"#;
-    let mut reference = manjo_ref::Database::load(catalog, [7; 16], empty).unwrap();
-    let db = Database::open_in_memory().unwrap();
-    db.push(RANDOM, false).unwrap();
-    let mut answers = BTreeMap::new();
-    let mut sent: Vec<(String, String, Parameters)> = Vec::new();
-    for n in 0..documents {
-        let mut writer = Writer {
-            dice: &mut dice,
-            aliases: Vec::new(),
-            given: BTreeMap::new(),
-            there: known(&reference),
-        };
-        let mql = writer.document();
-        let given = parameters(&json!(writer.given));
-        let mut now = (request(n), mql, given);
-        if !sent.is_empty() && dice.chance(12) {
-            // The same request again, or another with its ID.
-            let before = dice.pick(&sent);
-            now = match dice.chance(4) {
-                false => before,
-                true => (before.0, now.1, now.2),
-            };
-        }
-        let case = format!("seed {seed}, document {n}");
-        let answer = both(&db, &mut reference, &now.0, &now.1, &now.2, &case);
-        let name = answer[1].as_str().unwrap_or("committed").to_owned();
-        *answers.entry(name).or_default() += 1;
-        sent.push(now);
-    }
-    sound(&db);
-    answers
-}
-
-#[test]
-fn random_documents_agree_with_the_reference() {
-    let mut answers: BTreeMap<String, u32> = BTreeMap::new();
-    let histories = std::thread::scope(|scope| {
-        let threads = (0..4).map(|thread| {
-            let seeds = (0..25).map(move |n| 1 + thread + 4 * n);
-            scope.spawn(move || seeds.map(|seed| history(seed, 100)).collect::<Vec<_>>())
-        });
-        let threads: Vec<_> = threads.collect();
-        threads
-            .into_iter()
-            .flat_map(|t| t.join().unwrap())
-            .collect::<Vec<_>>()
-    });
-    for (name, times) in histories.into_iter().flatten() {
-        *answers.entry(name).or_default() += times;
-    }
-    println!("{answers:?}");
-    // Otherwise the documents do not test what they are for.
-    assert!(answers["committed"] > 3_000, "{answers:?}");
-    for name in [
-        "ambiguous_match",
-        "has_incident_edges",
-        "idempotency_conflict",
-        "not_found",
-        "removed_alias",
-        "removed_object",
-        "required_missing",
-        "requirement_failed",
-        "unique_violation",
-        "value_too_long",
-        "wrong_type",
-    ] {
-        assert!(
-            answers.get(name).is_some_and(|times| *times >= 3),
-            "{name}: {answers:?}"
-        );
-    }
 }

@@ -58,6 +58,11 @@ enum Rule {
 }
 
 impl Database {
+    /// The catalog.
+    pub fn catalog(&self) -> &Catalog {
+        &self.catalog
+    }
+
     /// The catalog epoch.
     pub fn epoch(&self) -> u64 {
         self.epoch
