@@ -37,6 +37,18 @@ pub enum Element {
     Edge(EdgeId),
 }
 
+impl From<NodeId> for Element {
+    fn from(id: NodeId) -> Self {
+        Self::Node(id)
+    }
+}
+
+impl From<EdgeId> for Element {
+    fn from(id: EdgeId) -> Self {
+        Self::Edge(id)
+    }
+}
+
 impl fmt::Display for Element {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -90,6 +102,8 @@ pub enum Error {
     Exhausted,
     /// One write changes more than a log entry can hold.
     TooMuch,
+    /// One write changes more objects than it was allowed to.
+    TooManyObjects,
     /// A change of the schema was refused.
     Schema(Box<CatalogError>),
 }
@@ -131,6 +145,7 @@ impl fmt::Display for Error {
                 let limit = LogEntry::LIMIT >> 20;
                 write!(f, "one write changes more than {limit} MiB")
             }
+            Self::TooManyObjects => f.write_str("one write changes too many objects"),
             Self::Schema(error) => error.fmt(f),
         }
     }
@@ -151,7 +166,7 @@ impl From<CatalogError> for Error {
 }
 
 /// The result of an operation on the graph.
-pub type Result<T = ()> = std::result::Result<T, Error>;
+pub type Result<T = (), E = Error> = std::result::Result<T, E>;
 
 fn damaged(what: impl fmt::Display) -> impl FnOnce(Corrupt) -> Error {
     move |_| Error::Corrupt(what.to_string())
@@ -401,48 +416,150 @@ impl<S: Store> Graph<S> {
     ///
     /// # Errors
     ///
-    /// The error of `work`, [`Error::Conflict`] or [`Error::NotUnique`], or any
-    /// error of the store. Nothing is changed, unless the store's error is
-    /// uncertain.
+    /// The error of `work`, [`Error::Conflict`], [`Error::Missing`] or
+    /// [`Error::NotUnique`], or any error of the store. Nothing is changed, unless
+    /// the store's error is uncertain.
     pub fn write(
         &self,
         request: &Request,
         work: impl FnOnce(&mut Transaction<'_, S::Writer<'_>>) -> Result<Vec<u8>>,
     ) -> Result<Receipt> {
-        let (receipt, changed) = self.store.write(|write| {
-            let found = match self.keeps.receipts {
-                true => receipt(write, request.id)?,
+        self.write_as(request, work)
+    }
+
+    /// The same, for `work` with an error of its own.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Graph::write`].
+    pub fn write_as<E: From<Error>>(
+        &self,
+        request: &Request,
+        work: impl FnOnce(&mut Transaction<'_, S::Writer<'_>>) -> Result<Vec<u8>, E>,
+    ) -> Result<Receipt, E> {
+        self.run(|transaction| {
+            let found = match transaction.keeps.receipts {
+                true => receipt(transaction.write, request.id)?,
                 false => None,
             };
             if let Some(found) = found {
-                let same = found.fingerprint == request.fingerprint;
+                // Another principal must not learn what this ID was used for.
+                let same = found.fingerprint == request.fingerprint
+                    && found.principal == request.principal;
                 return match found.state {
-                    State::Committed if same => Ok((found, None)),
-                    _ => Err(Error::Conflict),
+                    State::Committed if same => Ok(Done::Before(found)),
+                    _ => Err(Error::Conflict.into()),
                 };
             }
-            let schema = self.schemas.of(write)?;
+            let body = work(transaction)?;
+            let commit_seq = transaction.commit(request)?;
+            let receipt = Receipt {
+                state: State::Committed,
+                fingerprint: request.fingerprint,
+                principal: request.principal.clone(),
+                commit_seq,
+                time: request.time,
+                body,
+            };
+            if transaction.keeps.receipts {
+                let key = Key::Receipt(request.id).encode();
+                let put = sum::put(transaction.write, &key, &receipt.encode());
+                put.map_err(Error::from)?;
+            }
+            Ok(Done::Now(receipt))
+        })
+    }
+
+    /// Commits what `work` changed, without a receipt: nobody can ask for it again.
+    /// Returns what `work` returned, and the number of the latest commit. The ID of
+    /// the request must be from [`unrecorded_id`].
+    ///
+    /// # Errors
+    ///
+    /// As for [`Graph::write`], but never [`Error::Conflict`].
+    pub fn write_unrecorded<T, E: From<Error>>(
+        &self,
+        request: &Request,
+        work: impl FnOnce(&mut Transaction<'_, S::Writer<'_>>) -> Result<T, E>,
+    ) -> Result<(T, u64), E> {
+        debug_assert!(is_unrecorded(&request.id));
+        self.run(|transaction| {
+            let done = work(transaction)?;
+            Ok(Done::Now((done, transaction.commit(request)?)))
+        })
+    }
+
+    fn run<T, E: From<Error>>(
+        &self,
+        work: impl FnOnce(&mut Transaction<'_, S::Writer<'_>>) -> Result<Done<T>, E>,
+    ) -> Result<T, E> {
+        let done = self.store.write(|write| {
+            let start = |write: &S::Writer<'_>| {
+                let node = number(write, "next_node_id")?;
+                Ok((
+                    self.schemas.of(write)?,
+                    node,
+                    number(write, "next_edge_id")?,
+                ))
+            };
+            let start = start(write).map_err(|error: Error| Carried(error.into()));
+            let (schema, next_node, next_edge) = start?;
             let mut transaction = Transaction {
-                next_node: number(write, "next_node_id")?,
-                next_edge: number(write, "next_edge_id")?,
+                next_node,
+                next_edge,
                 epoch: schema.epoch,
                 schema,
                 write,
                 limit: self.limit,
+                most: usize::MAX,
                 keeps: self.keeps,
                 changed: BTreeMap::new(),
                 step: 0,
                 touched: BTreeMap::new(),
+                checked: false,
+                new_schema: None,
             };
-            let body = work(&mut transaction)?;
-            transaction.commit(request, body)
-        })?;
+            let done = work(&mut transaction).map_err(Carried)?;
+            Ok((done, transaction.new_schema))
+        });
+        let (done, new_schema) = done.map_err(|Carried(error)| error)?;
         // Only now is it sure that there is such an epoch.
-        if let Some(schema) = changed {
+        if let Some(schema) = new_schema {
             self.schemas.add(&schema);
         }
-        Ok(receipt)
+        match done {
+            Done::Now(done) | Done::Before(done) => Ok(done),
+        }
     }
+}
+
+/// How a write ended: just now, or when it was first sent.
+enum Done<T> {
+    Now(T),
+    Before(T),
+}
+
+/// Any error, on its way through the store.
+struct Carried<E>(E);
+
+impl<E: From<Error>> From<store::Error> for Carried<E> {
+    fn from(error: store::Error) -> Self {
+        Self(Error::Store(error).into())
+    }
+}
+
+/// An ID for a write that keeps no receipt, from 16 random bytes: a UUID of
+/// version 8, while requests have version 7. So `check` knows that nothing is
+/// missing, and nobody takes it for a request.
+pub fn unrecorded_id(mut random: [u8; 16]) -> [u8; 16] {
+    random[6] = 0x80 | random[6] & 0x0f;
+    random[8] = 0x80 | random[8] & 0x3f;
+    random
+}
+
+/// Whether an ID is from [`unrecorded_id`].
+pub(crate) fn is_unrecorded(id: &[u8; 16]) -> bool {
+    id[6] >> 4 == 8
 }
 
 /// A committed state of the graph, with the schema it had then.
@@ -577,6 +694,17 @@ impl<R: Read> Snapshot<R> {
     }
 }
 
+/// What a write did to an object.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Effect {
+    /// It is new.
+    Created,
+    /// Its record differs. Gaining or losing an edge does not change a node.
+    Updated,
+    /// It is gone.
+    Removed,
+}
+
 /// The count of an object's properties has 16 bits.
 fn few(properties: &Properties) -> Result {
     match u16::try_from(properties.len()) {
@@ -601,6 +729,12 @@ pub struct Transaction<'a, W> {
     /// Which step first gave an object its properties, or some of them, and the
     /// type of the object. These are checked at the end.
     touched: BTreeMap<Element, (usize, CatalogId)>,
+    /// Whether they were checked, and nothing has touched them since.
+    checked: bool,
+    /// The most objects that may change.
+    most: usize,
+    /// The schema that this write has made, once it is about to commit.
+    new_schema: Option<Arc<Schema>>,
 }
 
 impl<W: Write> Transaction<'_, W> {
@@ -613,6 +747,82 @@ impl<W: Write> Transaction<'_, W> {
         node(self.write, id)
     }
 
+    /// Refuses the write once it has changed more objects than this, those that
+    /// end as they began included. Without it, only memory is a limit.
+    pub fn allow_objects(&mut self, most: usize) {
+        self.most = most;
+    }
+
+    /// Whether objects of a type may have this property.
+    pub fn allows(&self, type_id: CatalogId, key: &PropertyKey) -> bool {
+        let demands = self.schema.rules.types.get(&type_id);
+        demands.is_some_and(|demands| demands.has(key))
+    }
+
+    /// An edge, as this write sees it.
+    ///
+    /// # Errors
+    ///
+    /// Any error of the store, or [`Error::Corrupt`].
+    pub fn edge(&self, id: EdgeId) -> Result<Option<EdgeRecord>> {
+        edge(self.write, id)
+    }
+
+    /// Up to two nodes that hold this value of an indexed property, as this write
+    /// sees them. A unique property can have two until the end of the write.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotAllowed`] for a property without an index, and any error of the
+    /// store.
+    pub fn find(&self, property: CatalogId, value: &Value) -> Result<Vec<NodeId>> {
+        let index = self.schema.rules.index_on(property);
+        let mut ordered = Vec::new();
+        encode_ordered(value, &mut ordered);
+        let found = holders(self.write, index.ok_or(Error::NotAllowed)?, &ordered)?;
+        found.take(2).collect()
+    }
+
+    /// What this write has done to each object so far, by ID. An object that is as
+    /// it was, or that did not outlive the write, is not there.
+    ///
+    /// # Errors
+    ///
+    /// Any error of the store, or [`Error::Corrupt`].
+    pub fn effects(&self) -> Result<Vec<(Element, CatalogId, Effect)>> {
+        let mut effects = Vec::new();
+        for (key, before) in &self.changed {
+            let after = sum::get(self.write, key)?.map(|bytes| bytes.as_ref().to_vec());
+            if after == *before {
+                continue;
+            }
+            let effect = match (before, &after) {
+                (None, _) => Effect::Created,
+                (Some(_), Some(_)) => Effect::Updated,
+                (Some(_), None) => Effect::Removed,
+            };
+            let Some(record) = after.as_ref().or(before.as_ref()) else {
+                continue;
+            };
+            let key = Key::decode(key).map_err(damaged("a key"))?;
+            let (element, type_id) = match key {
+                Key::Node(id) => {
+                    let record = NodeRecord::decode(record);
+                    let element = Element::Node(id);
+                    (element, record.map_err(damaged(element))?.type_id)
+                }
+                Key::Edge(id) => {
+                    let record = EdgeRecord::decode(record);
+                    let element = Element::Edge(id);
+                    (element, record.map_err(damaged(element))?.type_id)
+                }
+                _ => continue,
+            };
+            effects.push((element, type_id, effect));
+        }
+        Ok(effects)
+    }
+
     /// Says that what follows belongs to another step. If several rules are broken
     /// in the end, the object of the earliest step is the one reported.
     pub fn next_step(&mut self) {
@@ -620,6 +830,7 @@ impl<W: Write> Transaction<'_, W> {
     }
 
     fn touch(&mut self, element: Element, type_id: CatalogId) {
+        self.checked = false;
         self.touched.entry(element).or_insert((self.step, type_id));
     }
 
@@ -663,6 +874,7 @@ impl<W: Write> Transaction<'_, W> {
         }
         // One write is one epoch, however often it changes the schema.
         self.schema = Arc::new(Schema::new(self.epoch + 1, catalog, migrations));
+        self.checked = false;
         Ok(())
     }
 
@@ -800,6 +1012,9 @@ impl<W: Write> Transaction<'_, W> {
             let ends = decode_block(block.as_ref());
             let ends = ends.map_err(damaged(format!("the block {key:?}")))?;
             edges.extend(ends.into_iter().map(|(edge, _)| edge));
+            if edges.len() > self.most {
+                return Err(Error::TooManyObjects);
+            }
         }
         for edge in edges {
             self.remove_edge(edge)?;
@@ -852,6 +1067,9 @@ impl<W: Write> Transaction<'_, W> {
         if !self.changed.contains_key(&key) {
             let before = sum::get(self.write, &key)?.map(|bytes| bytes.as_ref().to_vec());
             self.changed.insert(key.clone(), before);
+            if self.changed.len() > self.most {
+                return Err(Error::TooManyObjects);
+            }
         }
         match value {
             Some(value) => sum::put(self.write, &key, value)?,
@@ -863,6 +1081,20 @@ impl<W: Write> Transaction<'_, W> {
     /// Required properties and unique values. Of several failures, the one of the
     /// earliest step is reported; then nodes before edges, by ID; then required
     /// before unique; then by the ID of the property (RFC-0002 §6).
+    ///
+    /// The commit does this too, unless it was done and nothing has changed since.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Missing`] or [`Error::NotUnique`].
+    pub fn check(&mut self) -> Result {
+        if !self.checked {
+            self.check_touched()?;
+            self.checked = true;
+        }
+        Ok(())
+    }
+
     fn check_touched(&self) -> Result {
         let types = &self.schema.rules.types;
         let mut touched: Vec<_> = self.touched.iter().collect();
@@ -904,14 +1136,15 @@ impl<W: Write> Transaction<'_, W> {
         Ok(())
     }
 
-    /// Finishes the write. Also returns the schema, if this changed it.
-    fn commit(self, request: &Request, body: Vec<u8>) -> Result<(Receipt, Option<Arc<Schema>>)> {
-        self.check_touched()?;
+    /// Writes the log entry and the counters. Returns the number of the latest
+    /// commit, which is this one if it changed anything.
+    fn commit(&mut self, request: &Request) -> Result<u64> {
+        self.check()?;
         // An object that ends as it began has not changed, and one that did not
         // outlive the write was never there.
         let mut changes = Vec::new();
         let mut size = LogEntry::header(&request.principal);
-        for (key, before) in self.changed {
+        for (key, before) in std::mem::take(&mut self.changed) {
             let value = sum::get(self.write, &key)?.map(|bytes| bytes.as_ref().to_vec());
             if value != before {
                 let key = Key::decode(&key).map_err(damaged("a key"))?;
@@ -925,8 +1158,9 @@ impl<W: Write> Transaction<'_, W> {
             }
         }
         let of_schema = |change: &LogChange| matches!(change.key, Key::Catalog { .. });
-        let changed = changes.iter().any(of_schema).then_some(self.schema);
-        if let Some(schema) = &changed {
+        if changes.iter().any(of_schema) {
+            let schema = &self.schema;
+            self.new_schema = Some(Arc::clone(schema));
             let next = encode_next_catalog_id(schema.catalog.next_id());
             sum::put(self.write, &meta("next_catalog_id"), &next)?;
             let epoch = encode_number(schema.epoch);
@@ -957,19 +1191,7 @@ impl<W: Write> Transaction<'_, W> {
             }
             sum::put(self.write, &meta("commit_seq"), &encode_number(commit_seq))?;
         }
-        let receipt = Receipt {
-            state: State::Committed,
-            fingerprint: request.fingerprint,
-            principal: request.principal.clone(),
-            commit_seq,
-            time: request.time,
-            body,
-        };
-        if self.keeps.receipts {
-            let key = Key::Receipt(request.id).encode();
-            sum::put(self.write, &key, &receipt.encode())?;
-        }
-        Ok((receipt, changed))
+        Ok(commit_seq)
     }
 }
 

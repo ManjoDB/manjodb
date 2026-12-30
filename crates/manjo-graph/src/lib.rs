@@ -13,4 +13,7 @@ mod schema;
 pub mod store;
 pub mod sum;
 
-pub use graph::{Element, Error, Graph, Identity, Limits, Request, Result, Snapshot, Transaction};
+pub use graph::{
+    Effect, Element, Error, Graph, Identity, Limits, Request, Result, Snapshot, Transaction,
+    unrecorded_id,
+};

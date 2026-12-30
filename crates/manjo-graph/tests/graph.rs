@@ -10,7 +10,9 @@ use manjo_graph::layout::{
 };
 use manjo_graph::store::{Memory, Read, Store, Write};
 use manjo_graph::sum::seal;
-use manjo_graph::{Element, Error, Graph, Identity, Limits, Request, Transaction};
+use manjo_graph::{
+    Effect, Element, Error, Graph, Identity, Limits, Request, Transaction, unrecorded_id,
+};
 
 const SCHEMA: &str = r#"{"format": 1,
   "nodeTypes": {
@@ -151,7 +153,63 @@ fn a_repeated_request_is_not_run_again() {
     let mut other = request(1);
     other.fingerprint = [99; 32];
     assert_eq!(db.write(&other, add), Err(Error::Conflict));
+    let mut other = request(1);
+    other.principal = "somebody else".to_owned();
+    assert_eq!(db.write(&other, add), Err(Error::Conflict));
     assert_eq!(db.read().unwrap().members(n.person).unwrap().count(), 1);
+}
+
+#[test]
+fn a_write_can_leave_no_receipt() {
+    let (db, n) = database();
+    let mut unrecorded = request(1);
+    unrecorded.id = unrecorded_id([0xff; 16]);
+    let done = db.write_unrecorded(&unrecorded, |tx| tx.add_node(n.place, Properties::new()));
+    assert_eq!(done, Ok((node(1), 2)));
+    let read = db.read().unwrap();
+    assert_eq!(read.receipt(&unrecorded.id), Ok(None));
+    assert_eq!(read.log(2).unwrap().unwrap().request, unrecorded.id);
+    // `check` misses the receipt of a request, and not of this.
+    sound(&db);
+}
+
+#[test]
+fn a_write_says_what_it_has_done_so_far() {
+    let (db, n) = database();
+    db.write(&request(1), |tx| {
+        for _ in 0..3 {
+            tx.add_node(n.person, Properties::new())?;
+        }
+        tx.add_edge(n.knows, node(1), node(2), Properties::new())?;
+        assert_eq!(tx.effects()?.len(), 4);
+        Ok(vec![])
+    })
+    .unwrap();
+    let age = |years| Some(Value::Int(years));
+    let done = db.write(&request(2), |tx| {
+        tx.set(Element::Node(node(1)), n.age.clone(), age(1))?;
+        tx.set(Element::Node(node(2)), n.age.clone(), age(1))?;
+        tx.set(Element::Node(node(2)), n.age.clone(), None)?;
+        tx.remove_node(node(3), false)?;
+        tx.remove_edge(edge(1))?;
+        let new = tx.add_node(n.place, Properties::new())?;
+        let short = tx.add_node(n.place, Properties::new())?;
+        tx.remove_node(short, false)?;
+        let wanted = [
+            (Element::Node(node(1)), n.person, Effect::Updated),
+            (Element::Node(node(3)), n.person, Effect::Removed),
+            (Element::Node(new), n.place, Effect::Created),
+            (Element::Edge(edge(1)), n.knows, Effect::Removed),
+        ];
+        assert_eq!(tx.effects()?, wanted);
+        // The limit counts all six objects.
+        tx.allow_objects(6);
+        tx.set(Element::Node(node(1)), n.age.clone(), age(2))?;
+        let more = tx.add_node(n.place, Properties::new());
+        assert_eq!(more, Err(Error::TooManyObjects));
+        Err(Error::Conflict)
+    });
+    assert_eq!(done, Err(Error::Conflict));
 }
 
 #[test]

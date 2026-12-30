@@ -10,8 +10,14 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+getrandom = "0.4.4"
+manjo-core.workspace = true
 manjo-graph.workspace = true
 manjo-mql.workspace = true
+manjo-store-redb = { path = "../manjo-store-redb" }
+
+[dev-dependencies]
+serde_json.workspace = true
 
 [package.metadata.nx]
 tags = ["seam:engine", "type:crate"]

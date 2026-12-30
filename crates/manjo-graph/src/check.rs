@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use manjo_core::{CatalogId, Corrupt};
 
 use crate::ends;
-use crate::graph::{Error, Graph, Result, number, sides};
+use crate::graph::{Error, Graph, Result, is_unrecorded, number, sides};
 use crate::layout::{
     CATALOGS, CatalogRecord, EMPTY, EdgeRecord, Key, LogEntry, NodeRecord, Properties, PropertyKey,
     Receipt, State, after, decode_block, decode_next_catalog_id, decode_number,
@@ -347,6 +347,7 @@ impl<R: Read> Check<'_, R> {
             Some(Ok(receipt))
                 if receipt.state == State::Committed && receipt.commit_seq == number => {}
             Some(_) => self.problem(format!("the receipt of commit {number} is not its own")),
+            None if is_unrecorded(&entry.request) => {}
             // Nothing removes old receipts yet.
             None => self.problem(format!("commit {number} has no receipt")),
         }
