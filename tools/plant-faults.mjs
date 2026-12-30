@@ -7,13 +7,14 @@
 // It takes about half a minute for each fault.
 
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const READ = 'crates/manjo-engine/src/read.rs';
 const PLAN = 'crates/manjo-engine/src/plan.rs';
 const WRITE = 'crates/manjo-engine/src/write.rs';
+const PATHS = 'crates/manjo-engine/src/paths.rs';
 const VALUE = 'crates/manjo-engine/src/value.rs';
 const GRAPH = 'crates/manjo-graph/src/graph.rs';
 const MIGRATE = 'crates/manjo-graph/src/graph/migrate.rs';
@@ -38,6 +39,9 @@ export const FAULTS = [
   ['makes a commit out of nothing', GRAPH, 'if !changes.is_empty() {', 'if true {'],
   ['lets a requirement pass that is unknown', WRITE, 'if !truth.is_true() {', 'if truth == manjo_core::Truth::False {'],
   ['blames the first step that touched an object', WRITE, 'changed.map_err(|error| self.failed(error))?; self.last.insert(element, self.span);', 'changed.map_err(|error| self.failed(error))?; self.last.entry(element).or_insert(self.span);'],
+  ['takes the later of two shortest paths', PATHS, 'next.min().and_then(', 'next.max().and_then('],
+  ['prefers `finish` to a step at the same depth', PATHS, 'target[0].or(target[1])', 'target[1].or(target[0])'],
+  ['calls a search complete that was stopped', PATHS, 'self.complete = open.is_empty();', 'self.complete = true;'],
   ['keeps the values of a dropped property', MIGRATE, 'properties.remove(&dropped);', 'let _ = (&properties, &dropped);'],
   ['forgets to adopt undeclared values', MIGRATE, 'properties.insert(PropertyKey::Declared(property), value);', 'let _ = (property, value);'],
   ['keeps edges of an endpoint pair that is gone', MIGRATE, 'accept(step, &losing)?; self.remove(of, &losing, &progress.meter) } Change::DropProperty', 'accept(step, &losing)?; Ok(()) } Change::DropProperty'],
@@ -58,6 +62,12 @@ function main() {
   for (const part of ['crates', 'spec', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml']) {
     cpSync(join(root, part), join(copy, part), { recursive: true });
   }
+  // A copy can keep the dates of its files. Cargo would then take what an earlier run
+  // built, with its last fault in it.
+  const now = new Date();
+  for (const entry of readdirSync(copy, { recursive: true, withFileTypes: true })) {
+    if (entry.isFile()) utimesSync(join(entry.parentPath, entry.name), now, now);
+  }
   const crash = (...args) =>
     spawnSync('cargo', ['run', '-q', '--release', '-p', 'manjo-faults', '--target-dir', join(folder, 'target'), '--bin', 'crash', '--', ...args], {
       cwd: copy,
@@ -68,7 +78,7 @@ function main() {
   const short = ['compare', '--histories', '400', '--steps', '60', '--seed', '1', '--seconds', '600'];
 
   const clean = crash(...short, '--folder', join(folder, 'clean'));
-  if (clean.status !== 0) throw new Error(`the engine fails without a fault:\n${clean.stdout}${clean.stderr}`);
+  if (clean.status !== 0) throw new Error(`the engine fails without a fault; see ${join(folder, 'clean')}\n${clean.stderr}`);
   let [found, small] = [0, 0];
   const faults = FAULTS.filter(([name]) => !only || name === only);
   for (const [name, file, from, to] of faults) {

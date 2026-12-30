@@ -26,6 +26,8 @@ mod database;
 mod error;
 mod explain;
 mod page;
+mod path_request;
+mod paths;
 mod plan;
 mod queue;
 mod read;

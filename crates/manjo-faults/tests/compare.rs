@@ -63,6 +63,9 @@ fn the_engine_and_the_reference_agree() {
         "migrate validation_failed",
         "push done",
         "push data_loss_not_accepted",
+        "path done",
+        "path no_path",
+        "path endpoint_not_allowed",
         "dry done",
         "reopen done",
     ] {
