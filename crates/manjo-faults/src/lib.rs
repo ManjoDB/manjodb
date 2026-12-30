@@ -1,8 +1,8 @@
 //! Fault tests for the store and the graph on it (RFC-0004 §9).
 //!
 //! ```text
-//! cargo run --release -p manjo-faults --bin crash -- kill [--kills n] [--jobs n] [--seed n] [--mode honest|early|split|unflushed] [--work plain|graph] [--lazyfs program]
-//! cargo run --release -p manjo-faults --bin crash -- power [--cuts n] [--jobs n] [--seed n]
+//! cargo run --release -p manjo-faults --bin crash -- kill [--kills n] [--jobs n] [--seed n] [--mode honest|early|split|unflushed] [--work plain|graph|migrations] [--lazyfs program]
+//! cargo run --release -p manjo-faults --bin crash -- power [--work …] [--cuts n] [--jobs n] [--seed n]
 //! cargo run --release -p manjo-faults --bin crash -- disk [--jobs n] [--seed n] [--folder …]
 //! cargo run --release -p manjo-faults --bin crash -- flip [--flips n] [--killed yes] [--verify yes] …
 //! cargo run --release -p manjo-faults --bin crash -- full --folder on-a-small-disk [--rounds n] [--seed n]

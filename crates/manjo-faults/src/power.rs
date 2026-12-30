@@ -14,8 +14,8 @@ use std::sync::{Arc, Mutex};
 use manjo_store_redb::Redb;
 use redb::{BackendError, StorageBackend};
 
-use crate::Dice;
-use crate::workload::{Mode, State, commits, compare};
+use crate::workload::{Mode, State, Work, check_store, commits, graph_commits};
+use crate::{Dice, graph};
 
 /// What a disk writes whole or not at all.
 const SECTOR: usize = 512;
@@ -38,6 +38,8 @@ pub enum Flushes {
 pub struct Settings {
     /// How the commits are made.
     pub mode: Mode,
+    /// What is written.
+    pub work: Work,
     /// Which flushes the disk carries out.
     pub flushes: Flushes,
     /// How many cuts.
@@ -302,7 +304,13 @@ fn one_store(
                 disk.note(Event::Report(number));
                 Ok(())
             };
-            commits(&store, seed, settings.mode, Some(until), &mut say)?;
+            match settings.work {
+                Work::Plain => commits(&store, seed, settings.mode, Some(until), &mut say)?,
+                work => {
+                    let graph = graph::open(store)?;
+                    graph_commits(&graph, seed, settings.mode, work, Some(until), &mut say)?;
+                }
+            }
             Ok(())
         });
         let events = std::mem::take(&mut disk.0.lock().unwrap().events);
@@ -313,7 +321,7 @@ fn one_store(
             guarded(|| {
                 let disk = Recorder::new(cut.file.clone());
                 let store = on(&disk).map_err(|error| format!("it does not open: {error}"))?;
-                compare(&store, seed, state.clone(), reported)
+                check_store(store, seed, settings.work, state.clone(), reported)
             })
         });
         let mut report = report.lock().unwrap();

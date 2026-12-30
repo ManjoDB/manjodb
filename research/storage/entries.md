@@ -24,11 +24,29 @@ A migration is one transaction, and everything it changes goes into one log entr
 ## What follows from it
 
 - **A log entry holds at most 256 MiB** (268,435,456 bytes). At that size, a migration needs about 1 GB of memory.
-- **A migration changes at most 1,000,000 objects by default.** Task T6 measures real migration steps, and can lower it.
+- **A migration changes at most 1,000,000 objects by default.** The steps below confirm it.
 - **A larger change takes several steps:** declare the property optional, fill it with ordinary writes, a few thousand objects at a time, and then make it required.
+
+## What each kind of step costs
+
+Added with task T6, the same day. A type with 1,000,000 nodes, without edges:
+
+| Step | Time | Memory |
+| --- | --- | --- |
+| Check a value that is required | 1.2 s | Hardly any |
+| Build a unique index | 3.2 s | 101 MB |
+| Drop the index | 2.0 s | Hardly any |
+| Drop a property from every node | 7.0 s | 622 MB |
+| Drop the type with its nodes | 5.5 s | 109 MB |
+
+With 100,000 nodes, each step takes under 0.7 s.
+
+- **A migration examines at most 10,000,000 objects by default.** Going by these numbers, that is 10 to 30 seconds. It reads them a thousand at a time, so memory does not grow with them.
+- **A step on a relationship type reads all edges,** because there is no list of the edges of a type.
+- There is no time limit unless the caller sets one.
 
 ## Limits of the test
 
 One run of each size, in WSL on one laptop with 8 GB for Linux. Memory is the most the process used beyond what it had before the transaction, redb's cache included. The nodes had no index and no edges.
 
-To repeat it: `manjo-lab entries redb --objects 1000000 --text 100`. Memory is shown on Linux only.
+To repeat it: `manjo-lab entries redb --objects 1000000 --text 100`, and `manjo-lab steps redb --objects 1000000`. Memory is shown on Linux only.

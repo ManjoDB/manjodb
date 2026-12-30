@@ -1,14 +1,16 @@
 //! The same as the plain workload, but through the graph: what is checked is a
 //! whole database, with its log and receipts.
 
-use manjo_core::{Catalog, EdgeId, NodeId, Value};
+use manjo_core::{Catalog, EdgeId, NodeId, Value, migration_checksum};
 use manjo_graph::check::check;
 use manjo_graph::layout::{Key, Properties, PropertyKey, decode_number};
 use manjo_graph::store::{Read, Store, Write};
 use manjo_graph::sum;
-use manjo_graph::{Element, Error, Graph, Identity, Request, Transaction};
+use manjo_graph::{Element, Error, Graph, Identity, Limits, Request, Transaction};
+use serde_json::json;
 
 use crate::Dice;
+use crate::workload::Work;
 
 const SCHEMA: &str = r#"{"format": 1,
   "nodeTypes": {
@@ -31,8 +33,14 @@ pub(crate) fn open<S: Store>(store: S) -> Result<Graph<S>, String> {
         database: [7; 16],
         timeline: [8; 16],
     };
-    let graph = Graph::open(store, new).and_then(|graph| graph.with_schema(&catalog()));
-    graph.map_err(|error| error.to_string())
+    let opened = Graph::open(store, new).and_then(|graph| {
+        let epoch = graph.read()?.epoch();
+        match epoch {
+            0 => graph.with_schema(&catalog()),
+            _ => Ok(graph),
+        }
+    });
+    opened.map_err(|error| error.to_string())
 }
 
 /// The number of the last commit of this workload. The schema is not one of them.
@@ -45,7 +53,12 @@ pub(crate) fn last(read: &impl Read) -> Result<u64, String> {
 }
 
 /// Makes commit `n`, which follows from the seed and the commits before it.
-pub(crate) fn commit<S: Store>(graph: &Graph<S>, seed: u64, n: u64) -> Result<(), String> {
+pub(crate) fn commit<S: Store>(
+    graph: &Graph<S>,
+    seed: u64,
+    work: Work,
+    n: u64,
+) -> Result<(), String> {
     let mut dice = Dice::new(seed, n);
     let mut id = [0; 16];
     id[8..].copy_from_slice(&n.to_be_bytes());
@@ -55,6 +68,9 @@ pub(crate) fn commit<S: Store>(graph: &Graph<S>, seed: u64, n: u64) -> Result<()
         principal: "crash".to_owned(),
         time: n as i64,
     };
+    if work == Work::Migrations && n.is_multiple_of(EVERY) {
+        return migrate(graph, &request, n / EVERY);
+    }
     let steps = match dice.roll(10) {
         0 => 150,
         _ => dice.roll(12),
@@ -68,7 +84,7 @@ pub(crate) fn commit<S: Store>(graph: &Graph<S>, seed: u64, n: u64) -> Result<()
             }
         }
         // So that every commit changes something.
-        let service = catalog();
+        let service = tx.catalog().clone();
         let service = service.node_type("Service").expect("it is in the schema");
         let name = PropertyKey::Declared(service.properties["name"].id);
         let name = (name, Value::String(format!("service-{n}")));
@@ -86,8 +102,41 @@ pub(crate) fn commit<S: Store>(graph: &Graph<S>, seed: u64, n: u64) -> Result<()
     }
 }
 
+/// One commit in this many is a migration, where there are any.
+const EVERY: u64 = 4;
+
+/// Applies the migration with this number. Three take turns: data and its index
+/// go, they come back and fill, and all edges of a type go with their type.
+fn migrate<S: Store>(graph: &Graph<S>, request: &Request, number: u64) -> Result<(), String> {
+    let on = json!({"node": "Service"});
+    let teams = json!([{"from": "Service", "to": "Team"}]);
+    let steps = match number % 3 {
+        1 => json!([
+            {"op": "drop_index", "on": on, "name": "size"},
+            {"op": "drop_property", "on": on, "name": "size", "accept_data_loss": true},
+            {"op": "drop_index", "on": on, "name": "name"}]),
+        2 => json!([
+            {"op": "add_property", "on": on, "name": "size", "kind": "int", "optional": true},
+            {"op": "create_index", "on": on, "name": "size"},
+            {"op": "create_index", "on": on, "name": "name", "unique": true}]),
+        _ => json!([
+            {"op": "drop_relationship_type", "type": "OWNED_BY", "accept_data_loss": true},
+            {"op": "create_relationship_type", "type": "OWNED_BY", "endpoints": teams}]),
+    };
+    let epoch = graph.read().map_err(|error| error.to_string())?.epoch();
+    let mut file = json!({
+        "format": 1, "number": number, "name": "m", "expected_epoch": epoch, "steps": steps
+    });
+    file["checksum"] = json!(migration_checksum(&file));
+    match graph.migrate(&file.to_string(), request, Limits::default()) {
+        Ok(Some(_)) => Ok(()),
+        Ok(None) => Err(format!("migration {number} was there already")),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
 fn step<W: Write>(tx: &mut Transaction<'_, W>, n: u64, dice: &mut Dice) -> manjo_graph::Result<()> {
-    let catalog = catalog();
+    let catalog = tx.catalog().clone();
     let service = catalog.node_type("Service").expect("it is in the schema");
     let team = catalog.node_type("Team").expect("it is in the schema");
     // Roughly the IDs given out so far; some are gone, and some never were.
@@ -109,12 +158,12 @@ fn step<W: Write>(tx: &mut Transaction<'_, W>, n: u64, dice: &mut Dice) -> manjo
                 1 => ("note", Value::String("n".repeat(dice.roll(3000) as usize))),
                 _ => ("note", Value::String(n.to_string())),
             };
-            // Teams have no such properties.
-            if tx
+            // Teams have no such properties, and a migration can have dropped one.
+            let is_service = tx
                 .node(one)?
-                .is_some_and(|found| found.type_id == service.id)
-            {
-                let key = PropertyKey::Declared(service.properties[name].id);
+                .is_some_and(|found| found.type_id == service.id);
+            if let Some(property) = service.properties.get(name).filter(|_| is_service) {
+                let key = PropertyKey::Declared(property.id);
                 tx.set(Element::Node(one), key, Some(value))?;
             }
         }

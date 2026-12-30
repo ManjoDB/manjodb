@@ -48,6 +48,10 @@ fn a_graph_survives() {
     survives(Work::Graph);
 }
 #[test]
+fn migrations_survive() {
+    survives(Work::Migrations);
+}
+#[test]
 fn reporting_before_the_commit_is_caught() {
     is_caught(Mode::Early, "lost");
 }

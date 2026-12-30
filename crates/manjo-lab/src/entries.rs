@@ -3,10 +3,10 @@
 
 use std::time::Instant;
 
-use manjo_core::{Catalog, NodeId, Value};
+use manjo_core::{Catalog, Change, NodeId, Step, Target, Value};
 use manjo_graph::layout::{Key, Properties, PropertyKey};
 use manjo_graph::store::{Read as _, Store};
-use manjo_graph::{Element, Request};
+use manjo_graph::{Element, Graph, Limits, Request};
 
 use crate::place::{Job, Kind, Place, Result, graph, open, written};
 
@@ -16,6 +16,34 @@ const SCHEMA: &str = r#"{"format": 1, "nodeTypes": {"Item": {"properties": {
   "size": {"kind": "int", "optional": true}}}}}"#;
 /// How many nodes one write makes when the store is filled.
 const BATCH: u64 = 10_000;
+
+fn request(n: u64) -> Request {
+    Request {
+        id: u128::from(n).to_be_bytes(),
+        fingerprint: [7; 32],
+        principal: "service-account".to_owned(),
+        time: 0,
+    }
+}
+
+/// Makes the nodes, many in each write.
+fn fill<S: Store>(graph: &Graph<S>, objects: u64, text: usize) -> Result<()> {
+    let catalog = graph.read()?.catalog().clone();
+    let item = catalog.node_type("Item").ok_or("no Item")?;
+    let key = |name: &str| PropertyKey::Declared(item.properties[name].id);
+    for from in (0..objects).step_by(BATCH as usize) {
+        graph.write(&request(from), |tx| {
+            for n in from..objects.min(from + BATCH) {
+                let name = Value::String(format!("team/service-{n:08}"));
+                let note = Value::String("n".repeat(n as usize % text));
+                let given = Properties::from([(key("key"), name), (key("note"), note)]);
+                tx.add_node(item.id, given)?;
+            }
+            Ok(Vec::new())
+        })?;
+    }
+    Ok(())
+}
 
 /// Sets one property on every node, as a migration that fills a new property does.
 struct Rewrite {
@@ -40,32 +68,9 @@ impl Job for Rewrite {
     fn run<S: Store>(self, store: S) -> Result<Cost> {
         let catalog = Catalog::from_schema_document(SCHEMA)?;
         let item = catalog.node_type("Item").ok_or("no Item")?;
-        let (type_id, id) = (item.id, |name: &str| {
-            PropertyKey::Declared(item.properties[name].id)
-        });
-        let (key, note, size) = (id("key"), id("note"), id("size"));
+        let size = PropertyKey::Declared(item.properties["size"].id);
         let graph = graph(store, &catalog)?.keeping(true, self.log);
-        let request = |n: u64| Request {
-            id: u128::from(n).to_be_bytes(),
-            fingerprint: [7; 32],
-            principal: "service-account".to_owned(),
-            time: 0,
-        };
-        for from in (0..self.objects).step_by(BATCH as usize) {
-            graph.write(&request(from), |tx| {
-                for n in from..self.objects.min(from + BATCH) {
-                    let properties = Properties::from([
-                        (key.clone(), Value::String(format!("team/service-{n:08}"))),
-                        (
-                            note.clone(),
-                            Value::String("n".repeat(n as usize % self.text)),
-                        ),
-                    ]);
-                    tx.add_node(type_id, properties)?;
-                }
-                Ok(Vec::new())
-            })?;
-        }
+        fill(&graph, self.objects, self.text)?;
 
         let before = (memory(), written());
         let began = Instant::now();
@@ -137,5 +142,87 @@ pub fn run(kind: Kind, objects: u64, text: usize) -> Result<String> {
             cost.read,
         ));
     }
+    Ok(lines.join("\n"))
+}
+
+/// What each kind of migration step costs on a type with many nodes.
+struct Steps {
+    objects: u64,
+}
+
+impl Job for Steps {
+    type Output = Vec<(&'static str, f64, f64)>;
+
+    fn run<S: Store>(self, store: S) -> Result<Self::Output> {
+        let catalog = Catalog::from_schema_document(SCHEMA)?;
+        let graph = graph(store, &catalog)?;
+        fill(&graph, self.objects, 100)?;
+        let on = || Target::Node("Item".to_owned());
+        let name = |name: &str| name.to_owned();
+        let cases = [
+            (
+                "check a value that is required",
+                Change::RequireProperty {
+                    on: on(),
+                    name: name("note"),
+                },
+            ),
+            (
+                "build a unique index",
+                Change::CreateIndex {
+                    on: on(),
+                    name: name("key"),
+                    unique: true,
+                },
+            ),
+            (
+                "drop the index",
+                Change::DropIndex {
+                    on: on(),
+                    name: name("key"),
+                },
+            ),
+            (
+                "drop a property from every node",
+                Change::DropProperty {
+                    on: on(),
+                    name: name("note"),
+                },
+            ),
+            ("drop the type with its nodes", Change::DropType(on())),
+        ];
+        let limits = Limits {
+            examined: u64::MAX,
+            changed: usize::MAX,
+            deadline: None,
+        };
+        let mut costs = Vec::new();
+        for ((what, change), n) in cases.into_iter().zip(1..) {
+            let step = Step {
+                change,
+                accept_data_loss: true,
+            };
+            let before = memory();
+            let began = Instant::now();
+            graph.write(&request(u64::MAX - n), |tx| {
+                tx.change_schema(&[step], limits)?;
+                Ok(Vec::new())
+            })?;
+            let seconds = began.elapsed().as_secs_f64();
+            costs.push((what, seconds, memory_peak() - before));
+        }
+        Ok(costs)
+    }
+}
+
+/// Measures the steps of a migration, one by one.
+pub fn steps(kind: Kind, objects: u64) -> Result<String> {
+    let place = Place::new(None)?;
+    let costs = open(kind, &place.0, Steps { objects })?;
+    let mut lines = vec![format!("{objects} nodes{:>32}{:>12}", "s", "memory MB")];
+    let costs = costs
+        .into_iter()
+        .map(|(what, seconds, memory)| format!("{what:<34}{seconds:>9.2}{:>12.0}", memory / 1e6));
+    lines.extend(costs);
     Ok(lines.join("\n"))
 }

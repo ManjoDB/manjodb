@@ -350,6 +350,17 @@ pub struct Migration {
 }
 
 impl Migration {
+    /// The checksum as bytes.
+    pub fn digest(&self) -> [u8; 32] {
+        let hex = self.checksum.trim_start_matches("sha256:").as_bytes();
+        let digit = |byte: u8| char::from(byte).to_digit(16).unwrap_or(0) as u8;
+        let mut bytes = [0; 32];
+        for (byte, [high, low]) in bytes.iter_mut().zip(hex.as_chunks().0) {
+            *byte = digit(*high) << 4 | digit(*low);
+        }
+        bytes
+    }
+
     /// Reads a migration file and checks its checksum.
     ///
     /// # Errors
@@ -683,6 +694,8 @@ mod tests {
             (parsed.number, parsed.expected_epoch, parsed.steps.len()),
             (7, 6, 1)
         );
+        let hex: String = parsed.digest().iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(parsed.checksum, format!("sha256:{hex}"));
 
         let mut changed = good.clone();
         changed["name"] = json!("other");

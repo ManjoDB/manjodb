@@ -117,7 +117,7 @@ A step naming something that does not exist fails.
 2. `expected_epoch` equals the current epoch.
 3. The whole migration is **one write transaction** through the single writer. Steps apply in order.
 4. Restrictions (dependents, name clashes, `accept_data_loss`) are checked **at the step**. Data constraints are checked **once, against the final catalog**, after the last step. So adding a required property to an empty type succeeds.
-5. Validation runs under a budget on objects examined. Exceeding it aborts.
+5. A migration has two budgets: it examines at most 10,000,000 objects and index entries, and changes at most 1,000,000 objects, unless the caller says otherwise. Exceeding one aborts it. A step on a relationship type examines all edges.
 6. On success the catalog, data, migration record, and epoch commit together. On any failure nothing changes.
 
 The new epoch invalidates every page cursor (RFC-0002 §5.3), so a client restarts its paging after a schema change.
@@ -158,7 +158,7 @@ A diff **never infers a rename**. It emits a drop and an add, and `generate` war
 | C0009 | `data_loss_not_accepted` (with counts) |
 | C0010 | `validation_failed` (the step, the count, and up to 10 object IDs) |
 | C0011 | `unsupported_change` |
-| Q4001 | `budget_exceeded` (objects examined) |
+| Q4001 | `budget_exceeded` (objects examined or changed, or the size of the log entry) |
 
 ## 6. Lifecycle scenarios (plan Appendix B3)
 
@@ -196,5 +196,5 @@ A diff **never infers a rename**. It emits a drop and an add, and `generate` war
 
 | Question | Settled by |
 | --- | --- |
-| What is the default validation budget? | S2, S3 measurements |
+| What is the default validation budget? | Settled in M4 (T6): 10,000,000 examined and 1,000,000 changed ([measurements](../research/storage/entries.md)) |
 | Is 256 properties per type enough? | M1 pilot |

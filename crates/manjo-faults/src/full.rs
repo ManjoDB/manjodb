@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use manjo_graph::store::{Error, Store, Write as _};
 
 use crate::open;
-use crate::workload::{Mode, State, commits, compare, same};
+use crate::workload::{Mode, State, Work, check, commits, same};
 
 /// How much is written at once to fill the disk.
 const PIECE: usize = 1 << 20;
@@ -128,6 +128,5 @@ fn fill(folder: &Path, seed: u64, report: &mut Report) -> Result<(), String> {
     drop(old);
     go_on(last + AFTER).map_err(|failed| format!("after there was space: {}", failed.error))?;
     drop(store);
-    let store = open(folder).map_err(text)?;
-    compare(&store, seed, State::default(), last + AFTER).map(drop)
+    check(folder, seed, Work::Plain, State::default(), last + AFTER).map(drop)
 }

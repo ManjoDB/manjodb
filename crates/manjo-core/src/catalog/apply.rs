@@ -24,7 +24,7 @@ fn full(what: &str, limit: usize) -> CatalogError {
 }
 
 impl Catalog {
-    fn new_id(&mut self) -> CatalogId {
+    pub(super) fn new_id(&mut self) -> CatalogId {
         self.last_id += 1;
         CatalogId(self.last_id)
     }

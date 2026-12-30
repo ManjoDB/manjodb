@@ -2,8 +2,8 @@
 //! unique indexes, receipts, the commit log, and checking.
 //!
 //! The schema is stored with the data, and changes like the data: in a commit,
-//! with an entry in the log. Every write must leave data that fits the schema.
-//! Nothing makes data fit a new schema yet (M4 tasks T5 and T6).
+//! with an entry in the log. Every write, a migration too, must leave data that
+//! fits the schema.
 
 pub mod check;
 mod ends;
@@ -13,4 +13,4 @@ mod schema;
 pub mod store;
 pub mod sum;
 
-pub use graph::{Element, Error, Graph, Identity, Request, Result, Snapshot, Transaction};
+pub use graph::{Element, Error, Graph, Identity, Limits, Request, Result, Snapshot, Transaction};

@@ -17,7 +17,7 @@ use manjo_graph::layout::{Direction, PropertyKey};
 use manjo_graph::store::{Read, Store};
 
 use crate::kill::copy_folder;
-use crate::workload::State;
+use crate::workload::{State, Work};
 use crate::{Dice, graph, open};
 
 /// Commits in the store that is damaged.
@@ -180,7 +180,7 @@ pub fn child(folder: &Path, seed: u64, what: &str) -> Result<(), String> {
 fn make<S: Store>(store: S, seed: u64, die: bool) -> Result<(), String> {
     let graph = graph::open(store)?;
     for n in 1..=COMMITS {
-        graph::commit(&graph, seed, n)?;
+        graph::commit(&graph, seed, Work::Graph, n)?;
     }
     if die {
         std::process::abort();
@@ -191,7 +191,7 @@ fn make<S: Store>(store: S, seed: u64, die: bool) -> Result<(), String> {
 fn look<S: Store>(store: S, seed: u64) -> &'static str {
     let mut state = State::default();
     state
-        .advance_graph(seed, COMMITS)
+        .advance_graph(seed, Work::Graph, COMMITS)
         .expect("the commits can be made in memory");
     let Ok(read) = store.read() else {
         return "the store notices, on reading";
@@ -201,7 +201,7 @@ fn look<S: Store>(store: S, seed: u64) -> &'static str {
         Some(found) if found == state.entries => return HARMLESS,
         Some(found) => {
             let mut older = State::default();
-            let made = older.advance_graph(seed, COMMITS - 1);
+            let made = older.advance_graph(seed, Work::Graph, COMMITS - 1);
             if made.is_ok() && found == older.entries {
                 return "the last commit is gone, and all before it is whole";
             }
