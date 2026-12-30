@@ -28,7 +28,7 @@ const NOW = 1_790_000_000_000;
 const MONTH = 30 * 24 * 60 * 60 * 1000;
 
 /** The sfc32 generator: `random()` is a multiple of 2^-32 in [0, 1). */
-function generator(seed) {
+export function generator(seed) {
   let [a, b, c, d] = [0x9e3779b9, 0x243f6a88, 0xb7e15162, seed | 0];
   const random = () => {
     const t = (((a + b) | 0) + d) | 0;
