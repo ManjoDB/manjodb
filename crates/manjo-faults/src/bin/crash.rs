@@ -2,11 +2,11 @@
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use manjo_faults::kill::{Settings, run};
 use manjo_faults::workload::{Mode, Work, child};
-use manjo_faults::{disk, flip, full, power};
+use manjo_faults::{compare, disk, flip, full, power};
 
 const USAGE: &str = "usage: crash kill [--kills n] [--jobs n] [--seed n] \
                      [--mode honest|early|split|unflushed] \
@@ -16,7 +16,10 @@ const USAGE: &str = "usage: crash kill [--kills n] [--jobs n] [--seed n] \
                      crash disk [--jobs n] [--seed n] [--folder empty-folder]\n       \
                      crash flip [--flips n] [--jobs n] [--seed n] [--killed yes] \
                      [--verify yes] [--folder empty-folder]\n       \
-                     crash full --folder folder-on-a-small-disk [--rounds n] [--seed n]";
+                     crash full --folder folder-on-a-small-disk [--rounds n] [--seed n]\n       \
+                     crash compare [--histories n] [--seconds n] [--steps n] [--jobs n] \
+                     [--seed n] [--folder folder-for-a-failure]\n       \
+                     crash replay history.json";
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -57,6 +60,12 @@ fn start(arguments: &[String]) -> Result<bool, String> {
     }
     if let ["full", options @ ..] = &words[..] {
         return fill_disk(options);
+    }
+    if let ["compare", options @ ..] = &words[..] {
+        return compare_histories(options);
+    }
+    if let ["replay", file] = words[..] {
+        return replay(Path::new(file));
     }
     if let ["power", options @ ..] = &words[..] {
         return cut_power(options);
@@ -111,6 +120,72 @@ fn start(arguments: &[String]) -> Result<bool, String> {
         let _ = std::fs::remove_dir_all(&settings.folder);
     }
     Ok(report.failures.is_empty())
+}
+
+fn compare_histories(options: &[&str]) -> Result<bool, String> {
+    let mut settings = compare::Settings {
+        seed: 1,
+        histories: None,
+        time: Duration::from_secs(60),
+        steps: 60,
+        jobs: 4,
+    };
+    let mut folder = PathBuf::from("target/crash/compare");
+    for option in options.chunks(2) {
+        let [name, value] = option else {
+            return Err(USAGE.to_owned());
+        };
+        let number = || value.parse::<u64>().map_err(|_| USAGE);
+        match *name {
+            "--histories" => settings.histories = Some(number()?),
+            "--seconds" => settings.time = Duration::from_secs(number()?),
+            "--steps" => settings.steps = number()?.max(1) as usize,
+            "--jobs" => settings.jobs = number()?.clamp(1, 64) as u32,
+            "--seed" => settings.seed = number()?,
+            "--folder" => folder = value.into(),
+            _ => return Err(USAGE.to_owned()),
+        }
+    }
+    // A panic is a finding here, and is shown with the history.
+    std::panic::set_hook(Box::new(|_| {}));
+    let report = compare::run(settings);
+    let steps: u64 = report.tally.values().sum();
+    println!(
+        "{} histories from seed {}, {steps} steps",
+        report.histories, settings.seed
+    );
+    for (name, times) in &report.tally {
+        println!("{times:8} {name}");
+    }
+    let Some((history, difference)) = report.failure else {
+        return Ok(true);
+    };
+    println!("\n{difference}\n\nmaking it smaller");
+    let (history, difference) =
+        compare::shrink(&history, Duration::from_secs(120)).unwrap_or_else(|| {
+            println!("it does not fail when it is run again");
+            (history, difference)
+        });
+    compare::keep(&folder, &history, &difference).map_err(|error| error.to_string())?;
+    println!(
+        "{}\nkept in {}",
+        compare::show(&history, &difference),
+        folder.display()
+    );
+    Ok(false)
+}
+
+fn replay(file: &Path) -> Result<bool, String> {
+    let history = std::fs::read_to_string(file).map_err(|error| error.to_string())?;
+    let history = serde_json::from_str(&history).map_err(|error| error.to_string())?;
+    match compare::replay(&history) {
+        Ok(_) => println!("both sides agree"),
+        Err(difference) => {
+            println!("{}", compare::show(&history, &difference));
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 fn cut_power(options: &[&str]) -> Result<bool, String> {

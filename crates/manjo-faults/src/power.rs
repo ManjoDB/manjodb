@@ -11,6 +11,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
+use manjo_engine::{Database, Options};
 use manjo_store_redb::Redb;
 use redb::{BackendError, StorageBackend};
 
@@ -247,6 +248,50 @@ fn lose(file: &mut Vec<u8>, waiting: &[&Event], dice: &mut Dice) {
     file.resize(length, 0);
     for (sector, data) in sectors {
         apply(file, &Event::Write(sector * SECTOR, data));
+    }
+}
+
+/// A disk that a test closes, cuts, and opens again whenever it likes.
+#[derive(Debug)]
+pub(crate) struct Life {
+    /// The file when it was last opened.
+    before: Vec<u8>,
+    disk: Recorder,
+}
+
+impl Life {
+    pub fn new() -> Self {
+        Self::of(Vec::new())
+    }
+
+    fn of(file: Vec<u8>) -> Self {
+        Self {
+            before: file.clone(),
+            disk: Recorder::new(file),
+        }
+    }
+
+    /// Opens the database on it. Only one can be open at a time.
+    pub fn open(&self, options: Options) -> manjo_engine::Result<Database> {
+        Database::on(on(&self.disk)?, options)
+    }
+
+    /// To be called when the database is closed.
+    pub fn close(&mut self) {
+        let file = std::mem::take(&mut self.disk.0.lock().unwrap().now);
+        *self = Self::of(file);
+    }
+
+    /// How much has happened since it was opened.
+    pub fn events(&self) -> usize {
+        self.disk.0.lock().unwrap().events.len()
+    }
+
+    /// What is left if the power failed after so many events.
+    pub fn cut(&mut self, at: usize, seed: u64) {
+        let events = std::mem::take(&mut self.disk.0.lock().unwrap().events);
+        let mut dice = Dice::new(seed, 0);
+        *self = Self::of(cut(&self.before, &events, at, Flushes::Kept, &mut dice).file);
     }
 }
 

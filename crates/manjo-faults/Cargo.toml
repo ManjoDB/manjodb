@@ -13,6 +13,8 @@ workspace = true
 manjo-core.workspace = true
 manjo-engine.workspace = true
 manjo-graph.workspace = true
+manjo-mql.workspace = true
+manjo-ref.workspace = true
 manjo-store-redb = { path = "../manjo-store-redb" }
 redb = "5.0.1"
 serde_json.workspace = true
