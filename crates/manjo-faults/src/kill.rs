@@ -157,16 +157,27 @@ fn work(
             if !more() {
                 return Ok(());
             }
-            let life =
-                live(settings, disk.as_ref(), &seen, seed, life == 0, &mut dice).map_err(text)?;
+            let life = live(
+                settings,
+                disk.as_ref(),
+                &seen,
+                seed,
+                state.commits,
+                life == 0,
+                &mut dice,
+            )
+            .map_err(text)?;
             // Opening repairs the store, so the evidence is taken first.
             let copy = store.with_extension("killed");
             copy_folder(&store, &copy).map_err(text)?;
             let before = state.commits;
-            let reported = life.reported.unwrap_or(before);
-            let checked = match life.died {
-                Some(died) => Err(died),
-                None => {
+            // A client of the engine first repeats requests.
+            let reported = life.reported.map_or(before, |last| last.max(before));
+            let mut heard = life.seen.into_iter();
+            let heard = heard.try_for_each(|(n, seen)| state.hear(n, seen));
+            let checked = match (life.died, heard) {
+                (Some(problem), _) | (None, Err(problem)) => Err(problem),
+                (None, Ok(())) => {
                     let work = settings.work;
                     let state = || state.clone();
                     patiently(|| check(&store, seed, work, state(), reported))
@@ -206,6 +217,8 @@ struct Life {
     ready: bool,
     /// The last commit it reported.
     reported: Option<u64>,
+    /// What it was answered, if it is a client of the engine.
+    seen: Vec<(u64, String)>,
     /// Why it ended, if that was before the kill.
     died: Option<String>,
 }
@@ -215,6 +228,7 @@ fn live(
     disk: Option<&Disk>,
     store: &Path,
     seed: u64,
+    from: u64,
     new: bool,
     dice: &mut Dice,
 ) -> std::io::Result<Life> {
@@ -226,6 +240,7 @@ fn live(
         .arg(seed.to_string())
         .arg(settings.mode.to_string())
         .arg(settings.work.to_string())
+        .arg(from.to_string())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -234,6 +249,7 @@ fn live(
     let mut life = Life {
         ready: false,
         reported: None,
+        seen: Vec::new(),
         died: None,
     };
     // Reads one line. A line without its end was cut off, and says nothing.
@@ -242,7 +258,13 @@ fn live(
         lines.read_line(&mut line)?;
         match line.strip_suffix('\n') {
             Some("ready") => life.ready = true,
-            Some(number) => life.reported = number.parse().ok(),
+            Some(line) => {
+                let (number, seen) = line.split_once(' ').unwrap_or((line, ""));
+                life.reported = number.parse().ok();
+                if let Some(n) = life.reported.filter(|_| !seen.is_empty()) {
+                    life.seen.push((n, seen.to_owned()));
+                }
+            }
             None => return Ok(false),
         }
         Ok(true)
@@ -279,6 +301,10 @@ fn live(
     Ok(life)
 }
 
+fn is_taken(problem: &str) -> bool {
+    problem.contains("already open") || problem.contains("another program has")
+}
+
 /// Checks, and turns a panic into a problem. An operating system may take a
 /// moment to release the locks of a process that is gone.
 pub(crate) fn patiently(check: impl Fn() -> Result<State, String>) -> Result<State, String> {
@@ -287,7 +313,7 @@ pub(crate) fn patiently(check: impl Fn() -> Result<State, String>) -> Result<Sta
         let checked = catch_unwind(AssertUnwindSafe(&check));
         let checked = checked.unwrap_or_else(|_| Err("checking it panicked".to_owned()));
         match checked {
-            Err(problem) if problem.contains("already open") && Instant::now() < until => {
+            Err(problem) if is_taken(&problem) && Instant::now() < until => {
                 std::thread::sleep(Duration::from_millis(20));
             }
             other => return other,

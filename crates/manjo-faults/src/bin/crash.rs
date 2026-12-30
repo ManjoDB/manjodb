@@ -10,9 +10,9 @@ use manjo_faults::{disk, flip, full, power};
 
 const USAGE: &str = "usage: crash kill [--kills n] [--jobs n] [--seed n] \
                      [--mode honest|early|split|unflushed] \
-                     [--work plain|graph|migrations] \
+                     [--work plain|graph|migrations|mql] \
                      [--lazyfs program] [--folder empty-folder]\n       \
-                     crash power [--work plain|graph|migrations] [--cuts n] [--jobs n] [--seed n]\n       \
+                     crash power [--work plain|graph|migrations|mql] [--cuts n] [--jobs n] [--seed n]\n       \
                      crash disk [--jobs n] [--seed n] [--folder empty-folder]\n       \
                      crash flip [--flips n] [--jobs n] [--seed n] [--killed yes] \
                      [--verify yes] [--folder empty-folder]\n       \
@@ -32,10 +32,11 @@ fn main() -> ExitCode {
 
 fn start(arguments: &[String]) -> Result<bool, String> {
     let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
-    if let ["child", folder, seed, mode, work] = words[..] {
+    if let ["child", folder, seed, mode, work, from] = words[..] {
         let seed = seed.parse().map_err(|_| USAGE)?;
+        let from = from.parse().map_err(|_| USAGE)?;
         let folder = Path::new(folder);
-        let ended = child(folder, seed, mode.parse()?, work.parse()?);
+        let ended = child(folder, seed, mode.parse()?, work.parse()?, from);
         return ended.map(|()| true);
     }
     if let ["attempt", folder, seed, until, end] = words[..] {

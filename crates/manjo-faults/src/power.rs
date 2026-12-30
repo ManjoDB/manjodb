@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use manjo_store_redb::Redb;
 use redb::{BackendError, StorageBackend};
 
+use crate::mql::{self, Timed};
 use crate::workload::{Mode, State, Work, check_store, commits, graph_commits};
 use crate::{Dice, graph};
 
@@ -92,7 +93,7 @@ enum Event {
     /// The store has opened.
     Open,
     /// This commit was reported.
-    Report(u64),
+    Report(u64, String),
 }
 
 /// A disk with one file on it, and all that has happened to it.
@@ -129,7 +130,7 @@ fn apply(file: &mut Vec<u8>, event: &Event) {
             file[*at..end].copy_from_slice(data);
         }
         Event::Length(length) => file.resize(*length, 0),
-        Event::Flush | Event::Open | Event::Report(_) => {}
+        Event::Flush | Event::Open | Event::Report(..) => {}
     }
 }
 
@@ -170,7 +171,8 @@ impl StorageBackend for Recorder {
 /// What is left of the file after a cut.
 struct Cut {
     file: Vec<u8>,
-    reported: Option<u64>,
+    /// Each report, and what a client of the engine was answered.
+    reported: Vec<(u64, String)>,
     opened: bool,
     unflushed: bool,
 }
@@ -179,7 +181,7 @@ struct Cut {
 fn cut(before: &[u8], events: &[Event], at: usize, flushes: Flushes, dice: &mut Dice) -> Cut {
     let mut cut = Cut {
         file: before.to_vec(),
-        reported: None,
+        reported: Vec::new(),
         opened: false,
         unflushed: false,
     };
@@ -201,7 +203,7 @@ fn cut(before: &[u8], events: &[Event], at: usize, flushes: Flushes, dice: &mut 
                 }
             }
             Event::Open => cut.opened = true,
-            Event::Report(number) => cut.reported = Some(*number),
+            Event::Report(number, seen) => cut.reported.push((*number, seen.clone())),
             Event::Write(..) | Event::Length(_) => waiting.push(event),
         }
     }
@@ -301,11 +303,20 @@ fn one_store(
             let store = on(&disk).map_err(|error| error.to_string())?;
             disk.note(Event::Open);
             let mut say = |number| {
-                disk.note(Event::Report(number));
+                disk.note(Event::Report(number, String::new()));
                 Ok(())
             };
             match settings.work {
                 Work::Plain => commits(&store, seed, settings.mode, Some(until), &mut say)?,
+                Work::Mql => {
+                    let timed = Timed::on(store)?;
+                    let mut say = |number, seen: &str| {
+                        disk.note(Event::Report(number, seen.to_owned()));
+                        Ok(())
+                    };
+                    let from = state.commits;
+                    mql::requests(&timed, seed, settings.mode, from, Some(until), &mut say)?;
+                }
                 work => {
                     let graph = graph::open(store)?;
                     graph_commits(&graph, seed, settings.mode, work, Some(until), &mut say)?;
@@ -316,8 +327,12 @@ fn one_store(
         let events = std::mem::take(&mut disk.0.lock().unwrap().events);
         let at = dice.roll(events.len() as u64 + 1) as usize;
         let cut = cut(&file, &events, at, settings.flushes, dice);
-        let reported = cut.reported.unwrap_or(state.commits);
-        let checked = lived.and_then(|()| {
+        let last = cut.reported.last().map_or(0, |(last, _)| *last);
+        let reported = last.max(state.commits);
+        let heard = cut.reported.into_iter();
+        let mut heard = heard.filter(|(_, seen)| !seen.is_empty());
+        let heard = heard.try_for_each(|(n, seen)| state.hear(n, seen));
+        let checked = lived.and(heard).and_then(|()| {
             guarded(|| {
                 let disk = Recorder::new(cut.file.clone());
                 let store = on(&disk).map_err(|error| format!("it does not open: {error}"))?;
