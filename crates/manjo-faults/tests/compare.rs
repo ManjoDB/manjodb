@@ -13,7 +13,7 @@ const SHORT: Settings = Settings {
     histories: Some(400),
     // Never reached: a slow machine should not test less.
     time: Duration::from_secs(3600),
-    steps: 60,
+    steps: 80,
     jobs: 4,
 };
 
@@ -44,9 +44,16 @@ fn the_engine_and_the_reference_agree() {
     println!("{:#?}", report.tally);
     assert!(of("write ") > 10_000 && times("write done") > 5_000);
     assert!(of("read ") > 5_000 && of("cut ") > 1_000 && times("next done") > 300);
+    // And most of the writes in which the power fails must be good ones.
+    assert!(times("cut done") > 400, "{}", times("cut done"));
     for name in [
         "write ambiguous_match",
         "write has_incident_edges",
+        "write invalid_request_id",
+        "write request_expired",
+        "lookup committed",
+        "lookup not_committed",
+        "lookup unknown",
         "write idempotency_conflict",
         "write not_found",
         "write removed_alias",

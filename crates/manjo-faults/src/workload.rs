@@ -48,6 +48,16 @@ pub enum Work {
     /// Write documents, sent to `manjo-engine` by a client that remembers every
     /// answer.
     Mql,
+    /// The same, in a database that keeps receipts and its log for so short a time
+    /// that every second or third write is followed by a commit that removes some.
+    Pruning,
+}
+
+impl Work {
+    /// Whether a client of the engine does it.
+    pub(crate) fn asks_the_engine(self) -> bool {
+        matches!(self, Self::Mql | Self::Pruning)
+    }
 }
 
 impl fmt::Display for Work {
@@ -57,6 +67,7 @@ impl fmt::Display for Work {
             Self::Graph => "graph",
             Self::Migrations => "migrations",
             Self::Mql => "mql",
+            Self::Pruning => "pruning",
         })
     }
 }
@@ -70,8 +81,9 @@ impl FromStr for Work {
             "graph" => Ok(Self::Graph),
             "migrations" => Ok(Self::Migrations),
             "mql" => Ok(Self::Mql),
+            "pruning" => Ok(Self::Pruning),
             _ => Err(format!(
-                "no work `{text}`: it is plain, graph, migrations, or mql"
+                "no work `{text}`: it is plain, graph, migrations, mql, or pruning"
             )),
         }
     }
@@ -159,10 +171,10 @@ fn last(read: &impl Read) -> Result<u64, String> {
 /// Anything that goes wrong. A child never ends well.
 pub fn child(folder: &Path, seed: u64, mode: Mode, work: Work, from: u64) -> Result<(), String> {
     let text = |error: Error| error.to_string();
-    if work == Work::Mql {
+    if work.asks_the_engine() {
         let timed = match mode {
-            Mode::Unflushed => Timed::on(open_unflushed(folder).map_err(text)?)?,
-            _ => Timed::open(folder)?,
+            Mode::Unflushed => Timed::on(open_unflushed(folder).map_err(text)?, work)?,
+            _ => Timed::open(folder, work)?,
         };
         say("ready\n")?;
         return mql::requests(&timed, seed, mode, from, None, &mut |n, seen| {
@@ -188,7 +200,7 @@ fn live<S: Store>(store: S, seed: u64, mode: Mode, work: Work) -> Result<(), Str
             commits(&store, seed, mode, None, &mut |n| say(&format!("{n}\n")))?;
             Ok(())
         }
-        Work::Graph | Work::Migrations | Work::Mql => {
+        Work::Graph | Work::Migrations | Work::Mql | Work::Pruning => {
             let graph = graph::open(store)?;
             say("ready\n")?;
             graph_commits(&graph, seed, mode, work, None, &mut |n| {
@@ -368,8 +380,9 @@ pub fn check(
     before: State,
     reported: u64,
 ) -> Result<State, String> {
-    if work == Work::Mql {
-        let timed = Timed::open(folder).map_err(|error| format!("it does not open: {error}"))?;
+    if work.asks_the_engine() {
+        let timed =
+            Timed::open(folder, work).map_err(|error| format!("it does not open: {error}"))?;
         return mql::check(&timed, seed, before, reported);
     }
     let text = |error: Error| format!("it does not open: {error}");
@@ -387,8 +400,8 @@ pub(crate) fn check_store(
     if work == Work::Plain {
         return compare(&store, seed, state, reported);
     }
-    if work == Work::Mql {
-        let timed = Timed::on(store).map_err(|error| format!("it does not open: {error}"))?;
+    if work.asks_the_engine() {
+        let timed = Timed::on(store, work).map_err(|error| format!("it does not open: {error}"))?;
         return mql::check(&timed, seed, state, reported);
     }
     let graph = graph::open(store).map_err(|error| format!("it does not open: {error}"))?;

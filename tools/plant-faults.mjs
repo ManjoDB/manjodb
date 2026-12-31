@@ -19,6 +19,7 @@ const FIND = 'crates/manjo-engine/src/find.rs';
 const PATHS = 'crates/manjo-engine/src/paths.rs';
 const VALUE = 'crates/manjo-engine/src/value.rs';
 const GRAPH = 'crates/manjo-graph/src/graph.rs';
+const REQUESTS = 'crates/manjo-graph/src/graph/requests.rs';
 const MIGRATE = 'crates/manjo-graph/src/graph/migrate.rs';
 
 // Name, file, what is there, and what is put in its place. Line breaks and spaces do
@@ -36,7 +37,7 @@ export const FAULTS = [
   ['counts what ends as it began', GRAPH, 'if after == *before { continue; }', ''],
   ['misses a repeated value on an older node', GRAPH, 'if holder? != id {', 'if holder? > id {'],
   ['leaves an index entry of a removed node', GRAPH, 'for (index, value, _) in self.schema.rules.entries(&record) {', 'for (index, value, _) in self.schema.rules.entries(&record).into_iter().skip(1) {'],
-  ['answers another request from an old receipt', GRAPH, 'let same = found.fingerprint == request.fingerprint', 'let same = found.fingerprint.len() == request.fingerprint.len()'],
+  ['answers another request from an old receipt', REQUESTS, 'if found.fingerprint != request.fingerprint =>', 'if found.fingerprint.len() != request.fingerprint.len() =>'],
   ['uses IDs again', GRAPH, 'if number(self.write, name)? != next {', 'if false {'],
   ['makes a commit out of nothing', GRAPH, 'if !changes.is_empty() {', 'if true {'],
   ['lets a requirement pass that is unknown', WRITE, 'if !truth.is_true() {', 'if truth == manjo_core::Truth::False {'],
@@ -48,6 +49,11 @@ export const FAULTS = [
   ['tests an edge by the condition for another type', PATHS, 'self.passes(request, begin + n, edge)?', 'self.passes(request, begin, edge)?'],
   ['finds a node by words of two lines', FIND, 'for line in value.lines() {', 'for line in [value.as_str()] {'],
   ['takes a longer name for a better match', FIND, 'let length = line.chars().count();', 'let length = usize::MAX - line.chars().count();'],
+  ['runs a request again after its receipt is gone', REQUESTS, 'if expired(&request.id, number(read, "receipt_floor")?) {', 'if false {'],
+  ['forgets that it said a request never happened', REQUESTS, 'sum::put(write, &Key::Receipt(request.id).encode(), &fence.encode())?;', 'let _ = fence.encode();'],
+  ['lets a clock that jumped ahead remove receipts', REQUESTS, 'newest(read, oldest, now)?.saturating_sub(windows.receipts)', 'now.saturating_sub(windows.receipts)'],
+  ['removes receipts and does not say so', REQUESTS, 'sum::put(write, &super::meta("receipt_floor"), &encode_number(cutoff))?;', 'let _ = cutoff;'],
+  ['takes a request from the future', WRITE, 'made if made > now.saturating_add(AHEAD) => {', 'made if made == u64::MAX => { let _ = AHEAD;'],
   ['keeps the values of a dropped property', MIGRATE, 'properties.remove(&dropped);', 'let _ = (&properties, &dropped);'],
   ['forgets to adopt undeclared values', MIGRATE, 'properties.insert(PropertyKey::Declared(property), value);', 'let _ = (property, value);'],
   ['keeps edges of an endpoint pair that is gone', MIGRATE, 'accept(step, &losing)?; self.remove(of, &losing, &progress.meter) } Change::DropProperty', 'accept(step, &losing)?; Ok(()) } Change::DropProperty'],
@@ -83,7 +89,7 @@ function main() {
       maxBuffer: 1 << 28,
       windowsHide: true,
     });
-  const short = ['compare', '--histories', '400', '--steps', '60', '--seed', '1', '--seconds', '600'];
+  const short = ['compare', '--histories', '400', '--steps', '80', '--seed', '1', '--seconds', '600'];
 
   const clean = crash(...short, '--folder', join(folder, 'clean'));
   if (clean.status !== 0) throw new Error(`the engine fails without a fault; see ${join(folder, 'clean')}\n${clean.stderr}`);

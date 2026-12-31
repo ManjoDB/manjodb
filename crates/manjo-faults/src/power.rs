@@ -353,8 +353,8 @@ fn one_store(
             };
             match settings.work {
                 Work::Plain => commits(&store, seed, settings.mode, Some(until), &mut say)?,
-                Work::Mql => {
-                    let timed = Timed::on(store)?;
+                work if work.asks_the_engine() => {
+                    let timed = Timed::on(store, work)?;
                     let mut say = |number, seen: &str| {
                         disk.note(Event::Report(number, seen.to_owned()));
                         Ok(())

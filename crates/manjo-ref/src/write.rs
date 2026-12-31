@@ -15,6 +15,7 @@ use crate::load::{INDEXED_BYTES, STRING_BYTES};
 use crate::page::{Column, Limits};
 use crate::read::{Query, error};
 use crate::receipt::{Counts, Created, Receipt};
+use crate::requests::millis;
 
 type Result<T, E = Diagnostic> = std::result::Result<T, E>;
 
@@ -62,6 +63,7 @@ impl Database {
         self.data = data;
         receipt.commit_seq = Some(self.commit_seq);
         receipt.request_id = Some(request_id.clone());
+        self.newest = self.newest.max(Some(millis(&request_id)));
         self.receipts
             .insert(request_id, (fingerprint, receipt.clone()));
         Ok(receipt)

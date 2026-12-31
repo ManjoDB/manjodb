@@ -14,6 +14,8 @@
 //! | `find` | `find_nodes` |
 //! | `migrate` | A migration file with these steps |
 //! | `push` | Another schema document |
+//! | `lookup` | The client asks what became of a request, and so fences one that did not happen |
+//! | `time` | Both clocks are set, ahead or back |
 //! | `reopen` | The database is closed and opened |
 //!
 //! Both share the front end, the values, and the catalog. A mistake in those stays
@@ -26,13 +28,13 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use manjo_core::{Catalog, CatalogError, Change, migration_checksum, migration_file};
 use manjo_core::{value_from_json, value_to_json};
-use manjo_engine::{Database, Error, Options, Parameters, Receipt, Snapshot, Value};
+use manjo_engine::{Clock, Database, Error, Lookup, Options, Parameters, Receipt, Snapshot, Value};
 use manjo_ref::Limits;
 use serde_json::{Map, Value as Json, json};
 
@@ -72,12 +74,19 @@ struct Pair {
     numbers: [u64; 2],
     /// Where each query goes on: with the engine, and with the reference.
     cursors: BTreeMap<u64, (Json, [String; 2])>,
-    /// Every receipt that the client has, by request number.
-    receipts: BTreeMap<u64, Receipt>,
+    /// Every receipt that the client has, by request ID.
+    receipts: BTreeMap<String, Receipt>,
+    /// What the clock of the engine says.
+    clock: Arc<AtomicI64>,
 }
 
-fn options() -> Options {
+/// When a history begins, in milliseconds since 1970.
+const START: i64 = 1_790_000_000_000;
+
+fn options(clock: &Arc<AtomicI64>) -> Options {
+    let now = Arc::clone(clock);
     Options {
+        clock: Clock::new(move || now.load(Ordering::SeqCst)),
         // A slow machine must not decide what is refused.
         writer_wait: Duration::from_secs(600),
         write_time: Duration::from_secs(600),
@@ -86,9 +95,12 @@ fn options() -> Options {
     }
 }
 
-/// The request ID for a number.
-fn request_id(n: u64) -> String {
-    format!("0198c2f4-7b1a-7cc3-9d1e-{n:012x}")
+/// The request ID of a step: its number `id`, and the time when it was `made`.
+fn request_id(step: &Json) -> String {
+    let n = step["id"].as_u64().expect("a request number");
+    let made = step["made"].as_i64().expect("the time of a request");
+    let (high, low) = (made >> 16, made & 0xffff);
+    format!("{high:08x}-{low:04x}-7cc3-9d1e-{n:012x}")
 }
 
 fn parameters(step: &Json) -> Parameters {
@@ -197,14 +209,21 @@ impl Pair {
         let catalog = catalog.map_err(|error| error.to_string())?;
         let header = r#"{"next_node_id": 1, "next_edge_id": 1}"#;
         let reference = manjo_ref::Database::load(catalog, [7; 16], header);
+        let mut reference = reference.map_err(|error| error.to_string())?;
+        let clock = Arc::new(AtomicI64::new(START));
         let life = Life::new();
-        let db = life.open(options()).map_err(|error| error.to_string())?;
+        let db = life
+            .open(options(&clock))
+            .map_err(|error| error.to_string())?;
         db.push(&document, false)
             .map_err(|error| error.to_string())?;
+        reference.set_time(START.unsigned_abs());
+        reference.note_request(START.unsigned_abs());
         Ok(Self {
             life,
             db: Some(db),
-            reference: reference.map_err(|error| error.to_string())?,
+            clock,
+            reference,
             numbers: [1, 1],
             cursors: BTreeMap::new(),
             receipts: BTreeMap::new(),
@@ -217,7 +236,7 @@ impl Pair {
 
     /// Opens the database on what is on its disk now.
     fn open(&mut self) -> Answer {
-        let opened = self.life.open(options());
+        let opened = self.life.open(options(&self.clock));
         self.db = Some(opened.map_err(|error| ("answer", format!("it does not open: {error}")))?);
         self.sound()
     }
@@ -244,6 +263,13 @@ impl Pair {
             "next" => self.next(step)?,
             "path" => self.path(step)?,
             "find" => self.find(step)?,
+            "lookup" => self.lookup(step)?,
+            "time" => {
+                let to = step["to"].as_i64().expect("a time");
+                self.clock.store(to, Ordering::SeqCst);
+                self.reference.set_time(to.unsigned_abs());
+                json!([])
+            }
             "migrate" => self.migrate(step)?,
             "push" => self.push(step)?,
             "reopen" => {
@@ -254,6 +280,14 @@ impl Pair {
             }
             other => panic!("no step `{other}`"),
         };
+
+        if ["migrate", "push"].contains(&kind) && answer == json!(true) {
+            // Its receipt has an ID that the engine made up.
+            let floor = self.reference.receipt_floor().unwrap_or(0);
+            let now = self.clock.load(Ordering::SeqCst).unsigned_abs();
+            self.reference.note_request(now.max(floor + 1));
+        }
+        self.pruned()?;
 
         let failed = |error: Error| ("data", error.to_string());
         let read = self.db().snapshot().map_err(failed)?;
@@ -287,23 +321,64 @@ impl Pair {
         seq.map_err(|error| ("data", error.to_string()))
     }
 
+    /// The engine decides when old receipts go, and the reference how far that may go.
+    fn pruned(&mut self) -> Answer {
+        let read = self.db().snapshot().and_then(|read| read.receipt_floor());
+        let ours = read.map_err(|error| ("data", error.to_string()))?;
+        if ours > self.reference.receipt_floor().unwrap_or(0) {
+            self.reference.prune(usize::MAX);
+        }
+        match self.reference.receipt_floor().unwrap_or(0) {
+            theirs if theirs == ours => Ok(()),
+            theirs => Err(("data", format!("requests until {ours} go, not {theirs}"))),
+        }
+    }
+
+    fn lookup(&mut self, step: &Json) -> Answer<Json> {
+        let id = request_id(step);
+        let ours = match self.db().lookup(&id, Duration::from_secs(600)) {
+            Lookup::Committed(receipt) => {
+                if self
+                    .receipts
+                    .get(&id)
+                    .is_some_and(|known| *known != *receipt)
+                {
+                    return Err(("answer", format!("another receipt: {receipt:?}")));
+                }
+                json!([without_commit(receipt.to_json()), "committed"])
+            }
+            Lookup::NotCommitted => json!(["", "not_committed"]),
+            Lookup::Pending => json!(["", "pending"]),
+            Lookup::Unknown(_) => json!(["", "unknown"]),
+        };
+        let theirs = match self.reference.lookup(&id) {
+            manjo_ref::Lookup::Committed(receipt) => {
+                json!([without_commit(receipt.to_json()), "committed"])
+            }
+            manjo_ref::Lookup::NotCommitted => json!(["", "not_committed"]),
+            manjo_ref::Lookup::Unknown => json!(["", "unknown"]),
+        };
+        agree(&ours, &theirs)?;
+        Ok(json!(["", ours[1]]))
+    }
+
     fn write(&mut self, step: &Json) -> Answer<Json> {
-        let id = step["id"].as_u64().expect("a request number");
+        let id = request_id(step);
         let (mql, given) = (text(step, "mql"), parameters(step));
-        let ours = self.db().write_once(&request_id(id), mql, &given);
-        self.written(id, mql, &given, ours)
+        let ours = self.db().write_once(&id, mql, &given);
+        self.written(&id, mql, &given, ours)
     }
 
     /// Lets the reference do a write that the engine has done.
     fn written(
         &mut self,
-        id: u64,
+        id: &str,
         mql: &str,
         given: &Parameters,
         ours: Result<Receipt, Error>,
     ) -> Answer<Json> {
         let limits = Limits::default();
-        let theirs = self.reference.write(&request_id(id), mql, given, limits);
+        let theirs = self.reference.write(id, mql, given, limits);
         let theirs = match &theirs {
             Ok(receipt) => without_commit(receipt.to_json()),
             Err(error) => seen_diagnostic(error),
@@ -312,7 +387,7 @@ impl Pair {
             Ok(receipt) => {
                 let seen = without_commit(receipt.to_json());
                 agree(&seen, &theirs)?;
-                self.receipts.insert(id, receipt);
+                self.receipts.insert(id.to_owned(), receipt);
                 Ok(json!({}))
             }
             Err(error) => {
@@ -324,10 +399,10 @@ impl Pair {
     }
 
     fn cut(&mut self, step: &Json) -> Answer<Json> {
-        let id = step["id"].as_u64().expect("a request number");
+        let id = &request_id(step);
         let (mql, given) = (text(step, "mql"), parameters(step));
         let start = self.life.events();
-        let reported = self.db().write_once(&request_id(id), mql, &given);
+        let reported = self.db().write_once(id, mql, &given);
         let number = |key: &str| step[key].as_u64().expect("a number");
         // The client hears of it only if the power outlasts the write.
         let end = self.life.events();
@@ -335,10 +410,10 @@ impl Pair {
         self.db = None;
         self.life.cut(at, number("seed"));
         self.open()?;
-        let kept = self.db().receipt(&request_id(id));
+        let kept = self.db().receipt(id);
         let kept = kept.map_err(|error| ("answer", error.to_string()))?;
         // The number can have been used before, and then this is the old receipt.
-        let is_new = !self.receipts.contains_key(&id);
+        let is_new = !self.receipts.contains_key(id);
         if let Some(receipt) = kept.as_ref().filter(|_| is_new) {
             self.written(id, mql, &given, Ok(receipt.clone()))?;
         }
@@ -346,7 +421,7 @@ impl Pair {
             return Err(("answer", "a write that was reported is lost".to_owned()));
         }
         // It cannot know, and asks again.
-        let ours = self.db().write_once(&request_id(id), mql, &given);
+        let ours = self.db().write_once(id, mql, &given);
         self.written(id, mql, &given, ours)
     }
 
@@ -563,6 +638,7 @@ impl Pair {
             catalog: self.reference.catalog(),
             objects: dump_ref(&self.reference),
             queries: self.cursors.keys().copied().collect(),
+            time: self.clock.load(Ordering::SeqCst),
         }
     }
 
@@ -570,9 +646,12 @@ impl Pair {
     fn finish(&self) -> Answer {
         self.sound()?;
         for (id, receipt) in &self.receipts {
-            let found = self.db().receipt(&request_id(*id));
+            let found = self.db().receipt(id);
             let found = found.map_err(|error| ("answer", error.to_string()))?;
-            if found.as_ref() != Some(receipt) {
+            let made = u64::from_str_radix(&id.replace('-', "")[..12], 16);
+            let made = made.expect("made of hex digits");
+            let gone = found.is_none() && made <= self.reference.receipt_floor().unwrap_or(0);
+            if !gone && found.as_ref() != Some(receipt) {
                 let detail = format!("request {id} had {receipt:?}\nand now {found:?}");
                 return Err(("answer", detail));
             }

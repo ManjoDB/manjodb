@@ -179,6 +179,8 @@ impl Error {
                 Mql::IdempotencyConflict,
                 "this request ID was used for another request",
             ),
+            Graph::Fenced => Self::mql(Mql::IdempotencyConflict, message),
+            Graph::Expired => Self::mql(Mql::RequestExpired, message),
             Graph::NotFound(_) => Self::mql(Mql::NotFound, message),
             Graph::NotAllowed => Self::mql(Mql::EndpointNotAllowed, message),
             Graph::HasEdges(_) => Self::mql(Mql::HasIncidentEdges, message),

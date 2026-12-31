@@ -12,11 +12,12 @@ use std::time::Duration;
 
 use manjo_engine::{Clock, Database, Options, Parameters, Value};
 use manjo_graph::layout::Key;
+use manjo_graph::made;
 use manjo_graph::store::{Read as _, Store as _};
 use manjo_store_redb::Redb;
 
 use crate::Dice;
-use crate::workload::{Mode, State};
+use crate::workload::{Mode, State, Work};
 
 const SCHEMA: &str = r#"{"format": 1,
   "nodeTypes": {
@@ -35,6 +36,12 @@ pub(crate) const EARLY: &str = "early";
 /// Services younger than this many requests are not removed.
 const YOUNG: u64 = 60;
 
+/// How many requests long receipts are kept while they are pruned. The time of a
+/// request is its number, in milliseconds.
+const KEPT: u64 = 24;
+/// The same for the log.
+const LOG_KEPT: u64 = 36;
+
 /// A stored key and its value.
 type Entry = (Vec<u8>, Vec<u8>);
 
@@ -43,38 +50,46 @@ type Entry = (Vec<u8>, Vec<u8>);
 pub(crate) struct Timed {
     pub db: Database,
     clock: Arc<AtomicI64>,
+    work: Work,
 }
 
 impl Timed {
-    fn new(open: impl FnOnce(Options) -> manjo_engine::Result<Database>) -> Result<Self, String> {
+    fn new(
+        work: Work,
+        open: impl FnOnce(Options) -> manjo_engine::Result<Database>,
+    ) -> Result<Self, String> {
         let clock = Arc::new(AtomicI64::new(0));
         let now = Arc::clone(&clock);
-        let options = Options {
+        let mut options = Options {
             clock: Clock::new(move || now.load(Ordering::SeqCst)),
             // A slow disk must not decide what is refused.
             write_time: Duration::from_secs(600),
             ..Options::default()
         };
+        if work == Work::Pruning {
+            options.receipts_kept = Duration::from_millis(KEPT);
+            options.log_kept = Duration::from_millis(LOG_KEPT);
+        }
         let db = open(options).map_err(|error| error.to_string())?;
         let epoch = db.snapshot().map_err(|error| error.to_string())?;
         if epoch.catalog_epoch() == 0 {
             db.push(SCHEMA, false).map_err(|error| error.to_string())?;
         }
-        Ok(Self { db, clock })
+        Ok(Self { db, clock, work })
     }
 
     /// Opens the database in a folder, or makes it.
-    pub fn open(folder: &Path) -> Result<Self, String> {
-        Self::new(|options| Database::open_with(folder, options))
+    pub fn open(folder: &Path, work: Work) -> Result<Self, String> {
+        Self::new(work, |options| Database::open_with(folder, options))
     }
 
     /// The same, on a store that is open.
-    pub fn on(store: Redb) -> Result<Self, String> {
-        Self::new(|options| Database::on(store, options))
+    pub fn on(store: Redb, work: Work) -> Result<Self, String> {
+        Self::new(work, |options| Database::on(store, options))
     }
 
-    fn memory() -> Result<Self, String> {
-        Self::on(Redb::in_memory().map_err(|error| error.to_string())?)
+    fn memory(work: Work) -> Result<Self, String> {
+        Self::on(Redb::in_memory().map_err(|error| error.to_string())?, work)
     }
 
     /// Sends request `n`. Returns what the client gets to see.
@@ -95,18 +110,33 @@ impl Timed {
         Ok(found.map(|receipt| receipt.to_json().to_string()))
     }
 
+    /// The time until which receipts are gone, and the first commit still in the log.
+    fn floors(&self) -> Result<[u64; 2], String> {
+        let read = self.db.snapshot().map_err(|error| error.to_string())?;
+        let receipts = read.receipt_floor().map_err(|error| error.to_string())?;
+        let log = read.log_floor().map_err(|error| error.to_string())?;
+        Ok([receipts, log])
+    }
+
     /// Everything stored, but for what is random: the IDs of the database, and the
-    /// commit that made the schema.
-    fn entries(&self) -> Result<Vec<Entry>, String> {
+    /// commit that made the schema. Also without the floors, and the receipts and log
+    /// entries below these.
+    fn entries(&self, [receipts, log]: [u64; 2]) -> Result<Vec<Entry>, String> {
         let text = |error: manjo_graph::store::Error| error.to_string();
         let read = self.db.store().read().map_err(text)?;
         let mut entries = Vec::new();
         for entry in read.range(&[], None).map_err(text)? {
             let (key, value) = entry.map_err(text)?;
             let random = match Key::decode(key.as_ref()) {
-                Ok(Key::Meta(name)) => name == "database_uuid" || name == "timeline_id",
-                Ok(Key::Receipt(id)) => id[..6] == [0; 6],
-                Ok(Key::Log(number)) => number == 1,
+                Ok(Key::Meta(name)) => {
+                    let own = ["database_uuid", "timeline_id", "receipt_floor", "log_floor"];
+                    own.contains(&name.as_str())
+                }
+                // The database made up the ID of the schema's.
+                Ok(Key::Receipt(id)) => {
+                    id[8..] != [0x80, 0, 0, 0, 0, 0, 0, 0] || made(&id) <= receipts
+                }
+                Ok(Key::Log(number)) => number == 1 || number < log,
                 _ => false,
             };
             if !random {
@@ -262,7 +292,7 @@ pub(crate) fn check(
     // Kept from check to check, because it takes long to make.
     let model = match state.model.take() {
         Some(model) => model,
-        None => Arc::new(Timed::memory()?),
+        None => Arc::new(Timed::memory(timed.work)?),
     };
     // One request may have committed without a report.
     let last = reported + u64::from(timed.receipt(reported + 1)?.is_some());
@@ -281,17 +311,36 @@ pub(crate) fn check(
     if let Some(first) = problems.first() {
         return Err(format!("half-done: {} problems: {first}", problems.len()));
     }
+    let floors = timed.floors()?;
+    // The commit of the schema, and one for each request that added something and is
+    // older than the log is kept.
+    let old = (1..=last.saturating_sub(LOG_KEPT)).filter(|n| adds(seed, *n));
+    let old = 1 + old.count() as u64;
+    if floors[0] > last.saturating_sub(KEPT) || floors[1] > old + 1 {
+        return Err(format!(
+            "lost: after request {last} the floors are {floors:?}, and {old} commits are old"
+        ));
+    }
+    // Otherwise the kills do not test what they are for.
+    if timed.work == Work::Pruning && last > 4 * KEPT && (floors[0] == 0 || floors[1] == 1) {
+        return Err(format!("nothing was pruned in {last} requests"));
+    }
     for (&n, seen) in &state.seen {
         let found = timed.receipt(n)?;
         // An error has no receipt.
         let wanted = seen.starts_with('{').then_some(seen);
-        if seen != EARLY && found.as_ref() != wanted {
+        // An old one may be gone, but not be another.
+        let gone = found.is_none() && n <= floors[0];
+        if seen != EARLY && !gone && found.as_ref() != wanted {
             return Err(format!(
                 "request {n}: the client saw {seen}, and the database has {found:?}"
             ));
         }
     }
-    let (found, wanted) = (timed.entries()?, model.entries()?);
+    // A crash can come after a write and before the commit that prunes.
+    let other = model.floors()?;
+    let floors = [0, 1].map(|n| floors[n].max(other[n]));
+    let (found, wanted) = (timed.entries(floors)?, model.entries(floors)?);
     if found != wanted {
         let differ = found
             .iter()
@@ -313,10 +362,29 @@ pub(crate) fn check(
 mod tests {
     use super::*;
 
+    /// The same for the kills in the middle of pruning.
+    #[test]
+    fn every_second_or_third_write_prunes() {
+        let timed = Timed::memory(Work::Pruning).unwrap();
+        let mut floors = Vec::new();
+        requests(&timed, 7, Mode::Honest, 0, Some(400), &mut |_, _| {
+            floors.push(timed.floors()?);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(floors[KEPT as usize - 1], [0, 1]);
+        for floor in [0, 1] {
+            let moved = floors.windows(2).filter(|w| w[0][floor] != w[1][floor]);
+            let moved = moved.count();
+            assert!(moved > 120, "floor {floor} moved {moved} times");
+        }
+        assert_eq!(timed.db.check().unwrap(), Vec::<String>::new());
+    }
+
     /// Otherwise the kills would not test what they are for.
     #[test]
     fn requests_are_of_every_kind_and_do_what_they_should() {
-        let timed = Timed::memory().unwrap();
+        let timed = Timed::memory(Work::Mql).unwrap();
         let mut seen = Vec::new();
         let mut hear = |n, text: &str| {
             seen.push((n, text.to_owned()));

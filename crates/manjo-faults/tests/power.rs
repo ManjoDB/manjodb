@@ -47,6 +47,17 @@ fn write_documents_and_their_receipts_survive_power_cuts() {
 }
 
 #[test]
+fn receipts_survive_power_cuts_while_older_ones_go() {
+    let report = run(&Settings {
+        work: Work::Pruning,
+        cuts: 100,
+        ..settings(Mode::Honest, Flushes::Kept)
+    });
+    assert_eq!(report.failures, Vec::<String>::new(), "{report}");
+    assert!(report.with_unflushed > 30, "{report}");
+}
+
+#[test]
 fn a_receipt_that_was_not_flushed_is_noticed() {
     let report = run(&Settings {
         work: Work::Mql,

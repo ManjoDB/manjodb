@@ -111,6 +111,31 @@ pub(crate) struct Now<'n> {
     pub objects: String,
     /// The queries that have another page.
     pub queries: Vec<u64>,
+    /// What the clock says.
+    pub time: i64,
+}
+
+const MINUTE: i64 = 60 * 1000;
+const HOUR: i64 = 60 * MINUTE;
+
+/// When a client made its request: mostly now, and otherwise at a time that is just
+/// allowed, or just not.
+fn made(dice: &mut Dice, now: i64) -> i64 {
+    match dice.chance(10) {
+        false => now,
+        true => {
+            now + dice.pick(&[
+                4 * MINUTE,
+                5 * MINUTE,
+                5 * MINUTE + 1,
+                -HOUR,
+                -23 * HOUR,
+                -24 * HOUR,
+                -24 * HOUR - 1,
+                -30 * HOUR,
+            ])
+        }
+    }
 }
 
 /// What it remembers of a history.
@@ -147,10 +172,28 @@ impl Maker {
             aliases: Vec::new(),
             given: BTreeMap::new(),
         };
-        match document.dice.roll(100) {
-            0..44 => self.write(&mut document),
+        // From 100 on is what needs many tries before a mistake shows: paths, and seeks
+        // by a value of another kind.
+        match document.dice.roll(125) {
+            0..43 => self.write(&mut document, now.time),
+            43 => {
+                let jump = document.dice.pick(&[
+                    MINUTE,
+                    HOUR,
+                    6 * HOUR,
+                    13 * HOUR,
+                    25 * HOUR,
+                    25 * HOUR,
+                    49 * HOUR,
+                    1000 * HOUR,
+                    -HOUR,
+                    -30 * HOUR,
+                    -1000 * HOUR,
+                ]);
+                json!({"do": "time", "to": now.time + jump})
+            }
             44..50 => {
-                let mut step = self.write(&mut document);
+                let mut step = self.write(&mut document, now.time);
                 step["do"] = json!("cut");
                 step["at"] = json!(document.dice.roll(1001));
                 step["seed"] = json!(document.dice.roll(1 << 32));
@@ -160,27 +203,35 @@ impl Maker {
                 let mql = document.write();
                 json!({"do": "dry", "mql": mql, "params": document.given})
             }
-            54..78 => {
+            54 => {
+                let asked = match self.sent.is_empty() || document.dice.chance(3) {
+                    // One that may still arrive.
+                    true => self.request(&mut document, now.time),
+                    false => document.dice.pick(&self.sent),
+                };
+                json!({"do": "lookup", "id": asked["id"], "made": asked["made"]})
+            }
+            55..77 | 116..125 => {
                 self.queries += 1;
                 let mql = document.read();
                 let take = document.dice.pick(&[1, 2, 3, 7, 1000]);
                 json!({"do": "read", "key": self.queries, "mql": mql, "take": take,
                        "params": document.given})
             }
-            78..86 if !now.queries.is_empty() => {
+            77..86 if !now.queries.is_empty() => {
                 json!({"do": "next", "key": dice.pick(&now.queries)})
             }
             86..89 => document.find(),
-            89..93 if document.join().is_some() => document.path(),
+            89..93 | 100..116 if document.join().is_some() => document.path(),
             93..97 => json!({"do": "migrate", "steps": migration(dice, catalog)}),
             97 => json!({"do": "push", "schema": schema(dice), "accept": dice.chance(2)}),
-            98.. => json!({"do": "reopen"}),
+            98 | 99 => json!({"do": "reopen"}),
             // No query has another page.
-            _ => self.write(&mut document),
+            _ => self.write(&mut document, now.time),
         }
     }
 
-    fn write(&mut self, document: &mut Document<'_>) -> Json {
+    fn write(&mut self, document: &mut Document<'_>, now: i64) -> Json {
         if !self.sent.is_empty() && document.dice.chance(14) {
             let again = document.dice.pick(&self.sent);
             if document.dice.roll(4) > 0 {
@@ -188,11 +239,17 @@ impl Maker {
             }
             // Another request with the same number.
             let mql = document.write();
-            return json!({"do": "write", "id": again["id"], "mql": mql,
+            return json!({"do": "write", "id": again["id"], "made": again["made"], "mql": mql,
                           "params": document.given});
         }
+        self.request(document, now)
+    }
+
+    /// A new request, which is remembered.
+    fn request(&mut self, document: &mut Document<'_>, now: i64) -> Json {
         let mql = document.write();
-        let step = json!({"do": "write", "id": self.sent.len(), "mql": mql,
+        let made = made(document.dice, now);
+        let step = json!({"do": "write", "id": self.sent.len(), "made": made, "mql": mql,
                           "params": document.given});
         self.sent.push(step.clone());
         step
@@ -627,7 +684,11 @@ impl Document<'_> {
                         // A float can be equal to an integer.
                         let kind = match property.kind {
                             Kind::Int if self.dice.chance(6) => Kind::Float,
-                            Kind::Float if self.dice.chance(6) => Kind::Int,
+                            Kind::Float if self.dice.chance(2) => {
+                                // Mostly one that a node can have.
+                                let whole = self.dice.pick(&["1", "3", "3", "2"]);
+                                return format!("{root}.{} = {whole}", quoted(&name));
+                            }
                             kind => kind,
                         };
                         format!("{root}.{} = {}", quoted(&name), self.value(Some(kind)))
