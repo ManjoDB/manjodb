@@ -47,9 +47,9 @@ CREATE VIEW graph_nodes AS
   UNION ALL SELECT id, 'Dashboard', key, name, old_names, about FROM dashboards
   UNION ALL SELECT id, 'Run', key, NULL, NULL, NULL FROM runs;
 CREATE VIEW graph_edges AS
-  SELECT id, 'READS' AS type, job_id AS from_id, dataset_id AS to_id FROM job_reads
-  UNION ALL SELECT id, 'WRITES', job_id, dataset_id FROM job_writes
-  UNION ALL SELECT id, 'USES', dashboard_id, dataset_id FROM dashboard_uses
-  UNION ALL SELECT id, 'EXECUTES', id, job_id FROM runs;
+  SELECT id, 'READS' AS type, job_id AS from_id, dataset_id AS to_id, '{}'::jsonb AS properties FROM job_reads
+  UNION ALL SELECT id, 'WRITES', job_id, dataset_id, '{}' FROM job_writes
+  UNION ALL SELECT id, 'USES', dashboard_id, dataset_id, '{}' FROM dashboard_uses
+  UNION ALL SELECT id, 'EXECUTES', id, job_id, '{}' FROM runs;
 COMMENT ON VIEW graph_nodes IS 'Datasets, jobs, dashboards, and runs together, for reach() and shortest_path()';
 COMMENT ON VIEW graph_edges IS 'READS and WRITES go from the job to the dataset, USES from the dashboard to the dataset, and EXECUTES from the run to the job';

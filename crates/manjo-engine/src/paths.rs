@@ -4,14 +4,16 @@
 //! It keeps each pair once, with the edge that led there and the pair before it. The
 //! pairs of one depth stay in the order of their paths, compared edge by edge, and
 //! the edges of a node come by ID. So the first path to a pair is the one that the
-//! contract asks for, and nothing has to be compared.
+//! contract asks for, and nothing has to be compared. An edge that fails the condition
+//! of its step (RFC-0010) is passed over before that, so all of this still holds.
 
 use std::collections::{BTreeSet, HashSet};
+use std::rc::Rc;
 use std::time::Instant;
 
 use manjo_core::{CatalogId, EdgeId, NodeId, Value, value_to_json};
-use manjo_graph::Snapshot;
 use manjo_graph::layout::{Properties, PropertyKey};
+use manjo_graph::{Element, Snapshot};
 use manjo_mql::Code as Mql;
 use manjo_store_redb::Reader;
 use serde_json::{Map, Value as Json, json};
@@ -20,6 +22,7 @@ use crate::database::{Database, Options};
 use crate::error::{Error, Result};
 use crate::path_request::{Hop, Parser, Request, Shown};
 use crate::snapshot::declared;
+use crate::value::{Alone, Scope};
 
 impl Database {
     /// Finds everything that can be reached from a node, with one shortest path to
@@ -191,7 +194,7 @@ impl Search<'_> {
                     finish.map(|hop| (hop, last + 1)),
                 ];
                 for (kind, (hop, place)) in hops.into_iter().flatten().enumerate() {
-                    self.hop(node, hop, |search, edge, neighbor| {
+                    self.hop(request, node, hop, |search, edge, neighbor| {
                         if !known.insert((neighbor, place)) {
                             return;
                         }
@@ -224,6 +227,7 @@ impl Search<'_> {
     /// Visits the edges that a hop can take from a node, by ID over all its types.
     fn hop(
         &mut self,
+        request: &Request,
         node: NodeId,
         hop: &Hop,
         mut visit: impl FnMut(&mut Self, EdgeId, NodeId),
@@ -254,7 +258,7 @@ impl Search<'_> {
                 let edge = list.peek()?.as_ref().ok().map(|(edge, _)| *edge);
                 Some((edge, n))
             });
-            let Some(end) = next.min().and_then(|(_, n)| lists[n].next()) else {
+            let Some((n, end)) = next.min().and_then(|(_, n)| Some((n, lists[n].next()?))) else {
                 return Ok(());
             };
             let (edge, neighbor) = end?;
@@ -263,8 +267,27 @@ impl Search<'_> {
                 return Err(Error::mql(Mql::DeadlineExceeded, message));
             }
             self.examined += 1;
+            if let Some(begin) = hop.conditions
+                && !self.passes(request, begin + n, edge)?
+            {
+                continue;
+            }
             visit(self, edge, neighbor);
         }
+    }
+
+    /// Whether a condition of the request is true of an edge. Unknown is not true.
+    fn passes(&self, request: &Request, at: usize, edge: EdgeId) -> Result<bool> {
+        let gone = || manjo_graph::Error::Corrupt(format!("edge {edge} is gone"));
+        let record = self.snapshot.edge(edge)?.ok_or_else(gone)?;
+        let condition = &request.conditions.all[at];
+        let scope = Scope {
+            records: &Alone(Rc::new(record)),
+            variables: std::slice::from_ref(&condition.edge),
+            arguments: &request.arguments,
+            slots: &[Some(Element::Edge(edge))],
+        };
+        Ok(scope.truth(&condition.expr)?.is_true())
     }
 
     /// The path to an arrival. Its nodes and edges become part of the answer.

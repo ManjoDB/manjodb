@@ -137,6 +137,24 @@ pub enum Expr {
     Any(Vec<Expr>),
 }
 
+/// A condition on one edge, which is in slot 0 (RFC-0010).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Condition {
+    /// The edge, which is called `e`.
+    pub edge: Variable,
+    /// What must be true.
+    pub expr: Expr,
+}
+
+/// The conditions of one path request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Conditions {
+    /// In the order given.
+    pub all: Vec<Condition>,
+    /// The parameters of all of them, in order of first use.
+    pub parameters: Vec<Parameter>,
+}
+
 /// A clause of a read, after `find`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Op {

@@ -1,15 +1,19 @@
 //! `manjo reach` and `manjo shortest-path` (RFC-0007 §8). They turn options into
 //! the request, and the response into a table.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::Instant;
 
 use manjo_core::{Catalog, Float, Kind, Value, value_to_json};
+use manjo_mql::conditions;
 use manjo_ref::{Database, Limits};
 use serde_json::{Map, Value as Json, json};
 
-use crate::cli::{Failure, READ_DEADLINE, catalog, failed, printable, read, table};
+use crate::cli::{
+    Failure, READ_DEADLINE, add_parameter, catalog, failed, parameter, printable, read, table,
+};
 
 pub(crate) fn run(arguments: &[String], shortest: bool) -> Result<String, Failure> {
     let options = Options::parse(arguments, shortest)?;
@@ -43,6 +47,7 @@ struct Options {
     steps: Vec<Json>,
     max_depth: u64,
     show: Vec<(String, String)>,
+    params: BTreeMap<String, String>,
     json: bool,
     /// Fields that go into the request as they are.
     fields: Map<String, Json>,
@@ -65,6 +70,8 @@ impl Options {
         let mut options = Self::default();
         let (mut fixture, mut start, mut depth) = (None, None, None);
         let (mut direction, mut types) = (None, None);
+        // Whether the last hop given was `--finish`, which can come before a step.
+        let mut at_finish = false;
         let mut arguments = arguments.iter();
         while let Some(argument) = arguments.next() {
             match argument.as_str() {
@@ -90,11 +97,30 @@ impl Options {
                 "--fixture" => fixture = Some(PathBuf::from(value()?)),
                 "--start" => start = Some(value()?.clone()),
                 "--target" if shortest => options.target = Some(value()?.clone()),
-                "--step" => options.steps.push(step(value()?)?),
+                "--step" => {
+                    options.steps.push(step(value()?)?);
+                    at_finish = false;
+                }
+                "--where" => {
+                    let hop = match at_finish {
+                        true => options.fields.get_mut("finish"),
+                        false => options.steps.last_mut(),
+                    };
+                    let hop =
+                        hop.ok_or_else(|| usage("`--where` comes after a `--step` or `--finish`"))?;
+                    if hop.get("where").is_some() {
+                        return Err(usage(
+                            "a step has one `--where`; join conditions with `and`",
+                        ));
+                    }
+                    hop["where"] = json!(value()?);
+                }
+                "--param" => add_parameter(&mut options.params, value()?)?,
                 "--direction" => direction = Some(value()?.clone()),
                 "--types" => types = Some(value()?.clone()),
                 "--finish" => {
                     options.fields.insert("finish".into(), step(value()?)?);
+                    at_finish = true;
                 }
                 "--max-depth" => depth = Some(number(value()?)?),
                 "--max-nodes" if !shortest => {
@@ -177,7 +203,32 @@ impl Options {
             }
             request.insert("show".into(), show);
         }
+        if !self.params.is_empty() {
+            request.insert("params".into(), self.arguments(schema));
+        }
         Ok(Json::Object(request))
+    }
+
+    /// The parameters, as the kinds that the conditions use them for. If a condition is
+    /// wrong they stay strings, and the evaluator reports the mistake.
+    fn arguments(&self, schema: &Catalog) -> Json {
+        let hops = self.steps.iter().chain(self.fields.get("finish"));
+        let tests = hops.flat_map(|hop| {
+            let test = hop["where"].as_str();
+            let types = hop["types"].as_array().into_iter().flatten();
+            types.filter_map(move |of| Some((test?, of.as_str()?)))
+        });
+        let tests: Vec<(&str, &str)> = tests.collect();
+        let bound = conditions(&tests, schema).map(|all| all.parameters);
+        let bound = bound.unwrap_or_default();
+        let given = self.params.iter().map(|(name, text)| {
+            let value = parameter(&bound, name, text);
+            (
+                name.clone(),
+                value.as_ref().map_or(Json::Null, value_to_json),
+            )
+        });
+        Json::Object(given.collect())
     }
 }
 

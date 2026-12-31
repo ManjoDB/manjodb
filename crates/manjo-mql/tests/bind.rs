@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use manjo_core::{Catalog, Float, NodeId, Value};
 use manjo_mql::ir::{Bound, Constant, Op, Property, Statement, Term, Ty, WriteOp};
-use manjo_mql::{Code, Diagnostic, compile, position};
+use manjo_mql::{Code, Diagnostic, compile, conditions, position};
 use serde_json::{Value as Json, json};
 
 fn fixture() -> Catalog {
@@ -574,4 +574,49 @@ fn wire(value: &Json) -> Option<Value> {
         }
         _ => Some(Value::String("cursor".into())),
     }
+}
+
+/// Conditions on the edges of a path (RFC-0010).
+#[test]
+fn conditions_share_their_parameters() {
+    let catalog = kinds();
+    let made = conditions(
+        &[("e._from = $n", "R"), ("e._to = $n and e._id != $e", "R")],
+        &catalog,
+    );
+    let made = made.unwrap();
+    assert_eq!(made.all.len(), 2);
+    assert_eq!(made.all[1].edge.type_name, "R");
+    let kinds: Vec<_> = made.parameters.iter().map(|p| (&*p.name, p.ty)).collect();
+    assert_eq!(kinds, [("n", Ty::NodeId), ("e", Ty::EdgeId)]);
+    let id = |text: &str| Some(Value::String(text.to_owned()));
+    let given = params(&[("n", id("7")), ("e", id("8"))]);
+    assert_eq!(made.arguments(&given).unwrap().len(), 2);
+    let error = made.arguments(&params(&[("n", id("7"))])).unwrap_err();
+    assert_eq!(error.code, Code::MissingParameter);
+}
+
+#[test]
+fn a_mistake_names_its_condition() {
+    let catalog = kinds();
+    let wrong = |second: &str| {
+        let (at, error) = conditions(&[("e._id = $x", "R"), (second, "R")], &catalog).unwrap_err();
+        assert_eq!(at, 1, "{second}");
+        error.code
+    };
+    assert_eq!(wrong("e.nothing = 1"), Code::UnknownProperty);
+    assert_eq!(wrong("a._id = \"1\""), Code::UnboundName);
+    assert_eq!(wrong("e._to = $x"), Code::ParameterKind);
+    assert_eq!(wrong("e._id = \"1\" take 5"), Code::SyntaxError);
+    assert_eq!(wrong("where e._id = \"1\""), Code::SyntaxError);
+    assert_eq!(wrong(""), Code::SyntaxError);
+    assert_eq!(wrong(&"x".repeat(70_000)), Code::LimitExceeded);
+
+    // The likeliest one is to leave out the edge.
+    let (_, error) = conditions(&[("environment = 1", "R")], &catalog).unwrap_err();
+    assert!(
+        error.message.contains("`e.environment"),
+        "{}",
+        error.message
+    );
 }

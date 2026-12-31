@@ -36,7 +36,8 @@ CREATE VIEW graph_nodes AS
   SELECT id, 'Service' AS type, key, name, old_names, about FROM services
   UNION ALL SELECT id, 'Team', key, name, old_names, about FROM teams;
 CREATE VIEW graph_edges AS
-  SELECT id, 'DEPENDS_ON' AS type, consumer_id AS from_id, dependency_id AS to_id FROM service_dependencies
-  UNION ALL SELECT id, 'OWNS', team_id, service_id FROM service_owners;
+  SELECT id, 'DEPENDS_ON' AS type, consumer_id AS from_id, dependency_id AS to_id,
+    jsonb_build_object('environment', environment, 'source', source) AS properties FROM service_dependencies
+  UNION ALL SELECT id, 'OWNS', team_id, service_id, '{}' FROM service_owners;
 COMMENT ON VIEW graph_nodes IS 'Services and teams together, for reach() and shortest_path()';
 COMMENT ON VIEW graph_edges IS 'DEPENDS_ON goes from the consumer to the dependency, and OWNS from the team to the service';

@@ -223,6 +223,7 @@ impl Tools {
             "limit",
             "with_paths",
             "show",
+            "params",
         ];
         let fields = arguments(given, &names)?;
         let limit = match fields.get("limit") {
@@ -243,6 +244,7 @@ impl Tools {
             request.as_object_mut().map(|request| request.remove(own));
         }
         self.show_keys(&mut request)?;
+        without_signs(&mut request);
         let body = self.reader.reach(&request).map_err(failed)?;
 
         let steps = given["steps"].as_array().map_or(0, Vec::len);
@@ -297,9 +299,19 @@ impl Tools {
                 format!("The {shown} nearest of {total} are shown. The totals are exact. {more}");
             answer["hint"] = json!(message);
         } else if total == 0 {
-            let message = "Nothing is reached. Check the direction: `out` goes the way an edge \
-                           points, and `in` against it.";
-            answer["hint"] = json!(message);
+            let without = without_conditions(&request).and_then(|request| {
+                let body = self.reader.reach(&request).ok()?;
+                body["results"].as_array().map(Vec::len)
+            });
+            answer["hint"] = json!(match without {
+                Some(found) if found > 0 => format!(
+                    "Nothing is reached under the conditions. Without them there are {found} \
+                     results, so check the values in `where`."
+                ),
+                _ => "Nothing is reached. Check the direction: `out` goes the way an edge \
+                      points, and `in` against it."
+                    .to_owned(),
+            });
         }
         Ok(answer)
     }
@@ -307,6 +319,7 @@ impl Tools {
     fn shortest_path(&self, given: &Json) -> Answer {
         let mut request = given.clone();
         self.show_keys(&mut request)?;
+        without_signs(&mut request);
         let body = self.reader.shortest_path(&request).map_err(failed)?;
         let mut answer = json!({
             "outcome": body["outcome"],
@@ -317,6 +330,17 @@ impl Tools {
         });
         if let Some(complete) = body.get("complete") {
             answer["complete"] = complete.clone();
+        }
+        if body["path"].is_null()
+            && let Some(request) = without_conditions(&request)
+            && let Ok(body) = self.reader.shortest_path(&request)
+            && let Some(edges) = body["path"]["edges"].as_array()
+        {
+            let message = format!(
+                "No way passes the conditions. Without them there is one of {} hops.",
+                edges.len()
+            );
+            answer["hint"] = json!(message);
         }
         if answer.to_string().len() > OUTPUT_BYTES {
             let message = "the path is too long to read at once; show fewer properties";
@@ -337,6 +361,29 @@ impl Tools {
         }
         Ok(())
     }
+}
+
+/// An agent copies the name of a parameter out of the condition, with its sign.
+fn without_signs(request: &mut Json) {
+    if let Some(given) = request.get_mut("params").and_then(Json::as_object_mut) {
+        let all = std::mem::take(given).into_iter();
+        given.extend(all.map(|(name, value)| (name.trim_start_matches('$').to_owned(), value)));
+    }
+}
+
+/// The same path request with no condition on an edge, if it has one.
+fn without_conditions(request: &Json) -> Option<Json> {
+    let mut plain = request.clone();
+    let mut had = false;
+    let steps = plain["steps"].as_array_mut()?;
+    for step in steps {
+        had |= step.as_object_mut()?.remove("where").is_some();
+    }
+    if let Some(finish) = plain.get_mut("finish") {
+        had |= finish.as_object_mut()?.remove("where").is_some();
+    }
+    plain.as_object_mut()?.remove("params");
+    had.then_some(plain)
 }
 
 fn rows_are_missing(body: &Json) -> bool {

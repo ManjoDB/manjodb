@@ -26,6 +26,11 @@ fn named(name: &str, options: Options) -> Database {
             include_str!("../../../spec/corpus/paths/data.jsonl"),
             options,
         ),
+        "conditions" => database(
+            include_str!("../../../spec/corpus/conditions/schema.json"),
+            include_str!("../../../spec/corpus/conditions/data.jsonl"),
+            options,
+        ),
         other => panic!("no fixture {other}"),
     }
 }
@@ -41,7 +46,7 @@ fn run(db: &Database, operation: &str, request: &Json) -> Result<Json, Error> {
 fn the_corpus_cases_hold() {
     let file: Json = serde_json::from_str(CASES).unwrap();
     let cases = file["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 49);
+    assert_eq!(cases.len(), 90);
     for case in cases {
         let name = case["name"].as_str().unwrap();
         let limit = case["limits"]["examined_edges"].as_u64();

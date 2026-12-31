@@ -10,10 +10,11 @@ use crate::ast::{
     PropertyRef, Read, Step, StepKind, ValueExpr, Write,
 };
 use crate::ir::{
-    Bound, BoundStep, Column, Constant, Expr, Op, Parameter, Property, PropertyUse, ReadPlan,
-    Statement, Term, Ty, Variable, WriteOp, WritePlan,
+    Bound, BoundStep, Column, Condition, Conditions, Constant, Expr, Op, Parameter, Property,
+    PropertyUse, ReadPlan, Statement, Term, Ty, Variable, WriteOp, WritePlan,
 };
 use crate::params::exact_float;
+use crate::parser::parse_condition;
 use crate::{Code, Diagnostic, Span, parse, position};
 
 const PARAMETERS: usize = 256;
@@ -38,15 +39,7 @@ pub fn compile(source: &str, catalog: &Catalog) -> Result<Bound> {
 ///
 /// The first binding or type error, then a parameter used as two kinds.
 pub fn bind(source: &str, document: &Document, catalog: &Catalog) -> Result<Bound> {
-    let mut binder = Binder {
-        source,
-        catalog,
-        variables: Vec::new(),
-        bound_at: Vec::new(),
-        removed_at: BTreeMap::new(),
-        parameters: Vec::new(),
-        conflict: None,
-    };
+    let mut binder = Binder::new(source, catalog);
     let statement = match document {
         Document::Read(read) => Statement::Read(binder.read(read)?),
         Document::Write(write) => Statement::Write(binder.write(write)?),
@@ -57,6 +50,35 @@ pub fn bind(source: &str, document: &Document, catalog: &Catalog) -> Result<Boun
             variables: binder.variables,
             parameters: binder.parameters,
             statement,
+        }),
+    }
+}
+
+/// Parses and binds the conditions of one path request (RFC-0010), each given with the
+/// relationship type of the edge that it calls `e`.
+///
+/// # Errors
+///
+/// The place in the list of the first condition with an error, and that error. Then a
+/// parameter that two uses need as two kinds.
+pub fn conditions(
+    given: &[(&str, &str)],
+    catalog: &Catalog,
+) -> Result<Conditions, (usize, Diagnostic)> {
+    let mut binder = Binder::new("", catalog);
+    let mut conflict = None;
+    let mut all = Vec::with_capacity(given.len());
+    for (at, &(source, of)) in given.iter().enumerate() {
+        binder.source = source;
+        let condition = binder.condition(source, of).map_err(|error| (at, error))?;
+        all.push(condition);
+        conflict = conflict.or(binder.conflict.take().map(|error| (at, error)));
+    }
+    match conflict {
+        Some(conflict) => Err(conflict),
+        None => Ok(Conditions {
+            all,
+            parameters: binder.parameters,
         }),
     }
 }
@@ -143,6 +165,37 @@ struct Binder<'a> {
     parameters: Vec<Parameter>,
     /// Reported only if nothing else is wrong.
     conflict: Option<Diagnostic>,
+}
+
+impl<'a> Binder<'a> {
+    fn new(source: &'a str, catalog: &'a Catalog) -> Self {
+        Self {
+            source,
+            catalog,
+            variables: Vec::new(),
+            bound_at: Vec::new(),
+            removed_at: BTreeMap::new(),
+            parameters: Vec::new(),
+            conflict: None,
+        }
+    }
+
+    /// One condition on an edge of a type. Only parameters outlast it.
+    fn condition(&mut self, source: &str, of: &str) -> Result<Condition> {
+        let predicate = parse_condition(source)?;
+        let name = |text: &str| Name {
+            text: text.to_owned(),
+            span: Span::default(),
+        };
+        self.variables.clear();
+        self.bound_at.clear();
+        let slot = self.declare(Some(&name("e")), ElementKind::Edge, &name(of))?;
+        let expr = self.expr(&predicate)?;
+        Ok(Condition {
+            edge: self.variables.swap_remove(slot),
+            expr,
+        })
+    }
 }
 
 impl Binder<'_> {

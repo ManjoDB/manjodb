@@ -210,7 +210,11 @@ fn migrate_generate_writes_a_file_with_its_checksum() {
 
 /// A path command on the fixture of RFC-0007.
 fn paths(command: &str, args: &[&str]) -> Output {
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/corpus/paths");
+    paths_on("paths", command, args)
+}
+fn paths_on(fixture: &str, command: &str, args: &[&str]) -> Output {
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/corpus");
+    let fixture = corpus.join(fixture);
     let mut all = vec![command, "--fixture", fixture.to_str().unwrap()];
     all.extend(args);
     manjo(&all)
@@ -291,6 +295,42 @@ fn shortest_path_prints_the_way_or_says_there_is_none() {
     );
     let never = run(&["--start", "1", "--target", "10", "--max-depth", "9"]);
     assert_eq!(text(&never.stdout), "No path, however long.\n");
+}
+
+#[test]
+fn a_condition_belongs_to_the_step_before_it() {
+    let start = [
+        "--start",
+        "Service.key=identity",
+        "--max-depth",
+        "6",
+        "--json",
+    ];
+    let run = |more: &[&str]| paths_on("conditions", "reach", &[&start[..], more].concat());
+    let prod = ["--step", "in:DEPENDS_ON", "--where", "e.environment = $env"];
+    let own = ["--finish", "in:OWNS", "--where", "e.since >= $year"];
+    let given = ["--param", "env=prod", "--param", "year=2025"];
+    let output = run(&[&prod[..], &own, &given].concat());
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let body: Json = serde_json::from_slice(&output.stdout).unwrap();
+    let found = body["results"].as_array().unwrap().iter();
+    let found: Vec<&Json> = found.map(|one| &one["path"]["edges"]).collect();
+    assert_eq!(
+        found,
+        [&json!(["2"]), &json!(["2", "3"]), &json!(["2", "7"])]
+    );
+
+    let output = run(&prod);
+    let said = text(&output.stderr);
+    assert!(
+        said.contains("missing_parameter") || said.contains("`$env` was not sent"),
+        "{said}"
+    );
+    let lost = run(&["--where", "e._id = \"1\"", "--step", "in:DEPENDS_ON"]);
+    assert_eq!(lost.status.code(), Some(2));
+    assert!(text(&lost.stderr).contains("comes after"));
+    let twice = run(&[&prod[..], &["--where", "e._id = \"1\""]].concat());
+    assert_eq!(twice.status.code(), Some(2));
 }
 
 #[test]

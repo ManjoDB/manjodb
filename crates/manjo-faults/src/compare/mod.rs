@@ -456,7 +456,12 @@ impl Pair {
             .is_some_and(|results| !results.is_empty());
         Ok(match ours.is_array() {
             true => ours,
-            false if found || ours["outcome"] == "found" => json!({}),
+            false if found || ours["outcome"] == "found" => {
+                match request.to_string().contains(r#""where":"#) {
+                    true => json!(["", "done_under_conditions"]),
+                    false => json!({}),
+                }
+            }
             false => json!(["", "no_path"]),
         })
     }

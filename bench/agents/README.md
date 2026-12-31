@@ -25,9 +25,14 @@ CI runs the tests, which need no database and no model.
 ## Differences between the setups
 
 - **Times.** PostgreSQL has a type for them. ManjoDB v0.1 has none, so they are milliseconds there, and the guide says so.
-- **Conditions on the way.** In SQL, one recursive query can test each edge. In ManjoDB, an agent has to ask one hop at a time (S10).
+- **Conditions on the way.** Both can test each edge on the way (S10). In step 2 ManjoDB could not, and an agent had to ask one hop at a time. `reach` in PostgreSQL then needed a recursive query of one's own, and now takes values that each edge must have.
 - **Counting and sorting.** SQL does it. With MQL the agent does it itself (S11, L11).
 - **Paths.** Both have `reach` and `shortest_path`. In PostgreSQL they are functions that a query can join and filter.
 - **The name lookup** is the same: `hand.mjs` compares 200 searches.
 
-**Changed since step 2.** The texts of ManjoDB's tools were shortened on 2026-12-31, from 7,634 to 5,417 characters. That should save about 1,000 tokens in each request, which is an estimate from the step 2 numbers. No agent has used the new texts yet, so results of step 2 and of a later run are not comparable.
+**Changed since step 2,** on 2026-12-31:
+
+- The texts of ManjoDB's tools went from 7,634 to 5,707 characters, although they now explain conditions too. That should save about 900 tokens in each request, which is an estimate from the numbers of step 2.
+- Both setups can test edges on the way.
+
+No agent has used the new texts yet, and results of step 2 and of a later run are not comparable.

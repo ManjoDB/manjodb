@@ -37,13 +37,6 @@ follow consumer through OWNS from owner: Team
 show consumer.key, owner.key
 take 1000`;
 
-/** The services that depend on one through exactly `n` `prod` records. */
-const prodChain = (n) => {
-  const hops = Array.from({ length: n }, (_, i) => `follow s${i} through d${i + 1}: DEPENDS_ON from s${i + 1}: Service
-where d${i + 1}.environment = "prod"`);
-  return `find s0: Service\nwhere s0.key = $service\n${hops.join('\n')}\nwhere s${n}._id != s0._id\nshow s${n}.key\ntake 1000`;
-};
-
 const PAST_10_DATASETS = 21;
 const LINEAGE = { steps: [step('in', 'READS'), step('out', 'WRITES')], finish: step('in', 'USES'), max_depth: PAST_10_DATASETS };
 
@@ -100,13 +93,15 @@ take 1000`,
     run: async (db, { service }) => [[(await spread(db, service, 'in', 6)).results.length]],
   },
   'D1-10': {
-    // `reach` cannot test a property of an edge, so this asks for each length.
-    client: ['distinct'],
-    run: async (db, params) => {
-      const found = [];
-      for (let n = 1; n <= 6; n++) found.push(...(await db.query(prodChain(n), params)));
-      return distinct(found);
-    },
+    run: async (db, { service: key }) =>
+      keyed(
+        await db.reach({
+          start: service(key),
+          steps: [{ ...step('in', 'DEPENDS_ON'), where: 'e.environment = "prod"' }],
+          max_depth: 6,
+          show: { nodes: { Service: ['key'] } },
+        }),
+      ).map(({ key }) => [key]),
   },
   'D1-11': {
     run: async (db, { service }) => keyed(await spread(db, service, 'out', 6)).map(({ key, depth }) => [key, depth]),

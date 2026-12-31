@@ -754,6 +754,17 @@ impl Document<'_> {
             let from: Vec<String> = start.iter().map(|(of, _)| of.clone()).collect();
             request["finish"] = self.hop(&from).0;
         }
+        if self.dice.chance(2) {
+            for step in request["steps"].as_array_mut().into_iter().flatten() {
+                self.test(step);
+            }
+            if let Some(finish) = request.get_mut("finish") {
+                self.test(finish);
+            }
+        }
+        if !self.given.is_empty() || self.dice.chance(60) {
+            request["params"] = json!(self.given);
+        }
         if self.dice.chance(4) {
             let last = steps.len() as u64;
             let mut ends = vec![json!(1 + self.dice.roll(last))];
@@ -797,6 +808,55 @@ impl Document<'_> {
         json!({"do": "path", "op": "shortest_path", "request": request})
     }
 
+    /// Gives a step a condition on its edge, mostly.
+    fn test(&mut self, step: &mut Json) {
+        if self.dice.chance(4) {
+            return;
+        }
+        let of = step["types"][0].as_str().unwrap_or_default().to_owned();
+        self.aliases = vec![Alias {
+            name: "e".to_owned(),
+            of: of.clone(),
+            is_edge: true,
+            gone: false,
+        }];
+        // Something that each type of the step has, or else most of these are refused.
+        let types: Vec<String> = step["types"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|of| of.as_str().map(str::to_owned))
+            .collect();
+        let mut shared = NAMES.to_vec();
+        shared.extend(LOOSE);
+        shared.retain(|name| {
+            types.iter().all(|of| {
+                let (declared, open) = self.declared(of, true);
+                open || declared.iter().any(|(known, _)| known == name)
+            })
+        });
+        let own = match self.dice.roll(6) {
+            0 | 1 => None,
+            2 | 3 if types.len() > 1 && !shared.is_empty() => {
+                let name = quoted(self.dice.pick(&shared));
+                let is = self.dice.pick(&["present", "present", "missing"]);
+                Some(format!("e.{name} is {is}"))
+            }
+            _ => (0..5).find_map(|_| self.predicate(1)),
+        };
+        let condition = own.unwrap_or_else(|| {
+            let (name, id) = match self.joined.is_empty() || self.dice.chance(2) {
+                true => ("_id", self.id(&of)),
+                false => {
+                    let node = self.dice.pick(&self.joined);
+                    (self.dice.pick(&["_from", "_to"]), format!("\"{node}\""))
+                }
+            };
+            format!("e.{name} {} {id}", self.dice.pick(&["=", "!=", "!="]))
+        });
+        step["where"] = json!(condition);
+    }
+
     /// A step that can be taken from one of these types, mostly, and the types it can
     /// lead to.
     fn hop(&mut self, at: &[String]) -> (Json, Vec<String>) {
@@ -821,11 +881,15 @@ impl Document<'_> {
         let (_, direction, _) = self.dice.pick(&ways);
         ways.retain(|(_, way, _)| *way == direction);
         let mut types: Vec<String> = Vec::new();
-        for _ in 0..1 + self.dice.roll(3) {
-            let (of, ..) = self.dice.pick(&ways);
-            if !types.contains(&of) {
-                types.push(of);
+        // Often all of them, because their edges have to come in one order.
+        let all = self.dice.chance(2);
+        for (of, ..) in &ways {
+            if !types.contains(of) && (all || self.dice.chance(2)) {
+                types.push(of.clone());
             }
+        }
+        if types.is_empty() {
+            types.push(self.dice.pick(&ways).0);
         }
         ways.retain(|(of, ..)| types.contains(of));
         let next = ways.into_iter().map(|(_, _, to)| to).collect();
@@ -912,6 +976,20 @@ fn change(dice: &mut Dice) -> Json {
     step
 }
 
+/// Declares a property that objects may have already without a declaration.
+fn adopt(dice: &mut Dice, catalog: &Catalog) -> Option<Json> {
+    let nodes = catalog.node_types().filter(|(_, of)| of.allows_undeclared);
+    let nodes = nodes.map(|(name, _)| json!({"node": name}));
+    let edges = catalog.relationship_types();
+    let edges = edges.filter(|(_, of)| of.allows_undeclared);
+    let edges = edges.map(|(name, _)| json!({"relationship": name}));
+    let open: Vec<Json> = nodes.chain(edges).collect();
+    (!open.is_empty()).then(|| {
+        json!({"op": "add_property", "on": dice.pick(&open), "name": "free",
+               "kind": dice.pick(&["int", "string", "float"]), "optional": true})
+    })
+}
+
 /// The steps of a migration. Most fit the schema, one after the other.
 fn migration(dice: &mut Dice, catalog: &Catalog) -> Vec<Json> {
     let mut planned = catalog.clone();
@@ -920,7 +998,8 @@ fn migration(dice: &mut Dice, catalog: &Catalog) -> Vec<Json> {
         // Now and then, whatever comes.
         let tries = if dice.chance(10) { 0 } else { 12 };
         let fits = (0..tries).find_map(|_| {
-            let step = change(dice);
+            let aimed = dice.chance(6).then(|| adopt(dice, &planned)).flatten();
+            let step = aimed.unwrap_or_else(|| change(dice));
             let mut file = json!({"format": 1, "number": 1, "name": "m",
                                   "expected_epoch": 1, "steps": [step]});
             file["checksum"] = json!(migration_checksum(&file));

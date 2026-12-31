@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use manjo_core::{Float, Value};
 use serde_json::{Value as Json, json};
 
-use crate::ir::{Bound, Column, Constant, Parameter, Statement, Ty};
+use crate::ir::{Bound, Column, Conditions, Constant, Parameter, Statement, Ty};
 use crate::{Code, Diagnostic, Span};
 
 /// The most bytes of names and values one request may send.
@@ -23,50 +23,7 @@ impl Bound {
         &self,
         given: &BTreeMap<String, Option<Value>>,
     ) -> Result<Vec<Constant>, Diagnostic> {
-        let bytes: usize = given
-            .iter()
-            .map(|(name, value)| {
-                name.len()
-                    + match value {
-                        Some(Value::String(text)) => text.len(),
-                        _ => 8,
-                    }
-            })
-            .sum();
-        if bytes > ARGUMENT_BYTES {
-            let message = "parameters are at most 1 MiB in all";
-            return Err(error(Code::LimitExceeded, Span::default(), message));
-        }
-
-        let mut arguments = Vec::with_capacity(self.parameters.len());
-        for parameter in &self.parameters {
-            let name = &parameter.name;
-            let value = match given.get(name) {
-                Some(Some(value)) => value,
-                Some(None) => {
-                    let message = format!(
-                        "`${name}` is null, and parameters cannot be; use `clear` or `is missing`"
-                    );
-                    return Err(error(Code::NullParameter, parameter.span, message));
-                }
-                None => {
-                    let message = format!("`${name}` was not sent");
-                    return Err(error(Code::MissingParameter, parameter.span, message));
-                }
-            };
-            arguments.push(convert(parameter, value)?);
-        }
-
-        let unused = given
-            .keys()
-            .find(|name| !self.parameters.iter().any(|p| p.name == **name));
-        match unused {
-            Some(name) => {
-                let message = format!("the document has no parameter `${name}`");
-                Err(error(Code::UnusedParameter, Span::default(), message))
-            }
-            None => Ok(arguments),
-        }
+        arguments(&self.parameters, given)
     }
 
     /// The query signature (plan §14.5): the kinds of parameters and columns.
@@ -96,6 +53,70 @@ impl Bound {
             "parameters": parameters,
             "columns": columns,
         })
+    }
+}
+
+impl Conditions {
+    /// Checks the values sent with the request, as [`Bound::arguments`] does.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Bound::arguments`].
+    pub fn arguments(
+        &self,
+        given: &BTreeMap<String, Option<Value>>,
+    ) -> Result<Vec<Constant>, Diagnostic> {
+        arguments(&self.parameters, given)
+    }
+}
+
+fn arguments(
+    parameters: &[Parameter],
+    given: &BTreeMap<String, Option<Value>>,
+) -> Result<Vec<Constant>, Diagnostic> {
+    let bytes: usize = given
+        .iter()
+        .map(|(name, value)| {
+            name.len()
+                + match value {
+                    Some(Value::String(text)) => text.len(),
+                    _ => 8,
+                }
+        })
+        .sum();
+    if bytes > ARGUMENT_BYTES {
+        let message = "parameters are at most 1 MiB in all";
+        return Err(error(Code::LimitExceeded, Span::default(), message));
+    }
+
+    let mut arguments = Vec::with_capacity(parameters.len());
+    for parameter in parameters {
+        let name = &parameter.name;
+        let value = match given.get(name) {
+            Some(Some(value)) => value,
+            Some(None) => {
+                let message = format!(
+                    "`${name}` is null, and parameters cannot be; use `clear` or `is missing`"
+                );
+                return Err(error(Code::NullParameter, parameter.span, message));
+            }
+            None => {
+                let message = format!("`${name}` was not sent");
+                return Err(error(Code::MissingParameter, parameter.span, message));
+            }
+        };
+        arguments.push(convert(parameter, value)?);
+    }
+
+    let unused = given
+        .keys()
+        .find(|name| !parameters.iter().any(|p| p.name == **name));
+    match unused {
+        Some(name) => {
+            let message = format!("nothing uses the parameter `${name}`");
+            Err(error(Code::UnusedParameter, Span::default(), message))
+        }
+        None => Ok(arguments),
     }
 }
 

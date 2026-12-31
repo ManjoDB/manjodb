@@ -59,18 +59,7 @@ const manjodb = {
   S07: async (db) => (await db.call('reach', { start: by('Service', 'exports-rules'), steps: [step('out', 'DEPENDS_ON')], max_depth: 30 })).total,
   S08: (db, q) => path(db, by('Service', names(q)[0]), by('Service', names(q)[1]), { steps: [step('out', 'DEPENDS_ON')] }),
   S09: (db, q) => path(db, by('Service', names(q)[0]), by('Service', names(q)[1]), { steps: [step('out', 'DEPENDS_ON')] }),
-  async S10(db) {
-    // `reach` cannot test an edge, so this asks for one hop from everything found so far.
-    const found = new Set(['orders-worker']);
-    for (let front = [...found]; front.length > 0; ) {
-      const wanted = front.map((key) => `s.key = "${key}"`).join(' or ');
-      const next = await rows(db, `find s: Service\nwhere ${wanted}\nfollow s through d: DEPENDS_ON from c: Service\nwhere d.environment = "prod"\nshow distinct c.key`);
-      front = next.map((r) => r.c_key).filter((key) => !found.has(key));
-      front.forEach((key) => found.add(key));
-    }
-    found.delete('orders-worker');
-    return [...found];
-  },
+  S10: async (db) => (await reach(db, 'Service', 'orders-worker', [{ ...step('in', 'DEPENDS_ON'), where: 'e.environment = "prod"' }])).map(keyOf),
   async S11(db) {
     const pairs = await rows(db, 'find s: Service\nfollow s through d: DEPENDS_ON from c: Service\nwhere d.environment != "dev"\nshow distinct s.key, c.key');
     const consumers = Object.groupBy(pairs, (r) => r.s_key);
@@ -127,7 +116,7 @@ const postgres = {
   S07: async (db) => (await sql(db, `SELECT count(*) AS n FROM (${NEEDS('exports-rules')}) x`))[0].n,
   S08: (db, q) => list(db, SERVICE_PATH(q)),
   S09: (db, q) => list(db, SERVICE_PATH(q)),
-  S10: (db) => list(db, `WITH RECURSIVE a(id) AS (SELECT id FROM services WHERE key = 'orders-worker' UNION SELECT d.consumer_id FROM a JOIN service_dependencies d ON d.dependency_id = a.id WHERE d.environment = 'prod') SELECT key FROM a JOIN services USING (id) WHERE key <> 'orders-worker'`),
+  S10: (db) => list(db, `SELECT key FROM reach('Service', 'orders-worker', ARRAY['in:DEPENDS_ON'], 30, edge_has => '{"environment": "prod"}')`),
   S11: (db) => list(db, `SELECT s.key FROM services s JOIN service_dependencies d ON d.dependency_id = s.id WHERE d.environment IN ('prod', 'staging') GROUP BY s.key HAVING count(DISTINCT d.consumer_id) >= 4`),
   S12: (db) => absent(list(db, AFFECTED('payments-ledger'))),
   L01: async (db) => list(db, DOWNSTREAM(await find(db, 'basalt table'), 'Dashboard')),

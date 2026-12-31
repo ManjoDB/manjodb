@@ -1,13 +1,13 @@
 # RFC-0010: Conditions on the edges of a path
 
-**Date:** 2026-12-31. **Status:** proposed. **Milestone:** M4 (T24 in the [plan](m4-implementation-plan.md)).
+**Date:** 2026-12-31. **Status:** accepted 2026-12-31, and built the same day. **Milestone:** M4 (T24 in the [plan](m4-implementation-plan.md)).
 **Builds on:** [RFC-0007](0007-paths.md), whose §11 left this open, and the conditions of [RFC-0002](0002-mql-v0-1.md).
 
 ## 1. Motivation and scope
 
-"What is affected if this service fails, counting only `prod` records?" cannot be asked today. `reach` follows edges by type only. Two results say that it matters:
+"What is affected if this service fails, counting only `prod` records?" could not be asked with `reach`, which followed edges by type only. Two results say that it matters:
 
-- **Reference task D1-10** is the only one of 27 that fails even with larger budgets, and for this reason ([result](../bench/tasks/README.md)).
+- **Reference task D1-10** was the only one of 27 that failed even with larger budgets, and for this reason ([result](../bench/tasks/README.md)).
 - **The agent experiment:** question S10 took an agent 8 calls with ManjoDB, and 2 with PostgreSQL ([result](../research/agent-experiment.md), §8).
 
 Filtering the results afterwards is no way out. It loses a node whose shortest path fails the condition while a longer one passes. On random graphs that gave a wrong answer in 179 of 1,285 cases.
@@ -72,7 +72,7 @@ A misspelled value, such as `"production"` for `"prod"`, gives an empty list tha
 
 ## 6. Cost
 
-Without a condition, a search reads only the lists of edges. With one, it also reads each edge that it looks at. Measured on Windows with 90,000 edges in the cache: the search alone took 50 to 98 ms, and reading every edge another 89 to 110 ms. So the largest search that the budget allows takes roughly twice as long, far below the limit of 10 seconds. From a cold disk it is slower, and that is not measured.
+Without a condition, a search reads only the lists of edges. With one, it also reads each edge that it looks at. Measured on Windows in the finished engine, on 9,000 nodes and 90,000 edges in the cache, which is close to the budget of 100,000: a search that reaches everything took 292 ms (median of 15), 399 ms with one comparison, and 453 ms with three. That is far below the limit of 10 seconds. From a cold disk it is slower, and that is not measured.
 
 ## 7. Command line and tools
 
@@ -96,13 +96,15 @@ manjo reach --fixture <folder> --start Service.key=identity \
 ## 9. Test plan
 
 - The example of §3 in the path corpus, with cases for: a missing value, `finish` with a condition of its own, two steps with different ones, parallel edges of which one passes, `complete` at the exact depth, a parameter in two conditions, and each error of §4.
-- **Against a copy:** with one condition for all steps, the answer equals that of the plain request on a copy of the graph without the failing edges.
+- **Against brute force:** the test of RFC-0007 that lists every walk on small random graphs gives its edges values and its steps conditions. It works them out without MQL.
 - Conditions in the random comparison of the engine with `manjo-ref`, and one planted fault for them.
 - D1-10 is written with `reach`, and is right on both sets of data. S10 takes one call by hand.
 
 **Checked while drafting:** a throwaway script compared this search with a list of every path on 6,000 random graphs of up to 5 nodes and 7 edges. Results, depths, and witnesses agreed in all of them, as did the comparison with a copy, and searching further never found more when `complete` was `true`.
 
-## 10. Questions for acceptance
+## 10. Questions, settled on acceptance
+
+The owner accepted each recommendation.
 
 | Question | Recommendation |
 | --- | --- |
@@ -111,14 +113,14 @@ manjo reach --fixture <folder> --start Service.key=identity \
 | Different conditions for two types in one step? | **Not now**, for the same reason |
 | In v0.1? The plan has it for v0.2 or later | **Yes.** It is one check in a search that exists |
 
-**Bias.** This makes a frozen reference task pass after its failure was seen. Gate P1 needs 25 of 27, and 26 pass without it, so it does not change that result.
+**Bias.** This makes a frozen reference task pass after its failure was seen. Gate P1 needs 25 of 27, and 26 passed without it, so it does not change that result.
 
-## 11. Changes elsewhere, on acceptance
+## 11. Changes elsewhere (made 2026-12-31)
 
 | Document | Change |
 | --- | --- |
 | Plan §9.7, §9.8 | Conditions on edges move from v0.2 to v0.1 |
-| RFC-0007 §1, §2, §11 | Point here |
-| `spec/` | `where` and `params` in `paths.schema.json`; cases in `corpus/paths/`; the texts of the tools |
-| M4 plan | T24 checked off when built |
-| `bench/tasks`, `bench/agents` | D1-10 and S10. Before another trial with agents, the functions for PostgreSQL get the same option, so that the comparison stays fair |
+| RFC-0007 §1, §11 | Point here |
+| `spec/` | `where` and `params` in `paths.schema.json`; 41 cases in `corpus/paths/` on the new fixture `corpus/conditions/`; the texts of the tools |
+| M4 plan | T24 |
+| `bench/tasks`, `bench/agents` | D1-10 and S10. The functions for PostgreSQL got a similar option, `edge_has`, so that a later comparison stays fair |

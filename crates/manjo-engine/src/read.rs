@@ -321,7 +321,7 @@ impl Run<'_> {
     fn scope(&self) -> Scope<'_, Cached<'_>> {
         Scope {
             records: self.records,
-            bound: self.bound,
+            variables: &self.bound.variables,
             arguments: self.arguments,
             slots: &self.slots,
         }
