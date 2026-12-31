@@ -1,12 +1,15 @@
 // Runs the reference tasks in MQL and compares every answer with expected.mjs.
 //
-//   node bench/tasks/check.mjs [adversarial|small] [--release] [--tools]
+//   node bench/tasks/check.mjs [adversarial|small|medium] [--release] [--tools | --engine] [--only d1|d2]
+//       [--database folder] [--out results.json]
 //
 // A task that a budget refuses is run again with larger budgets, and both
 // outcomes are reported. With `--tools` the questions go through the tools for
-// agents, to the engine, and nothing has larger budgets.
+// agents, to the engine, and nothing has larger budgets. With `--engine` they go to
+// the engine through its example `ask-engine`. The medium set needs that: the evaluator in
+// memory cannot hold it. `--database` takes a folder that `manjo load` made before.
 import { execFile, spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -14,6 +17,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
 import { write } from '../datasets/generate.mjs';
+import { loadCompact } from './compact.mjs';
 import { chains, expected, inputs, load } from './expected.mjs';
 import { tasks } from './mql.mjs';
 import { openTools } from './tools.mjs';
@@ -21,6 +25,7 @@ import { openTools } from './tools.mjs';
 const root = fileURLToPath(new URL('../..', import.meta.url));
 
 export const LARGER = ['--records', '200000', '--edges', '2000000', '--seconds', '20'];
+const LARGER_FOR_ENGINE = ['--megabytes', '100', '--edges', '2000000', '--seconds', '20'];
 /** An answer that takes longer than this to fetch counts as refused. */
 const PATIENCE = 20_000;
 
@@ -30,7 +35,7 @@ class Refused extends Error {}
 function open(program, fixture, limits) {
   const child = spawn(program, [fixture, ...limits], { stdio: ['pipe', 'pipe', 'inherit'] });
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
-  const db = { requests: 0 };
+  const db = { requests: 0, closed: new Promise((end) => child.once('exit', end)) };
   const ask = async (request) => {
     child.stdin.write(JSON.stringify(request) + '\n');
     const { value, done } = await lines.next();
@@ -72,78 +77,93 @@ export function compare(g, task, input, answer) {
   const read = chains[task] ? answer.map((row) => chains[task](g, input, row)) : answer;
   const [found, right] = [sorted(read), sorted(expected[task](g, input))];
   if (JSON.stringify(found) === JSON.stringify(right)) return null;
-  const extra = found.filter((row) => !right.includes(row));
-  const missing = right.filter((row) => !found.includes(row));
+  const [has, needs] = [new Set(found), new Set(right)];
+  const extra = found.filter((row) => !needs.has(row));
+  const missing = right.filter((row) => !has.has(row));
   return `${JSON.stringify(input)}: ${found.length} rows, not ${right.length}; extra ${extra.slice(0, 2)}; missing ${missing.slice(0, 2)}`;
 }
 
 /** Runs one application's tasks on one dataset. */
-export async function check(app, scale, { release = false, tools = false } = {}) {
+export async function check(app, scale, { release = false, tools = false, engine = false, database: given } = {}) {
   const profile = release ? ['--release'] : [];
-  const what = tools ? ['-p', 'manjo'] : ['-p', 'manjo-ref', '--example', 'ask'];
-  await promisify(execFile)('cargo', ['build', '-q', ...what, ...profile], { cwd: root });
+  const run = promisify(execFile);
+  const cargo = (...what) => run('cargo', ['build', '-q', ...what, ...profile], { cwd: root });
+  const example = engine ? 'ask-engine' : 'ask';
+  if (tools || engine) await cargo('-p', 'manjo');
+  if (!tools) await cargo('-p', engine ? 'manjo-engine' : 'manjo-ref', '--example', example);
   const file = process.platform === 'win32' ? '.exe' : '';
   const target = join(root, 'target', release ? 'release' : 'debug');
-  const program = tools ? join(target, `manjo${file}`) : join(target, 'examples', `ask${file}`);
+  const manjo = join(target, `manjo${file}`);
+  const program = tools ? manjo : join(target, 'examples', `${example}${file}`);
   const folder = mkdtempSync(join(tmpdir(), 'manjo-tasks-'));
   const opened = [];
   try {
-    write(app, scale, folder);
-    const g = load(app, scale);
-    const database = join(folder, 'database');
-    if (tools) await promisify(execFile)(program, ['load', folder, '--data-dir', database]);
+    if (!given) write(app, scale, folder);
+    const database = given ?? join(folder, 'database');
+    if ((tools || engine) && !given) await run(manjo, ['load', folder, '--data-dir', database]);
+    const g = scale === 'medium' ? loadCompact(app, scale) : load(app, scale);
     const start = async (limits) => {
-      const db = tools ? await openTools(program, database, Refused) : open(program, folder, limits);
+      const db = tools ? await openTools(program, database, Refused) : open(program, engine ? database : folder, limits);
       opened.push(db);
       return db;
     };
-    const usual = await start([]);
-    let larger;
-    const report = [];
-    for (const [task, { run, client = [], wholeType = false }] of Object.entries(tasks)) {
-      if (!task.startsWith(app.toUpperCase())) continue;
-      const result = { task, inputs: inputs[task][scale].length, client, wholeType, wrong: [], refused: 0, stillRefused: 0, requests: new Set(), seconds: 0 };
-      const attempt = async (db, input) => {
+    const report = new Map();
+    // First all of it with the usual budgets, and then what was refused with larger
+    // ones: only one program at a time can have a database open.
+    let left = Object.keys(tasks).filter((task) => task.startsWith(app.toUpperCase()))
+      .flatMap((task) => inputs[task][scale].map((input) => ({ task, input })));
+    for (const { task } of left) {
+      const { client = [], wholeType = false } = tasks[task];
+      if (!report.has(task)) report.set(task, { task, inputs: inputs[task][scale].length, client, wholeType, wrong: [], refused: 0, stillRefused: 0, reasons: [], requests: new Set(), seconds: 0, slowestInMs: 0 });
+    }
+    for (const limits of tools ? [[]] : [[], engine ? LARGER_FOR_ENGINE : LARGER]) {
+      if (!left.length) break;
+      const db = await start(limits);
+      const refused = [];
+      for (const { task, input } of left) {
+        const result = report.get(task);
         const before = db.requests;
         const began = performance.now();
-        const answer = await run(db, input);
-        result.seconds = Math.max(result.seconds, (performance.now() - began) / 1000);
-        result.requests.add(db.requests - before);
-        const difference = compare(g, task, input, answer);
-        if (difference) result.wrong.push(difference);
-      };
-      for (const input of inputs[task][scale]) {
         try {
-          await attempt(usual, input);
+          const answer = await tasks[task].run(db, input);
+          const took = performance.now() - began;
+          result.seconds = Math.max(result.seconds, took / 1000);
+          if (!limits.length) result.slowestInMs = Math.max(result.slowestInMs, took);
+          result.requests.add(db.requests - before);
+          const difference = compare(g, task, input, answer);
+          if (difference) result.wrong.push(difference);
         } catch (error) {
           if (!(error instanceof Refused)) throw new Error(`${task} ${JSON.stringify(input)}: ${error.message}`);
-          result.refused += 1;
-          if (tools) {
-            result.stillRefused += 1;
-            continue;
-          }
-          try {
-            await attempt((larger ??= await start(LARGER)), input);
-          } catch (again) {
-            if (!(again instanceof Refused)) throw again;
-            result.stillRefused += 1;
-          }
+          result[limits.length ? 'stillRefused' : 'refused'] += 1;
+          result.reasons.push(`${JSON.stringify(input)}, ${limits.length ? 'larger' : 'default'} budgets: ${error.message}`);
+          refused.push({ task, input });
         }
       }
-      report.push(result);
+      left = refused;
+      db.close();
+      await db.closed;
     }
-    return report;
+    if (tools) for (const result of report.values()) result.stillRefused = result.refused;
+    return [...report.values()];
   } finally {
     for (const db of opened) db.close();
+    await Promise.all(opened.map((db) => db.closed));
     rmSync(folder, { recursive: true, maxRetries: 10, retryDelay: 200 });
   }
 }
 
 async function main(argv) {
-  const release = argv.includes('--release');
-  const tools = argv.includes('--tools');
+  const has = (name) => argv.includes(name);
+  const value = (name) => (has(name) ? argv.splice(argv.indexOf(name), 2)[1] : undefined);
+  const [only, database, out] = ['--only', '--database', '--out'].map(value);
+  const options = { release: has('--release'), tools: has('--tools'), engine: has('--engine'), database };
   const scale = argv.find((arg) => !arg.startsWith('--')) ?? 'adversarial';
-  const reports = await Promise.all(['d1', 'd2'].map((app) => check(app, scale, { release, tools })));
+  const apps = only ? [only] : ['d1', 'd2'];
+  const reports = await Promise.all(apps.map((app) => check(app, scale, options)));
+  if (out) {
+    const plain = reports.flat().map((r) => ({ ...r, requests: [...r.requests], slowestInMs: Math.round(r.slowestInMs) }));
+    writeFileSync(out, JSON.stringify({ scale, ...options, database: undefined, tasks: plain }, null, 2) + '\n');
+  }
   const rows = reports.flat().map((r) => ({
     task: r.task,
     inputs: r.inputs,

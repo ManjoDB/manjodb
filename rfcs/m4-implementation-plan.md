@@ -157,16 +157,29 @@ These two come right after T15. The experiment itself has its own plan (plan §2
   - **Rebuilding:** `Database::rebuild(folder)` writes a new file and checks it before it takes the place of the old one, which stays under another name. It took 18.5 minutes for the same database, because the edges come by ID and their lists are all over the file, and at most 960 MB. That is slow, and accepted for a repair that is rare and needs no backup.
   - **Tests:** 30,000 random damages of random databases. Each was noticed and said to be of the right kind, and what is derived was made again. In 2,000 flipped bytes of a file, none stayed unnoticed.
   - The command `manjo check` comes with T20.
-- [ ] **T18. Backup, verify, restore,** as RFC-0008 says. Taken from a snapshot while writes go on; restored only into a new folder. *Done when* a restored copy passes the full check and gives equal answers to the whole corpus (I10); 300 kills during a backup and 300 during a restore never leave something that passes for a good one; every one of 2,000 changed bytes is noticed by verify; and a full disk during a backup leaves the database as it was.
-- [ ] **T19. Export and import.** The logical format of plan §16.4, with IDs kept and counters set past the highest. Import goes through the normal write path in chunks, whose request IDs follow from the import (RFC-0004 §7), so it can be resumed. *Done when* export, import, and export again gives the same bytes; a killed import resumes to the same result; and a file with a wrong line is refused with the number of that line.
+- [x] **T18. Backup, verify, restore,** as RFC-0008 says. Taken from a snapshot while writes go on; restored only into a new folder. *Done when* a restored copy passes the full check and gives equal answers to the whole corpus (I10); 300 kills during a backup and 300 during a restore never leave something that passes for a good one; every one of 2,000 changed bytes is noticed by verify; and a full disk during a backup leaves the database as it was.
+  - **Done 2026-12-31.** `Database::backup`, `restore`, and `verify`.
+  - **Interrupted:** 300 kills each of a backup (another thread writing meanwhile) and of a restore, and 120 more with the power of the disk cut. What was not complete never passed for complete, and the next attempt always succeeded. Three mistakes put in on purpose were noticed: no flush, the manifest first, and a restore under the last name.
+  - **Changed bytes:** over 2,000 in the two files of a backup, one at a time, each noticed. A full disk left the database as it was, and nothing of the copy.
+  - **The same answers:** 170 questions of the corpus, and its writes, on the first database and on the restored one.
+  - **In the random comparison:** both sides go back to backups, and clients keep cursors and request IDs from the history that is gone. `tools/plant-faults.mjs` has five new faults, and finds all 36; 32 shrink to at most 5 steps, which is 89%.
+  - A cursor also holds the timeline now (RFC-0002 §5.3).
+- [x] **T19. Export and import.** The logical format of plan §16.4, with IDs kept and counters set past the highest. Import goes through the normal write path in chunks, whose request IDs follow from the import (RFC-0004 §7), so it can be resumed. *Done when* export, import, and export again gives the same bytes; a killed import resumes to the same result; and a file with a wrong line is refused with the number of that line.
 
 ### Wave 4i: ways in, and the end
-
-- [ ] **T20. Rust API and commands.** `Database::open`, `query`, `write`, `read`, `write_tx`, documented, with a runnable example for each. `manjo` works on a data folder with `--data-dir`: `init`, `run`, `explain`, `profile`, `reach`, `shortest-path`, `schema push`, `migrate`, `check`, `backup`, `export`, `import --from-export`.
+  - **Done 2026-12-31.** `Database::export` and `import`.
+  - **Export, import, export** gives the same bytes, for the corpus and at random: in the comparison the engine moves by export, and what it writes must be, byte for byte, what `manjo-ref` writes.
+  - **One check more than RFC-0008 asks for:** an import ends by exporting the new database once more, to nowhere, and comparing the hashes. So a mistake in any part of it shows, and also bytes of the export that changed between two attempts.
+  - **The log of an import goes at its end,** because it is not the history of the data.
+  - **Interrupted:** 300 kills and 60 power cuts. 174 of the killed imports had written data, and each went on from there. A wrong line is refused with its number, and 2,500 changed bytes were each noticed.
+- [x] **T20. Rust API and commands.** `Database::open`, `query`, `write`, `read`, `write_tx`, documented, with a runnable example for each. `manjo` works on a data folder with `--data-dir`: `init`, `run`, `explain`, `profile`, `reach`, `shortest-path`, `schema push`, `migrate`, `check`, `backup`, `export`, `import --from-export`.
   - **Exit codes** of plan §14.4. Today a failed query ends with 1 and a usage error with 2; the plan has them the other way round.
   - `--format json` is the body of RFC-0005, and `run` on a fixture keeps working through `manjo-ref`.
   - `profile` of a write needs `--commit` to keep what it does.
   - *Done when* one script makes a database, migrates it, loads the D1 data, answers its tasks, backs up, restores, and gets the same answers, on Windows and Linux in CI; and every exit code has a test.
+  - **Done 2026-12-31.** Also `schema pull` and `run --dry-run`, which cost a few lines. The commands for a running server are part of M5.
+  - `--format json` replaces `--json`, and gives errors as in RFC-0005 §4. The exit codes come from the categories in `spec/errors.json`, so a new error cannot be left without one. Codes 4, 6, and 10 cannot come up in a command yet, and are tested by themselves.
+  - The script is [`bench/tasks/commands.test.mjs`](../bench/tasks/commands.test.mjs). It asks a sixth of the inputs of D1, 65 commands for each of three databases; the other tests ask all.
 - [ ] **T21. Core done.** I1 to I12 each named with the test that checks it (I12: a list of every way in that can change data). The crash, power-cut, and lifecycle suites on the finished engine. The frozen reference tasks at medium scale, as RFC-0006 §5 asks. Gate S2 to S5 measured again **through MQL**, and quick repair measured, so that the owner can decide about slow restarts (§6). *Done when* a report with raw results is in `research/`, and the owner has accepted it.
 
 ## 4. Order

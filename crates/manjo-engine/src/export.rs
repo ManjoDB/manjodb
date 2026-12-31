@@ -17,7 +17,6 @@ use manjo_graph::{Element, Graph, Identity, Request, Snapshot, Transaction, unre
 use manjo_store_redb::Redb;
 use serde_json::{Map, Value as Json, json};
 
-use crate::backup::CACHE;
 use crate::database::{DATA, Database, prepare, random};
 use crate::error::{Code, Error, Result};
 use crate::manifest::{
@@ -322,7 +321,7 @@ fn fill(export: &Path, manifest: &Manifest, file: &Path) -> Result<()> {
     let migrations = parse_migrations(&small(export, manifest, MIGRATIONS_FILE)?);
     let migrations = migrations.ok_or_else(|| damage(format!("{MIGRATIONS_FILE} is damaged")))?;
 
-    let store = Redb::open_with(file, CACHE).map_err(|error| Error::from(error).of_read())?;
+    let store = Redb::open(file).map_err(|error| Error::from(error).of_read())?;
     let new = Identity {
         database: manifest.database()?,
         timeline: random()?,

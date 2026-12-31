@@ -18,7 +18,7 @@ const columnsOf = (mql) =>
 export async function openTools(program, folder, Refused) {
   const child = spawn(program, ['mcp', '--data-dir', folder], { stdio: ['pipe', 'pipe', 'inherit'] });
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
-  const db = { requests: 0 };
+  const db = { requests: 0, closed: new Promise((end) => child.once('exit', end)) };
   let last = 0;
   const send = (message) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
   const ask = async (method, params) => {

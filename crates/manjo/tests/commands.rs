@@ -346,3 +346,80 @@ fn every_end_has_its_exit_code() {
     // 0
     assert!(place.ok("--help").contains("exit codes:"));
 }
+
+/// I12 for the commands: those that can change a database, and all others, by what
+/// `--help` lists.
+#[test]
+fn only_the_listed_commands_change_a_database() {
+    const CHANGE: [&str; 6] = [
+        "run",
+        "profile",
+        "schema push",
+        "migrate apply",
+        "load",
+        "check",
+    ];
+    // They make a new one.
+    const MAKE: [&str; 3] = ["init", "backup restore", "import"];
+    // Neither opens a database.
+    const APART: [&str; 3] = ["validate", "schema diff", "migrate generate"];
+    const READ: [&str; 8] = [
+        "explain find.manjoql --data-dir db",
+        "reach --data-dir db --start 1 --step out:KNOWS --max-depth 3",
+        "shortest-path --data-dir db --start 1 --target 2 --step out:KNOWS --max-depth 3",
+        "schema pull --data-dir db",
+        "backup create safe --data-dir db",
+        "backup verify safe",
+        "export text --data-dir db",
+        // It waits for requests, and its own tests show that none of them writes.
+        "mcp",
+    ];
+    let place = Place::filled("ways");
+    let help = place.ok("--help");
+    let command = |line: &str| -> String {
+        let words: Vec<&str> = line.split(' ').collect();
+        let groups = ["schema", "migrate", "backup"];
+        let count = if groups.contains(&words[0]) { 2 } else { 1 };
+        words[..count].join(" ")
+    };
+    let mut shown: Vec<String> = help
+        .lines()
+        .filter_map(|line| line.strip_prefix("  manjo "))
+        .filter(|line| !line.starts_with("--"))
+        .map(command)
+        .collect();
+    let mut listed: Vec<String> = [&CHANGE[..], &MAKE, &APART]
+        .concat()
+        .iter()
+        .map(|c| (*c).to_owned())
+        .collect();
+    listed.extend(READ.map(command));
+    for all in [&mut shown, &mut listed] {
+        all.sort();
+        all.dedup();
+    }
+    assert_eq!(shown, listed);
+
+    let content = |n: usize| {
+        place.ok(&format!("export before-{n} --data-dir db"));
+        std::fs::read(place.0.join(format!("before-{n}/data.jsonl"))).unwrap()
+    };
+    let before = content(0);
+    for (n, line) in READ.iter().enumerate().filter(|(_, line)| **line != "mcp") {
+        place.ok(line);
+        assert_eq!(content(n + 1), before, "{line}");
+    }
+    // These change it only when they are told to.
+    for (n, line) in [
+        "run find.manjoql --data-dir db",
+        "run add.manjoql --data-dir db --param name=Eve --dry-run",
+        "profile add.manjoql --data-dir db --param name=Eve",
+        "check --data-dir db --full",
+    ]
+    .iter()
+    .enumerate()
+    {
+        place.ok(line);
+        assert_eq!(content(n + 20), before, "{line}");
+    }
+}

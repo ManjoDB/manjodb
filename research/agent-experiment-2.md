@@ -1,6 +1,6 @@
 # A second look: impossible questions and changes
 
-**Date:** 2026-12-31. **Status:** Part A approved on 2026-12-31; Part B waits for its result. Nothing here has been built or run yet. It follows the [first look](agent-experiment.md), where ManjoDB and PostgreSQL gave equally many right answers.
+**Date:** 2026-12-31. **Status:** Part A was approved on 2026-12-31 and postponed by the owner on the same day; Part B waits for its result. Nothing here has been built or run yet. It follows the [first look](agent-experiment.md), where ManjoDB and PostgreSQL gave equally many right answers.
 
 **Question.** Does a strict schema keep an AI agent from two quiet mistakes: answering a question that makes no sense, and leaving wrong data behind?
 

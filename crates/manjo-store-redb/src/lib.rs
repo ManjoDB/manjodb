@@ -54,6 +54,7 @@ pub struct Redb {
     writing: Mutex<()>,
     /// How many bytes of the file to keep in memory.
     cache: usize,
+    quick_repair: bool,
 }
 
 /// redb, from one opening of the file to the next.
@@ -312,7 +313,7 @@ impl Opened {
             }
         })?;
         if !made {
-            opened.write(|_| Ok::<_, Error>(()))?;
+            opened.write(|_| Ok::<_, Error>(()), false)?;
         }
         Ok(opened)
     }
@@ -371,9 +372,11 @@ impl Opened {
     fn write<T, E: From<Error>>(
         &self,
         work: impl FnOnce(&mut Writer<'_>) -> Result<T, E>,
+        quick_repair: bool,
     ) -> Result<T, E> {
         let ended = guarded(|| {
-            let changes = self.database().begin_write().map_err(transaction)?;
+            let mut changes = self.database().begin_write().map_err(transaction)?;
+            changes.set_quick_repair(quick_repair);
             let mut writer = Writer {
                 table: changes.open_table(TABLE).map_err(table)?,
                 opened: self,
@@ -466,6 +469,16 @@ impl Redb {
         Self::new(open, cache)
     }
 
+    /// Lets each commit save what a repair after a crash would have to work out, so that
+    /// opening is quick then and reads nothing. To measure what that costs. Whether an
+    /// error means that a commit did not happen is not known in this mode.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_quick_repair(mut self) -> Self {
+        self.quick_repair = true;
+        self
+    }
+
     /// A store that is gone when it is dropped.
     ///
     /// # Errors
@@ -493,6 +506,7 @@ impl Redb {
         Ok(Self {
             open,
             cache,
+            quick_repair: false,
             now: RwLock::new(Some(Arc::new(opened))),
             writing: Mutex::new(()),
         })
@@ -650,7 +664,7 @@ impl Store for Redb {
             return Err(Error::Reopen.into());
         }
         opened.disk.make_room()?;
-        opened.write(work)
+        opened.write(work, self.quick_repair)
     }
 }
 
