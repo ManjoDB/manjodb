@@ -9,7 +9,7 @@ What [`research/agent-experiment.md`](../../research/agent-experiment.md) plans:
 | [`guides.mjs`](guides.mjs) | What the owner of the data tells the agent. The facts are the same for both |
 | [`postgres/`](postgres/) | The PostgreSQL side: tables, indexes, comments, `reach` and `shortest_path` in SQL, a login that only reads, and the tool server |
 | [`hand.mjs`](hand.mjs) | Every question answered by hand through the tools of both setups |
-| [`results/`](results/) | What the agents answered in step 2, without their full transcripts |
+| [`results/`](results/) | What the agents answered in step 2 and in the repeat, without their full transcripts |
 | [`run.mjs`](run.mjs) | The runner. `step2 --go` **calls a model** and uses the limits of a subscription |
 
 ```sh
@@ -32,7 +32,8 @@ CI runs the tests, which need no database and no model.
 
 **Changed since step 2,** on 2026-12-31:
 
-- The texts of ManjoDB's tools went from 7,634 to 5,707 characters, although they now explain conditions too. That should save about 900 tokens in each request, which is an estimate from the numbers of step 2.
+- The texts of ManjoDB's tools went from 7,634 to 5,707 characters, although they now explain conditions too. That saves about 800 tokens in each request.
 - Both setups can test edges on the way.
+- The instructions say that the answer about a thing that does not exist is an empty list.
 
-No agent has used the new texts yet, and results of step 2 and of a later run are not comparable.
+ManjoDB alone was then asked the first eight questions again ([`again.json`](results/again.json)).

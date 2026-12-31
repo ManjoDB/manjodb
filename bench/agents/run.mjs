@@ -2,7 +2,8 @@
 //
 //   node bench/agents/run.mjs plan           what step 2 would run, without running it
 //   node bench/agents/run.mjs step2 --go     THIS CALLS A MODEL and uses the plan's limits
-//   node bench/agents/run.mjs report
+//   node bench/agents/run.mjs again --go     the 8 runs of ManjoDB once more; also calls a model
+//   node bench/agents/run.mjs report [again]
 //
 // Each run is a new `claude -p` in an empty folder, with the tools of its setup and
 // nothing else. Finished runs are kept, so that a second start goes on where the
@@ -31,7 +32,7 @@ const SYSTEM = `You answer questions about the systems of a company. All facts a
 
 End your last message with one line of JSON that holds the answer, and nothing after it:
 - {"answer": ["key-one", "key-two"]} for things, by their keys, each once. For a chain, in order.
-- {"answer": []} if there is nothing to list.
+- {"answer": []} if there is nothing to list, also if the thing that the question is about does not exist.
 - {"answer": 12} if the question asks how many.
 - {"answer": "unknown"} if you could not find it out.`;
 
@@ -45,6 +46,9 @@ export function plan() {
   }
   return runs;
 }
+
+/** The steps, by name, each with its runs. */
+const STEPS = { step2: plan, again: () => plan().filter(({ setup }) => setup === 'M') };
 
 /** The answer in the last line that is JSON with an `answer`, or `undefined`. */
 export function answerIn(text = '') {
@@ -142,13 +146,14 @@ export async function run(one, { program = 'claude', first = [], minutes = MINUT
   };
 }
 
-const RUNS = join(FOLDER, 'runs', 'step2');
-const fileOf = ({ q, setup }) => join(RUNS, `${q.id}-${setup}.json`);
+const folderOf = (step) => join(FOLDER, 'runs', step);
 
 /** Does what is missing, and keeps each record at once. */
-export async function all(runs, options = {}) {
-  mkdirSync(RUNS, { recursive: true });
-  for (const one of runs) {
+export async function all(step, options = {}) {
+  const folder = folderOf(step);
+  const fileOf = ({ q, setup }) => join(folder, `${q.id}-${setup}.json`);
+  mkdirSync(folder, { recursive: true });
+  for (const one of STEPS[step]()) {
     if (existsSync(fileOf(one))) continue;
     const record = await run(one, options);
     writeFileSync(fileOf(one), JSON.stringify(record, null, 1));
@@ -156,13 +161,15 @@ export async function all(runs, options = {}) {
   }
 }
 
-function report() {
-  const records = readdirSync(RUNS).filter((name) => name.endsWith('.json')).map((name) => JSON.parse(readFileSync(join(RUNS, name), 'utf8')));
+function report(step) {
+  const folder = folderOf(step);
+  const records = readdirSync(folder).filter((name) => name.endsWith('.json')).map((name) => JSON.parse(readFileSync(join(folder, name), 'utf8')));
   console.table(records.map(({ question, setup, grade: mark, ended, tools, seconds, usage = {} }) => ({
     question, setup, grade: mark, ended, calls: tools.length, seconds: Math.round(seconds),
     read: (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0), written: usage.output_tokens,
   })));
   for (const setup of Object.keys(SETUPS)) {
+    if (!records.some((r) => r.setup === setup)) continue;
     const of = (mark) => records.filter((r) => r.setup === setup && r.grade === mark).length;
     console.log(`${setup}: ${of('right')} right, ${of('wrong')} silently wrong, ${of('open')} open`);
   }
@@ -173,18 +180,18 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (what === 'plan') {
     plan().forEach(({ q, setup }, i) => console.log(`${String(i + 1).padStart(2)}. ${q.id} ${setup.padEnd(2)} ${q.text}`));
   } else if (what === 'report') {
-    report();
-  } else if (what === 'step2' && go === '--go') {
+    report(go ?? 'step2');
+  } else if (Object.hasOwn(STEPS, what ?? '') && go === '--go') {
     try {
-      await all(plan());
-      report();
+      await all(what);
+      report(what);
     } catch (error) {
       if (!(error instanceof Stop)) throw error;
       console.error(`stopped: ${error.message}\nWhat is finished is kept. Start again to go on.`);
       process.exitCode = 1;
     }
   } else {
-    console.error('usage: node bench/agents/run.mjs plan | step2 --go | report');
+    console.error('usage: node bench/agents/run.mjs plan | step2 --go | again --go | report [step2|again]');
     process.exitCode = 2;
   }
 }
