@@ -145,7 +145,7 @@ These two come right after T15. The experiment itself has its own plan (plan §2
   - what a restored database keeps (its ID, receipts, and floors) and what is new (the timeline), and why a cursor from before stays valid or does not;
   - how an interrupted backup or restore is told from a complete one: the manifest is written last, and a folder gets its name last;
   - which bytes the export has, so that the same data always gives the same file, and what an import does with IDs, receipts, and the log.
-  - *Done when* the owner accepts it.
+  - *Done when* the owner accepts it. **[RFC-0008](0008-backup-and-export.md) was proposed on 2026-12-31.**
 - [ ] **T17. `check`.** What exists is the full check of T4 to T9, which makes the data again in memory.
   - **Quick:** counters, the catalog, and a sample. **Full:** everything, in memory that does not grow with the data: it reads the families side by side in key order. Today a database larger than memory cannot be checked.
   - Its report is data and not text: each finding has a kind, the objects, and whether it can be made again. It ends with what was **not** checked, such as receipts, whose content nothing else can confirm.
