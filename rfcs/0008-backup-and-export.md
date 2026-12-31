@@ -1,6 +1,6 @@
 # RFC-0008: Backup, restore, export, and import
 
-**Date:** 2026-12-31. **Status:** proposed. **Milestone:** M4 (T16 in the [plan](m4-implementation-plan.md); T18 and T19 build it).
+**Date:** 2026-12-31. **Status:** accepted 2026-12-31. **Milestone:** M4 (T16 in the [plan](m4-implementation-plan.md); T18 and T19 build it).
 **Builds on:** plan §16.4 and §17 ([`ManjoDB-Grand-Plan.md`](../ManjoDB-Grand-Plan.md)), [RFC-0001](0001-model-ids-values-encodings.md), [RFC-0003](0003-schema-document-and-catalog.md), and [RFC-0004](0004-transactions-receipts-faults.md).
 
 ## 1. Motivation and scope
@@ -144,7 +144,9 @@ One program at a time can open a database, and there is no server yet. So the co
 - **After a restore:** an old cursor is refused, an old receipt is given again, and no new object has an ID that was used after the backup.
 - Backup, restore, and time go into the random comparison (T13).
 
-## 11. Questions for acceptance
+## 11. Questions, settled on acceptance
+
+The owner accepted each recommendation.
 
 | Question | Recommendation |
 | --- | --- |
@@ -154,7 +156,7 @@ One program at a time can open a database, and there is no server yet. So the co
 | Must cursors from before a restore be refused? | **Yes** |
 | Does a full verification have to need the space of a restore? | **Yes, for now.** Checking the data inside the backup file would need a second way to read it |
 
-## 12. Changes elsewhere, on acceptance
+## 12. Changes elsewhere (made 2026-12-31)
 
 | Document | Change |
 | --- | --- |

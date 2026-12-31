@@ -105,7 +105,7 @@ Declared properties are stored by ID, so renaming one changes only the catalog. 
 | `log_floor` | `u64`, the oldest log entry still kept |
 | `receipt_floor` | `u64`, the millisecond time at or before which request IDs are refused (added with [RFC-0004](0004-transactions-receipts-faults.md)) |
 
-**The timeline.** After a restore, the database gives out `commit_seq` values again that other commits had before. So a commit is named by its timeline **and** its `commit_seq`. A program that follows the log and finds another timeline than the one it knows starts over from a full copy. How a restore sets it, and where clients see it, belongs to RFC-0008.
+**The timeline.** After a restore, the database gives out `commit_seq` values again that other commits had before. So a commit is named by its timeline **and** its `commit_seq`. A program that follows the log and finds another timeline than the one it knows starts over from a full copy. A restore makes a new one, moves both ID counters ahead by 2^32, and begins the log after the last commit ([RFC-0008](0008-backup-and-export.md) §4).
 
 ### 6.2 Catalog objects
 

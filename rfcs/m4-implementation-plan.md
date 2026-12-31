@@ -139,13 +139,13 @@ These two come right after T15. The experiment itself has its own plan (plan §2
 
 ### Wave 4h: operations
 
-- [ ] **T16. RFC-0008: backup, restore, export, and import.** It has to answer:
+- [x] **T16. RFC-0008: backup, restore, export, and import.** *Done 2026-12-31.* It has to answer:
   - **what a backup is.** Recommendation: our own file of all entries in key order with a checksum for each part, written from one snapshot. A copy of redb's file is quicker, but it ties a backup to one version of redb, and carries over damage that nothing has read;
   - what the manifest says: format, database ID, timeline, `commit_seq`, epoch, counts, and a hash of every file;
   - what a restored database keeps (its ID, receipts, and floors) and what is new (the timeline), and why a cursor from before stays valid or does not;
   - how an interrupted backup or restore is told from a complete one: the manifest is written last, and a folder gets its name last;
   - which bytes the export has, so that the same data always gives the same file, and what an import does with IDs, receipts, and the log.
-  - *Done when* the owner accepts it. **[RFC-0008](0008-backup-and-export.md) was proposed on 2026-12-31.**
+  - *Done when* the owner accepts it. **[RFC-0008](0008-backup-and-export.md) was accepted on 2026-12-31, with every recommendation.**
 - [x] **T17. `check`.** *Done 2026-12-31.* What existed was the full check of T4 to T9, which makes the data again in memory.
   - **Quick:** counters, the catalog, and a sample. **Full:** everything, in memory that does not grow with the data: it reads the families side by side in key order. Before, a database larger than memory could not be checked.
   - Its report is data and not text: each finding has a kind, the objects, and whether it can be made again. It ends with what was **not** checked, such as receipts, whose content nothing else can confirm.

@@ -1711,6 +1711,8 @@ The pattern uses only v0.1 primitives (`require`, unique lookup, receipts). That
 
 ### 16.4 Export
 
+[RFC-0008](rfcs/0008-backup-and-export.md) defines export and import; this is a summary.
+
 - **`manjo export`** writes a logical export, which consists of:
   - the schema document;
   - the migration history;
@@ -1725,6 +1727,8 @@ The pattern uses only v0.1 primitives (`require`, unique lookup, receipts). That
 An ordered feed of committed changes is a 1.0 candidate, because projection-first users mostly need *inbound* sync, not outbound. It would carry commit sequence numbers, resumable positions, bounded retention, and an explicit resnapshot path. Delivery is at-least-once; consumers deduplicate by commit sequence. Callbacks without replay are not a change-data-capture feature.
 
 ## 17. Backup, restore, integrity, and upgrades
+
+[RFC-0008](rfcs/0008-backup-and-export.md) defines §17.1 to §17.4. Where it differs from the text below, it holds: a backup is a file of entries and no database file, and a restore gives the database a new timeline and moves its ID counters ahead.
 
 ### 17.1 Native backup (v0.1)
 
