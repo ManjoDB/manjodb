@@ -1,6 +1,6 @@
 # Core done? The finished engine, measured
 
-**Date:** 2026-12-31. **Status:** waits for the owner (task T21 of the [M4 plan](../../rfcs/m4-implementation-plan.md)). The raw results are in [`raw/`](raw/).
+**Date:** 2026-12-31. **Status:** accepted by the owner on 2026-12-31 (task T21 of the [M4 plan](../../rfcs/m4-implementation-plan.md)). The raw results are in [`raw/`](raw/).
 
 **The core keeps its twelve promises in every test, never gave a wrong answer to a reference task, and is fast enough with the data in memory.** Three things are not good. Questions that spread through much of a large graph are refused. Small writes miss their limit, as in M3. And the first reads after a restart are slow.
 
@@ -121,7 +121,7 @@ After a crash, redb reads the whole file before anybody can use it. With *quick 
 | Opening after a crash, file not in memory | 51 s (one sample) | Not measured |
 | Opening after a proper stop | 0.01 to 0.05 s | 0.01 s |
 
-**Recommendation: leave it off.** It makes every small write about three times slower, to save up to a minute after a crash. It also skips the reading of all data after a crash, which is what notices most damage ([`faults.md`](../storage/faults.md)). It is worth another look when a server has to be back within seconds.
+**It stays off,** by the owner's decision of 2026-12-31. It makes every small write about three times slower, to save up to a minute after a crash. It also skips the reading of all data after a crash, which is what notices most damage ([`faults.md`](../storage/faults.md)). It is worth another look when a server has to be back within seconds.
 
 ## 6. Copies of a large database
 

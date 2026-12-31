@@ -1,6 +1,6 @@
 # M4 implementation plan: the durable engine
 
-**Date:** 2026-12-29. **Status:** proposed; the decisions of §7 were made on 2026-12-29. **Plan:** M4 in [`ManjoDB-Core-Plan.md`](../ManjoDB-Core-Plan.md), and §9 to §12, §14.6, §16.4, §17, and §22 of the [spec](../ManjoDB-Grand-Plan.md). **Contracts:** RFC-0001 to RFC-0005, and [RFC-0007](0007-paths.md). **Starts when** G-STORAGE is decided. This plan assumes redb.
+**Date:** 2026-12-29. **Status:** done on 2026-12-31, when the owner accepted the [report on the core](../research/core/report.md). **Plan:** M4 in [`ManjoDB-Core-Plan.md`](../ManjoDB-Core-Plan.md), and §9 to §12, §14.6, §16.4, §17, and §22 of the [spec](../ManjoDB-Grand-Plan.md). **Contracts:** RFC-0001 to RFC-0005, and [RFC-0007](0007-paths.md). **Starts when** G-STORAGE is decided. This plan assumes redb.
 
 **Question:** do the invariants of §22.1 survive faults?
 
@@ -153,7 +153,7 @@ These two come right after T15. The experiment itself has its own plan (plan §2
   - *Done when* each kind of damage that M3 planted is found, rebuilding repairs exactly the derived kinds and refuses the others, and D1 medium is checked in less than 1 GB.
   - **How it works.** What is derived must be the same set as what the records call for. One pass adds up a fingerprint of each entry on both sides, 128 bits with random keys. Only if the sums differ is each entry looked up. So a sound database is read once from beginning to end, and a damaged one gets exact answers.
   - **The log is compared without making the data again:** the last change of each object must be what is stored, and new objects less removed ones must be as many as there are. This also works for the part of a log that is left after pruning.
-  - **Measured** on 1 million nodes and 10 million edges, in WSL: 28 s with the file in memory, and about 90 s from the disk. It takes 84 MB with a cache of 64 MB, so the check itself needs about 20 MB. With the default cache of redb, 1 GiB, it was 1.4 GB. The cache can be set now (`Options::cache_bytes`), and T21 decides on a better default. A quick check took 2.7 s from the disk.
+  - **Measured** on 1 million nodes and 10 million edges, in WSL: 28 s with the file in memory, and about 90 s from the disk. It takes 84 MB with a cache of 64 MB, so the check itself needs about 20 MB. With the default cache of redb, 1 GiB, it was 1.4 GB. The cache can be set now (`Options::cache_bytes`). The default stays at 1 GiB, with which everything in T21 was measured. A quick check took 2.7 s from the disk.
   - **Rebuilding:** `Database::rebuild(folder)` writes a new file and checks it before it takes the place of the old one, which stays under another name. It took 18.5 minutes for the same database, because the edges come by ID and their lists are all over the file, and at most 960 MB. That is slow, and accepted for a repair that is rare and needs no backup.
   - **Tests:** 30,000 random damages of random databases. Each was noticed and said to be of the right kind, and what is derived was made again. In 2,000 flipped bytes of a file, none stayed unnoticed.
   - The command `manjo check` comes with T20.
@@ -180,8 +180,8 @@ These two come right after T15. The experiment itself has its own plan (plan §2
   - **Done 2026-12-31.** Also `schema pull` and `run --dry-run`, which cost a few lines. The commands for a running server are part of M5.
   - `--format json` replaces `--json`, and gives errors as in RFC-0005 §4. The exit codes come from the categories in `spec/errors.json`, so a new error cannot be left without one. Codes 4, 6, and 10 cannot come up in a command yet, and are tested by themselves.
   - The script is [`bench/tasks/commands.test.mjs`](../bench/tasks/commands.test.mjs). It asks a sixth of the inputs of D1, 65 commands for each of three databases; the other tests ask all.
-- [ ] **T21. Core done.** I1 to I12 each named with the test that checks it (I12: a list of every way in that can change data). The crash, power-cut, and lifecycle suites on the finished engine. The frozen reference tasks at medium scale, as RFC-0006 §5 asks. Gate S2 to S5 measured again **through MQL**, and quick repair measured, so that the owner can decide about slow restarts (§6). *Done when* a report with raw results is in `research/`, and the owner has accepted it.
-  - **Measured 2026-12-31; it waits for the owner.** The [report](../research/core/report.md) and its raw results are there. No fault in the final code, no wrong answer with 10 million edges, and S2 to S5 pass. S8 fails as in M3, and 44 of 155 questions at that size are refused.
+- [x] **T21. Core done.** *Done 2026-12-31.* I1 to I12 each named with the test that checks it (I12: a list of every way in that can change data). The crash, power-cut, and lifecycle suites on the finished engine. The frozen reference tasks at medium scale, as RFC-0006 §5 asks. Gate S2 to S5 measured again **through MQL**, and quick repair measured, so that the owner can decide about slow restarts (§6). *Done when* a report with raw results is in `research/`, and the owner has accepted it.
+  - **Accepted by the owner on 2026-12-31.** The [report](../research/core/report.md) and its raw results are there. No fault in the final code, no wrong answer with 10 million edges, and S2 to S5 pass. S8 fails as in M3, and 44 of 155 questions at that size are refused.
 
 ## 4. Order
 
@@ -223,11 +223,19 @@ flowchart LR
 | --- | --- | --- |
 | The engine and `manjo-ref` share a wrong idea | The comparison always passes, and a person disagrees | The corpus, whose answers were worked out by hand. A change to shared code needs a new corpus case |
 | Damage right after a crash makes redb go back one commit without saying so (152 of 2,000 flips) | Only a client that remembers its receipt could tell | State it in the fault model. The request lookup of T14 lets a client find out |
-| Reopening after a full disk reads the whole file, and everyone waits | Long waits in a large database, right after a full disk | Rare since T1: only if the space ran out during a commit. [Measured in T7](../research/storage/faults.md#in-a-program-that-goes-on-running): 2.6 GB take 3 to 6 s if the file is in memory, and about 36 s if not. The same holds for the first start after a crash. redb's quick repair would avoid it, but makes commits slower and skips the check of all data after a crash. **Not decided;** measure what it costs a commit first |
+| Reopening after a full disk reads the whole file, and everyone waits | Long waits in a large database, right after a full disk | Rare since T1: only if the space ran out during a commit. [Measured in T7](../research/storage/faults.md#in-a-program-that-goes-on-running): 2.6 GB take 3 to 6 s if the file is in memory, and about 36 s if not. The same holds for the first start after a crash. redb's quick repair would avoid it, but makes commits slower and skips the check of all data after a crash. **Decided 2026-12-31: it stays off.** It makes a small write about three times slower ([report](../research/core/report.md) §5) |
 | Write amplification: about 100 KB for a small write | Disk use or wear in practice | Known since M3. Batching several writes into one flush is a later experiment (plan §11.1) |
 | Migrations of large databases hold the only writer | Long waits for `writer_busy` | The budgets of T6. No background migration in v0.1 |
 
 ## 7. Decisions
+
+Made by the owner on 2026-12-31:
+
+| Question | Decision |
+| --- | --- |
+| Is the core done (T21)? | **Yes.** The report is accepted with what it calls not good: refusals in large graphs, small writes (S8), and slow first reads after a start |
+| Should redb's quick repair be used? | **No.** Small writes matter more than a quick start after a crash, for now |
+| When does Part A of the [second agent test](../research/agent-experiment-2.md) run? | **Postponed,** without a date |
 
 Made by the owner on 2026-12-30:
 
