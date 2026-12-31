@@ -68,7 +68,7 @@ The kills of copies and the planted faults ran on the code of T19. Since then, t
 - **The way there is too long.** Lineage up to 10 datasets away passes 2 million edges from almost every start (D2-03, D2-05, D2-08). The made-up data is dense, with about 20 inputs for each job. Real lineage may be thinner; that is not known.
 - **A search through a whole type finds little** (D1-14, D2-11, D2-12). The budget counts for each page, so a page that has to pass 100,000 edges before it finds a match is refused, and nothing says how to go on from there.
 
-Some of the wide searches ran out of time before they ran out of edges. The disk was busy with other work, and little of the file was in memory. On a quiet machine they would have been refused for the edges or the size of the answer instead.
+Some of the wide searches ran out of time before they ran out of edges. The disk was busy with other work, and little of the file was in memory. The same search from the same start, run a little later for D1-07, was refused for its edges. For D1-10 that was not shown.
 
 **What this means for gate P1.** It asks whether the tasks can be *written*, and all 27 can. RFC-0006 also wants the answers checked at this size, and does not say what a refusal counts. If a task had to answer at least one question here, 22 of 27 would pass, and 25 are needed. **So P1 is not decided by this,** and whoever decides it should know.
 
