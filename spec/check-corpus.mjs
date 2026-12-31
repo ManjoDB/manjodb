@@ -61,13 +61,14 @@ function columnsOf(mql) {
 
 function checkPaths(errorNames) {
   checkFixture('corpus/paths');
+  checkFixture('corpus/conditions');
   const { cases } = json('corpus/paths/cases.json');
   const names = new Set();
   for (const { name, fixture, operation, expect } of cases) {
     const where = `corpus/paths/cases.json "${name}"`;
     if (names.has(name)) fail(where, 'the name is used twice');
     names.add(name);
-    if (!['paths', 'reference'].includes(fixture)) fail(where, `no fixture ${fixture}`);
+    if (!['paths', 'reference', 'conditions'].includes(fixture)) fail(where, `no fixture ${fixture}`);
     if (!['reach', 'shortest_path'].includes(operation)) fail(where, `no operation ${operation}`);
     if ('error' in expect) {
       if (!errorNames.has(expect.error)) fail(where, `unknown error ${expect.error}`);

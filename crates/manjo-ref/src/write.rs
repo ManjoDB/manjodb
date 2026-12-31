@@ -136,7 +136,8 @@ impl Transaction<'_> {
     fn query<'q>(&'q self) -> Query<'q> {
         Query {
             data: &self.data,
-            bound: self.bound,
+            variables: &self.bound.variables,
+            parameters: &self.bound.parameters,
             arguments: self.arguments,
         }
     }

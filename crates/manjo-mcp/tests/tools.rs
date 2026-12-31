@@ -257,6 +257,55 @@ fn a_path_reads_from_node_to_edge_to_node() {
     assert_eq!(error["name"], "not_found");
 }
 
+#[test]
+fn an_edge_on_the_way_can_be_tested() {
+    let tools = tools();
+    let ask = |name: &str, condition: &str, params: Json| {
+        let step = json!({"direction": "in", "types": ["DEPENDS_ON"], "where": condition});
+        let mut request = json!({"start": by_key("identity"), "max_depth": 6,
+                                 "steps": [step], "params": params});
+        if name == "shortest_path" {
+            request["target"] = by_key("portal");
+        }
+        request
+    };
+    let equal = "e.source = $source";
+    let all = json!({"start": by_key("identity"), "max_depth": 6,
+                     "steps": [{"direction": "in", "types": ["DEPENDS_ON"]}]});
+    let all = ok(&tools, "reach", all)["total"].as_u64().unwrap();
+    let right = json!({"source": "manifest"});
+    let found = ok(&tools, "reach", ask("reach", equal, right.clone()));
+    assert_eq!((&found["total"], all), (&json!(2), 3));
+    // With the sign, as in the condition, it is the same parameter.
+    let signed = ok(
+        &tools,
+        "reach",
+        ask("reach", equal, json!({"$source": "manifest"})),
+    );
+    assert_eq!(signed, found);
+
+    // A misspelled value must not look like "nothing is affected".
+    let none = ok(
+        &tools,
+        "reach",
+        ask("reach", equal, json!({"source": "manifests"})),
+    );
+    assert_eq!(none["total"], 0);
+    let hint = none["hint"].as_str().unwrap();
+    assert!(hint.contains("Without them there are 3"), "{hint}");
+    let none = ok(&tools, "shortest_path", ask("shortest_path", equal, right));
+    assert_eq!(none["path"], Json::Null);
+    let hint = none["hint"].as_str().unwrap();
+    assert!(
+        hint.contains("Without them there is one of 2 hops"),
+        "{hint}"
+    );
+    let error = refused(&tools, "reach", ask("reach", "e.env = 1", json!({})));
+    assert_eq!(error["name"], "unknown_property");
+    let message = error["message"].as_str().unwrap();
+    assert!(message.contains("the condition of step 1"), "{message}");
+}
+
 /// The texts that agents read hold two queries and a request. They must be right.
 #[test]
 fn the_examples_in_the_descriptions_work() {
@@ -304,7 +353,7 @@ fn the_descriptions_are_short_and_name_every_argument() {
             assert!(!unknown, "{name} does not know `{argument}`");
         }
     }
-    assert!(size <= 5_500, "{size} characters");
+    assert!(size <= 5_800, "{size} characters");
 }
 
 /// Whether a tool says that it has no such argument.
@@ -455,6 +504,13 @@ fn ten_thousand_random_calls_change_nothing() {
         "with_paths",
         "show",
     ];
+    let conditions = [
+        "e.environment = \"prod\"",
+        "e._id != $x",
+        "e.environment is missing",
+        "e.x = 1",
+        "",
+    ];
     let documents = [
         "find s: Service\nshow s.key",
         "find s: Service\nfollow s through DEPENDS_ON to t: Service\nshow t.key\ntake 2",
@@ -471,7 +527,13 @@ fn ten_thousand_random_calls_change_nothing() {
         let mut given = match (dice.roll(4).min(1), name) {
             (1, "run_read_query") => json!({"mql": dice.pick(&documents)}),
             (1, "find_nodes") => json!({"text": dice.pick(&["identity", "a", "web x"])}),
-            (1, "reach") => json!({"start": start, "steps": steps, "max_depth": 3}),
+            (1, "reach") => {
+                let mut request = json!({"start": start, "steps": steps, "max_depth": 3});
+                if dice.roll(2) == 0 {
+                    request["steps"][0]["where"] = json!(dice.pick(&conditions));
+                }
+                request
+            }
             (1, "shortest_path") => {
                 json!({"start": start, "target": start, "steps": steps, "max_depth": 3})
             }

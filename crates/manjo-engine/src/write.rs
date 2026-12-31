@@ -322,7 +322,7 @@ impl<W: store::Write> Run<'_, '_, W> {
                 }
                 let scope = Scope {
                     records: &*self.tx,
-                    bound: self.bound,
+                    variables: &self.bound.variables,
                     arguments: self.arguments,
                     slots: &self.slots,
                 };
@@ -469,7 +469,7 @@ impl<W: store::Write> Run<'_, '_, W> {
     fn show(&self, columns: &[manjo_mql::ir::Column]) -> Result<Row> {
         let scope = Scope {
             records: &*self.tx,
-            bound: self.bound,
+            variables: &self.bound.variables,
             arguments: self.arguments,
             slots: &self.slots,
         };

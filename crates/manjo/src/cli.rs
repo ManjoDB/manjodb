@@ -10,7 +10,7 @@ use manjo_core::{
     Catalog, Change, Float, Target, Value, migration_file, parse_strict, rename_hints,
     value_from_json,
 };
-use manjo_mql::ir::{Bound, Constant, Statement, Ty};
+use manjo_mql::ir::{Bound, Constant, Parameter, Statement, Ty};
 use manjo_mql::{Diagnostic, compile};
 use manjo_ref::{Column, Database, Limits, Page, Receipt};
 
@@ -41,9 +41,12 @@ usage:
 
   manjo reach --fixture <directory> --start <node> --step <in|out>:<TYPE>... --max-depth <n>
       [--finish <in|out>:<TYPE>] [--ends-at 1,finish] [--show Type.property]
+      [--where <condition>]... [--param name=value]...
       [--max-nodes <n>] [--include-start] [--json]
       List everything that can be reached. Steps repeat in order. A node is an
       ID or Type.key=value. One step can be --direction <in|out> --types <TYPE>.
+      --where belongs to the --step or --finish before it, and calls the edge e:
+      --step in:DEPENDS_ON --where 'e.environment = $env' --param env=prod
 
   manjo shortest-path ... --target <node> [--min-depth 1]
       Show one shortest path. --min-depth 1 finds a way back to the start.
@@ -184,13 +187,7 @@ impl Options {
                     }
                 }
                 _ => {
-                    let (name, value) = value
-                        .split_once('=')
-                        .ok_or_else(|| usage("a parameter is `name=value`".to_owned()))?;
-                    let name = name.trim_start_matches('$').to_owned();
-                    if options.params.insert(name, value.to_owned()).is_some() {
-                        return Err(usage("a parameter is given twice".to_owned()));
-                    }
+                    add_parameter(&mut options.params, value)?;
                 }
             }
         }
@@ -202,7 +199,7 @@ impl Options {
     pub(crate) fn arguments(&self, bound: &Bound) -> BTreeMap<String, Option<Value>> {
         let given = self.params.iter();
         given
-            .map(|(name, text)| (name.clone(), parameter(bound, name, text)))
+            .map(|(name, text)| (name.clone(), parameter(&bound.parameters, name, text)))
             .collect()
     }
 }
@@ -326,14 +323,26 @@ fn validate(options: &Options) -> Result<String, Failure> {
     Ok(format!("{:#}\n", bound.signature()))
 }
 
-/// The text of `--param`, as the kind the document uses it for. Text that does
-/// not fit stays a string, and binding the arguments reports it.
-fn parameter(bound: &Bound, name: &str, text: &str) -> Option<Value> {
-    let ty = bound
-        .parameters
-        .iter()
-        .find(|p| p.name == name)
-        .map(|p| p.ty);
+/// Adds the `name=value` of a `--param`.
+pub(crate) fn add_parameter(
+    all: &mut BTreeMap<String, String>,
+    given: &str,
+) -> Result<(), Failure> {
+    let usage = |message: &str| Failure::Usage(message.to_owned());
+    let (name, value) = given
+        .split_once('=')
+        .ok_or_else(|| usage("a parameter is `name=value`"))?;
+    let name = name.trim_start_matches('$').to_owned();
+    match all.insert(name, value.to_owned()) {
+        Some(_) => Err(usage("a parameter is given twice")),
+        None => Ok(()),
+    }
+}
+
+/// The text of `--param`, as the kind it is used for. Text that does not fit stays
+/// a string, and binding the arguments reports it.
+pub(crate) fn parameter(parameters: &[Parameter], name: &str, text: &str) -> Option<Value> {
+    let ty = parameters.iter().find(|p| p.name == name).map(|p| p.ty);
     let parsed = match ty {
         Some(Ty::Boolean) => text.parse().ok().map(Value::Bool),
         Some(Ty::Int) => text.parse().ok().map(Value::Int),

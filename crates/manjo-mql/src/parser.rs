@@ -35,18 +35,7 @@ type Parsed<T> = Result<T, Diagnostic>;
 ///
 /// The first lexical or syntax error, in source order.
 pub fn parse(source: &str) -> Parsed<Document> {
-    if source.len() > DOCUMENT_BYTES {
-        return Err(diagnostic(
-            Code::LimitExceeded,
-            Span::default(),
-            "a document is at most 64 KiB",
-        ));
-    }
-    let mut parser = Parser {
-        source,
-        tokens: lex(source),
-        at: 0,
-    };
+    let mut parser = Parser::new(source)?;
     parser.skip_newline();
     let document = if parser.eat_word("write") {
         Document::Write(parser.write()?)
@@ -64,6 +53,33 @@ pub fn parse(source: &str) -> Parsed<Document> {
     Ok(document)
 }
 
+/// Parses a condition that stands alone, without its `where`.
+pub(crate) fn parse_condition(source: &str) -> Parsed<Predicate> {
+    let mut parser = Parser::new(source)?;
+    parser.skip_newline();
+    let bare = match &parser.peek().kind {
+        Kind::Word(name) if name != "e" => Some(name.clone()),
+        _ => None,
+    };
+    // Where the `.` of a property should be.
+    let second = parser.tokens.get(parser.at + 1).map(|token| token.span);
+    let predicate = parser.predicate(0).map_err(|mut error| {
+        let early = second.is_some_and(|second| error.span.start <= second.start);
+        if let Some(name) = bare.filter(|_| early && error.code == Code::SyntaxError) {
+            error.message = match KEYWORDS.contains(&name.as_str()) {
+                true => "a condition starts with a property of the edge, such as `e._id`".into(),
+                false => format!("a property of the edge is written `e.{name}`"),
+            };
+        }
+        error
+    })?;
+    parser.skip_newline();
+    if !matches!(parser.peek().kind, Kind::End) {
+        return Err(parser.stray("the condition should end here"));
+    }
+    Ok(predicate)
+}
+
 fn diagnostic(code: Code, span: Span, message: impl Into<String>) -> Diagnostic {
     Diagnostic {
         code,
@@ -78,6 +94,21 @@ struct Parser<'a> {
     /// Ends with `Kind::End`, which is never consumed.
     tokens: Vec<Token>,
     at: usize,
+}
+
+impl<'a> Parser<'a> {
+    fn new(source: &'a str) -> Parsed<Self> {
+        if source.len() > DOCUMENT_BYTES {
+            let message = "a document is at most 64 KiB";
+            return Err(diagnostic(Code::LimitExceeded, Span::default(), message));
+        }
+        let tokens = lex(source);
+        Ok(Self {
+            source,
+            tokens,
+            at: 0,
+        })
+    }
 }
 
 impl Parser<'_> {

@@ -25,7 +25,7 @@ BEGIN
     FROM unnest(steps) WITH ORDINALITY AS s(step, ord);
 END $$;
 
-CREATE FUNCTION reach(start_type text, start_key text, steps text[], max_depth int, finish text DEFAULT NULL)
+CREATE FUNCTION reach(start_type text, start_key text, steps text[], max_depth int, finish text DEFAULT NULL, edge_has jsonb DEFAULT '{}')
 RETURNS TABLE (id bigint, type text, key text, name text, depth int)
 LANGUAGE plpgsql STABLE AS $$
 #variable_conflict use_column
@@ -41,9 +41,9 @@ BEGIN
     SELECT near.node, w.hops + 1
     FROM walk w JOIN s ON s.place = w.hops % size
     CROSS JOIN LATERAL (
-      SELECT e.to_id AS node FROM graph_edges e WHERE s.direction = 'out' AND e.from_id = w.node AND e.type = ANY (s.types)
+      SELECT e.to_id AS node FROM graph_edges e WHERE s.direction = 'out' AND e.from_id = w.node AND e.type = ANY (s.types) AND e.properties @> edge_has
       UNION ALL
-      SELECT e.from_id FROM graph_edges e WHERE s.direction = 'in' AND e.to_id = w.node AND e.type = ANY (s.types)
+      SELECT e.from_id FROM graph_edges e WHERE s.direction = 'in' AND e.to_id = w.node AND e.type = ANY (s.types) AND e.properties @> edge_has
     ) near
     WHERE w.hops < max_depth
   ),
@@ -53,9 +53,9 @@ BEGIN
     SELECT near.node, w.hops + 1
     FROM walk w CROSS JOIN LATERAL (SELECT * FROM graph_steps(ARRAY[finish])) f
     CROSS JOIN LATERAL (
-      SELECT e.to_id AS node FROM graph_edges e WHERE f.direction = 'out' AND e.from_id = w.node AND e.type = ANY (f.types)
+      SELECT e.to_id AS node FROM graph_edges e WHERE f.direction = 'out' AND e.from_id = w.node AND e.type = ANY (f.types) AND e.properties @> edge_has
       UNION ALL
-      SELECT e.from_id FROM graph_edges e WHERE f.direction = 'in' AND e.to_id = w.node AND e.type = ANY (f.types)
+      SELECT e.from_id FROM graph_edges e WHERE f.direction = 'in' AND e.to_id = w.node AND e.type = ANY (f.types) AND e.properties @> edge_has
     ) near
     WHERE finish IS NOT NULL AND w.hops % size = 0 AND w.hops < max_depth
   )
@@ -65,11 +65,11 @@ BEGIN
   GROUP BY n.id, n.type, n.key, n.name
   ORDER BY min(x.hops), n.id;
 END $$;
-COMMENT ON FUNCTION reach IS 'Every node that is reached from one node, with the smallest number of hops. The steps repeat in order, and finish is one more step that can end a way after any number of whole rounds';
+COMMENT ON FUNCTION reach IS 'Every node that is reached from one node, with the smallest number of hops. The steps repeat in order, finish is one more step that can end a way after any number of whole rounds, and edge_has are values that every edge on the way must have';
 
 CREATE FUNCTION shortest_path(
   start_type text, start_key text, target_type text, target_key text,
-  steps text[], max_depth int, finish text DEFAULT NULL
+  steps text[], max_depth int, finish text DEFAULT NULL, edge_has jsonb DEFAULT '{}'
 ) RETURNS TABLE (hop int, type text, key text, name text, edge_type text, edge_id bigint)
 LANGUAGE plpgsql STABLE AS $$
 #variable_conflict use_column
@@ -100,7 +100,7 @@ BEGIN
         UNION ALL
         SELECT 0, g.direction, g.types, true FROM graph_steps(ARRAY[coalesce(finish, 'in:NONE')]) g WHERE finish IS NOT NULL
       ) s ON s.place = depth % size
-      JOIN graph_edges e ON e.type = ANY (s.types)
+      JOIN graph_edges e ON e.type = ANY (s.types) AND e.properties @> edge_has
         AND CASE s.direction WHEN 'out' THEN e.from_id ELSE e.to_id END = nodes[f.i]
       ORDER BY f.i, e.id
     LOOP

@@ -1,4 +1,4 @@
-//! Reading and checking a path request (RFC-0007 §2, §4).
+//! Reading and checking a path request (RFC-0007 §2, §4, and RFC-0010).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -7,10 +7,12 @@ use manjo_core::{
 };
 use manjo_graph::layout::Direction;
 use manjo_graph::{INDEXED_BYTES, Snapshot};
-use manjo_mql::{Code as Mql, exact_float};
+use manjo_mql::ir::{Conditions, Constant};
+use manjo_mql::{Code as Mql, conditions, exact_float};
 use manjo_store_redb::Reader;
 use serde_json::{Map, Value as Json};
 
+use crate::database::Parameters;
 use crate::error::{Code, Error, Result};
 
 const STEPS: usize = 8;
@@ -30,6 +32,10 @@ pub(crate) fn invalid(message: impl Into<String>) -> Error {
 pub(crate) struct Hop {
     pub direction: Direction,
     pub types: Vec<CatalogId>,
+    /// The text of the condition that an edge has to pass.
+    condition: Option<String>,
+    /// Where the conditions of the request begin that are for these types, one for each.
+    pub conditions: Option<usize>,
 }
 
 /// Property names to return, by type.
@@ -53,6 +59,8 @@ pub(crate) struct Request {
     pub must_leave: bool,
     pub nodes: Shown,
     pub edges: Shown,
+    pub conditions: Conditions,
+    pub arguments: Vec<Constant>,
 }
 
 type Fields = Map<String, Json>;
@@ -99,7 +107,15 @@ impl Parser<'_> {
 
     /// `own` are the fields that only this operation has.
     pub fn request(&self, json: &Json, own: &[&str]) -> Result<Request> {
-        let both = ["start", "steps", "finish", "ends_at", "max_depth", "show"];
+        let both = [
+            "start",
+            "steps",
+            "finish",
+            "ends_at",
+            "max_depth",
+            "show",
+            "params",
+        ];
         let names = [&both, own].concat();
         let fields = object(json, "the request", &names)?;
         let max_nodes = number(fields, "max_nodes", 1, NODES)?.unwrap_or(NODES);
@@ -115,10 +131,10 @@ impl Parser<'_> {
         };
 
         let steps = list(fields.get("steps"), "steps", STEPS)?.iter();
-        let steps = steps
+        let mut steps = steps
             .map(|step| self.hop(step))
             .collect::<Result<Vec<_>>>()?;
-        let finish = fields
+        let mut finish = fields
             .get("finish")
             .map(|step| self.hop(step))
             .transpose()?;
@@ -126,6 +142,9 @@ impl Parser<'_> {
         let max_depth = number(fields, "max_depth", 1, DEPTH)?;
         let max_depth = max_depth.ok_or_else(|| invalid("`max_depth` is required"))?;
         let (nodes, edges) = self.show(fields.get("show"))?;
+        let conditions = self.conditions(&mut steps, finish.as_mut())?;
+        let arguments = conditions.arguments(&parameters(fields.get("params"))?);
+        let arguments = arguments.map_err(|error| Error::mql(error.code, error.message))?;
         let start = self.node_at(required(fields, "start")?, "start")?;
         self.check_hops(start, &steps, finish.as_ref())?;
         let target = target
@@ -143,11 +162,43 @@ impl Parser<'_> {
             must_leave,
             nodes,
             edges,
+            conditions,
+            arguments,
+        })
+    }
+
+    /// Binds the condition of each step to each of its types, and says where to find
+    /// them. A type without a property that is named is refused: all of its edges would
+    /// drop out without a word.
+    fn conditions(&self, steps: &mut [Hop], finish: Option<&mut Hop>) -> Result<Conditions> {
+        let last = steps.len();
+        let mut hops: Vec<&mut Hop> = steps.iter_mut().chain(finish).collect();
+        let mut begin = 0;
+        for hop in &mut hops {
+            if hop.condition.is_some() {
+                hop.conditions = Some(begin);
+                begin += hop.types.len();
+            }
+        }
+        let all = hops.iter().enumerate().flat_map(|(n, hop)| {
+            let text = hop.condition.iter();
+            text.flat_map(move |text| hop.types.iter().map(move |of| (n, text.as_str(), *of)))
+        });
+        let all: Vec<(usize, &str, CatalogId)> = all.collect();
+        let name = |of| self.catalog().relationship_type_name(of).unwrap_or("?");
+        let given: Vec<(&str, &str)> = all.iter().map(|(_, text, of)| (*text, name(*of))).collect();
+        conditions(&given, self.catalog()).map_err(|(at, error)| {
+            let place = match all[at].0 {
+                n if n == last => "`finish`".to_owned(),
+                n => format!("step {}", n + 1),
+            };
+            let message = format!("the condition of {place}: {}", error.message);
+            Error::mql(error.code, message)
         })
     }
 
     fn hop(&self, json: &Json) -> Result<Hop> {
-        let step = object(json, "a step", &["direction", "types"])?;
+        let step = object(json, "a step", &["direction", "types", "where"])?;
         let direction = match step.get("direction").and_then(Json::as_str) {
             Some("out") => Direction::Out,
             Some("in") => Direction::In,
@@ -163,7 +214,17 @@ impl Parser<'_> {
             }
             types.push(id);
         }
-        Ok(Hop { direction, types })
+        let condition = match step.get("where") {
+            None => None,
+            Some(Json::String(text)) => Some(text.clone()),
+            Some(_) => return Err(invalid("`where` is the text of a condition")),
+        };
+        Ok(Hop {
+            direction,
+            types,
+            condition,
+            conditions: None,
+        })
     }
 
     fn relationship_type(&self, name: &str) -> Result<CatalogId> {
@@ -346,6 +407,26 @@ impl Parser<'_> {
         }
         Ok(shown)
     }
+}
+
+fn parameters(json: Option<&Json>) -> Result<Parameters> {
+    let mut given = Parameters::new();
+    let Some(json) = json else {
+        return Ok(given);
+    };
+    let fields = json.as_object();
+    for (name, json) in fields.ok_or_else(|| invalid("`params` is an object"))? {
+        let value = match json.is_null() {
+            true => None,
+            false => Some(value_from_json(json).map_err(|_| {
+                let message =
+                    format!("the value of `${name}` is not a Boolean, string, int, or float");
+                Error::new(Code::InvalidValue, message)
+            })?),
+        };
+        given.insert(name.clone(), value);
+    }
+    Ok(given)
 }
 
 /// The property names of one type in `show`.

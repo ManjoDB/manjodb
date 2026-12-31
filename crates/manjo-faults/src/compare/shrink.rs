@@ -27,6 +27,7 @@ pub fn shrink(history: &Json, time: Duration) -> Option<(Json, Difference)> {
         best.fewer(&|history| Some(steps(history)));
         for step in 0..steps(&mut best.history).len() {
             best.shorter(step);
+            best.without_conditions(step);
             best.fewer(&|history| {
                 steps(history)
                     .get_mut(step)?
@@ -120,6 +121,38 @@ impl Best {
                     given.retain(|name, _| uses(&mql, name));
                 }
                 step["mql"] = Json::from(mql);
+            });
+        }
+    }
+
+    /// Takes away the conditions of a path, and the parameters they used.
+    fn without_conditions(&mut self, step: usize) {
+        fn hops(request: &mut Json) -> Vec<&mut Json> {
+            let Some(request) = request.as_object_mut() else {
+                return Vec::new();
+            };
+            let of_kind = request
+                .iter_mut()
+                .filter(|(name, _)| ["steps", "finish"].contains(&name.as_str()));
+            let hops = of_kind.flat_map(|(_, hops)| match hops {
+                Json::Array(all) => all.iter_mut().collect(),
+                one => vec![one],
+            });
+            hops.collect()
+        }
+        for hop in 0..hops(&mut steps(&mut self.history)[step]["request"]).len() {
+            self.attempt(|history| {
+                let request = &mut steps(history)[step]["request"];
+                let mut texts = String::new();
+                for (n, one) in hops(request).into_iter().enumerate() {
+                    if n == hop {
+                        one.as_object_mut().map(|one| one.remove("where"));
+                    }
+                    texts += one["where"].as_str().unwrap_or_default();
+                }
+                if let Some(given) = request["params"].as_object_mut() {
+                    given.retain(|name, _| uses(&texts, name));
+                }
             });
         }
     }

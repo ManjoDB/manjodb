@@ -116,8 +116,11 @@ These two come right after T15. The experiment itself has its own plan (plan §2
     - On the small sets the answers have up to 9,485 rows, and a tool for agents shows about 700 at most, with exact totals. So D2-05, D2-08, and D2-09 to D2-12 have no input there that is answered in full. The first condition asked for all of them. The owner decided on 2026-12-31 that cutting such answers is fine, as long as the tools say so.
   - **Random calls:** 10,000, and not one stored byte changed.
   - **An agent host:** Claude Code listed and called all five tools in the first runs of the [agent experiment](../research/agent-experiment.md) §8. Two test clients do the same, one with the current protocol and one with an older one.
-- [ ] **T24. RFC-0010: conditions on the edges of a path.** Added on 2026-12-31, after the first look of the experiment. [RFC-0010](0010-edge-conditions.md) is proposed and waits for the owner.
+- [x] **T24. RFC-0010: conditions on the edges of a path.** *Done 2026-12-31.* Added after the first look of the experiment. [RFC-0010](0010-edge-conditions.md) was accepted the same day.
   - *Done when* the cases of the RFC pass in `manjo-ref` and in the engine; conditions are in the random comparison (T13), and a fault planted in them is found; D1-10 is right with `reach`; and S10 takes one call.
+  - **All of that holds.** There are 41 new cases, and two planted faults. With them, `tools/plant-faults.mjs` has 26 faults and finds each; 19 shrink to at most 5 steps, and the longest to 16.
+  - **Three faults were missed on the way,** two of them old ones that had been found partly by luck. The generator now aims at their cases: steps with all types that fit, declaring a property that objects have already, and a property that all types of a step share.
+  - **The texts of the tools** were shortened at the same time (T23), because agents read them with every request.
 
 ### Wave 4f: retry safety
 
@@ -173,7 +176,7 @@ flowchart LR
   T12 --> T20
   T13 --> T21
   T14 --> T21
-  T15 --> T22 --> T23
+  T15 --> T22 --> T23 --> T24
   T15 --> T20
   T19 --> T20 --> T21
 ```

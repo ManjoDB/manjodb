@@ -2,13 +2,14 @@
 // comparison (crates/manjo-faults/tests/compare.rs) finds it, and how small the
 // history gets. A comparison that finds nothing proves nothing until this has run.
 //
-//   node tools/plant-faults.mjs [folder] [name-of-a-fault]
+//   node tools/plant-faults.mjs [folder] [name-of-a-fault | 1/2 | 2/2]
 //
-// It takes about half a minute for each fault.
+// It takes about half a minute for each fault. `1/2` does every second one, so that
+// two runs with a folder each share the work.
 
 import { spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const READ = 'crates/manjo-engine/src/read.rs';
@@ -43,6 +44,8 @@ export const FAULTS = [
   ['takes the later of two shortest paths', PATHS, 'next.min().and_then(', 'next.max().and_then('],
   ['prefers `finish` to a step at the same depth', PATHS, 'target[0].or(target[1])', 'target[1].or(target[0])'],
   ['calls a search complete that was stopped', PATHS, 'self.complete = open.is_empty();', 'self.complete = true;'],
+  ['takes an edge whose condition is unknown', PATHS, 'Ok(scope.truth(&condition.expr)?.is_true())', 'Ok(scope.truth(&condition.expr)? != manjo_core::Truth::False)'],
+  ['tests an edge by the condition for another type', PATHS, 'self.passes(request, begin + n, edge)?', 'self.passes(request, begin, edge)?'],
   ['finds a node by words of two lines', FIND, 'for line in value.lines() {', 'for line in [value.as_str()] {'],
   ['takes a longer name for a better match', FIND, 'let length = line.chars().count();', 'let length = usize::MAX - line.chars().count();'],
   ['keeps the values of a dropped property', MIGRATE, 'properties.remove(&dropped);', 'let _ = (&properties, &dropped);'],
@@ -58,7 +61,9 @@ function loosely(text) {
 
 function main() {
   const root = fileURLToPath(new URL('..', import.meta.url));
-  const [folder = join(root, 'target', 'planted'), only] = process.argv.slice(2);
+  const [given = join(root, 'target', 'planted'), only] = process.argv.slice(2);
+  // The comparison runs in the copy, where a relative folder would be another one.
+  const folder = resolve(given);
   const copy = join(folder, 'src');
   rmSync(copy, { recursive: true, force: true });
   mkdirSync(copy, { recursive: true });
@@ -83,7 +88,8 @@ function main() {
   const clean = crash(...short, '--folder', join(folder, 'clean'));
   if (clean.status !== 0) throw new Error(`the engine fails without a fault; see ${join(folder, 'clean')}\n${clean.stderr}`);
   let [found, small] = [0, 0];
-  const faults = FAULTS.filter(([name]) => !only || name === only);
+  const [, part, parts] = only?.match(/^(\d)\/(\d)$/) ?? [];
+  const faults = FAULTS.filter(([name], n) => !only || name === only || (parts && n % parts === part - 1));
   for (const [name, file, from, to] of faults) {
     const path = join(copy, file);
     const before = readFileSync(path, 'utf8');

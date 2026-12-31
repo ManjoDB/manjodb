@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "nodeTypes": {
+    "Service": {"properties": {"key": {"kind": "string", "unique": true}}},
+    "Team": {"properties": {"key": {"kind": "string", "unique": true}}}
+  },
+  "relationshipTypes": {
+    "DEPENDS_ON": {
+      "endpoints": [{"from": "Service", "to": "Service"}],
+      "properties": {
+        "environment": {"kind": "string", "optional": true},
+        "confidence": {"kind": "float", "optional": true}
+      }
+    },
+    "LINKS": {"endpoints": [{"from": "Service", "to": "Service"}], "undeclared": "allow"},
+    "OWNS": {
+      "endpoints": [{"from": "Team", "to": "Service"}],
+      "properties": {"since": {"kind": "int", "optional": true}}
+    }
+  }
+}

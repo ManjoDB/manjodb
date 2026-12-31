@@ -1,0 +1,18 @@
+{"next_node_id": 7, "next_edge_id": 12}
+{"node": "1", "type": "Service", "properties": {"key": "identity"}}
+{"node": "2", "type": "Service", "properties": {"key": "billing"}}
+{"node": "3", "type": "Service", "properties": {"key": "checkout"}}
+{"node": "4", "type": "Service", "properties": {"key": "portal"}}
+{"node": "5", "type": "Team", "properties": {"key": "core"}}
+{"node": "6", "type": "Team", "properties": {"key": "shop"}}
+{"edge": "1", "type": "DEPENDS_ON", "from": "3", "to": "1", "properties": {"environment": "staging"}}
+{"edge": "2", "type": "DEPENDS_ON", "from": "2", "to": "1", "properties": {"environment": "prod", "confidence": {"$float": "0.9"}}}
+{"edge": "3", "type": "DEPENDS_ON", "from": "3", "to": "2", "properties": {"environment": "prod"}}
+{"edge": "4", "type": "DEPENDS_ON", "from": "4", "to": "3"}
+{"edge": "5", "type": "DEPENDS_ON", "from": "2", "to": "1", "properties": {"environment": "staging"}}
+{"edge": "6", "type": "OWNS", "from": "5", "to": "2", "properties": {"since": 2020}}
+{"edge": "7", "type": "OWNS", "from": "5", "to": "2", "properties": {"since": 2026}}
+{"edge": "8", "type": "OWNS", "from": "6", "to": "3"}
+{"edge": "9", "type": "OWNS", "from": "5", "to": "1", "properties": {"since": 2021}}
+{"edge": "10", "type": "LINKS", "from": "1", "to": "4", "properties": {"label": "x"}}
+{"edge": "11", "type": "LINKS", "from": "4", "to": "2", "properties": {"label": 5}}

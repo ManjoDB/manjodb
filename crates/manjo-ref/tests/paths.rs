@@ -24,6 +24,10 @@ fn fixture(name: &str) -> Database {
             include_str!("../../../spec/corpus/reference/schema.json"),
             include_str!("../../../spec/corpus/reference/data.jsonl"),
         ),
+        "conditions" => database(
+            include_str!("../../../spec/corpus/conditions/schema.json"),
+            include_str!("../../../spec/corpus/conditions/data.jsonl"),
+        ),
         other => panic!("no fixture {other}"),
     }
 }

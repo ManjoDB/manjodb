@@ -21,12 +21,7 @@ const FACTS = {
 const HINTS = {
   manjodb: {
     services: `DEPENDS_ON goes from the consumer to the service that it needs. So what is affected by X is found against the direction: \`reach\` with {"direction": "in", "types": ["DEPENDS_ON"]}. What X needs is found with "out".
-To count only some records on the way, \`reach\` does not help. Ask with \`run_read_query\` for one hop at a time:
-find x: Service
-where x.key = "some-key"
-follow x through d: DEPENDS_ON from c: Service
-where d.environment = "prod"
-show distinct c.key
+To count only some records on the way, give the step a condition: {"direction": "in", "types": ["DEPENDS_ON"], "where": "e.environment = \\"prod\\""}.
 Times are in milliseconds since 1970, UTC.`,
     lineage: `READS and WRITES go from the job to the dataset, USES from the dashboard to the dataset, and EXECUTES from the run to the job.
 Downstream of a dataset: \`reach\` with the steps {"direction": "in", "types": ["READS"]} and {"direction": "out", "types": ["WRITES"]}. With "finish": {"direction": "in", "types": ["USES"]} it finds the dashboards too, and "ends_at": ["finish"] gives only them. One stage is two hops, so use a large max_depth, such as 30.
@@ -42,14 +37,8 @@ Times are in milliseconds since 1970, UTC.`,
     services: `In graph_edges, DEPENDS_ON goes from the consumer to the service that it needs. So what is affected by X is found against the direction:
 SELECT * FROM reach('Service', 'some-key', ARRAY['in:DEPENDS_ON'], 30);
 What X needs is found with 'out:DEPENDS_ON'.
-To count only some records on the way, write the recursion yourself. UNION, not UNION ALL, stops at cycles:
-WITH RECURSIVE affected(id) AS (
-  SELECT id FROM services WHERE key = 'some-key'
-  UNION
-  SELECT d.consumer_id FROM affected a JOIN service_dependencies d ON d.dependency_id = a.id
-  WHERE d.environment = 'prod'
-)
-SELECT s.key FROM affected JOIN services s USING (id) WHERE s.key <> 'some-key';`,
+To count only some records on the way:
+SELECT * FROM reach('Service', 'some-key', ARRAY['in:DEPENDS_ON'], 30, edge_has => '{"environment": "prod"}');`,
     lineage: `In graph_edges, READS and WRITES go from the job to the dataset, USES from the dashboard to the dataset, and EXECUTES from the run to the job.
 Everything downstream of a dataset, with the dashboards:
 SELECT * FROM reach('Dataset', 'some-key', ARRAY['in:READS', 'out:WRITES'], 30, 'in:USES');

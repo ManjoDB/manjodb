@@ -12,7 +12,7 @@ A query in `mql.v0_1` follows a fixed number of edges. Some questions have no fi
 
 Plan §9.7 fixes the simple case, where every hop follows the same edges. This RFC adds **repeating patterns**, such as "from a material to a process that consumes it, then to a material that process produces, and again", and settles what the plan left open.
 
-**Non-goals:** MQL syntax for paths; weighted paths; listing all paths; either-direction hops; general path expressions; conditions on the nodes and edges along a path (§11).
+**Non-goals:** MQL syntax for paths; weighted paths; listing all paths; either-direction hops; general path expressions; conditions on the nodes along a path. Conditions on the edges came later, with [RFC-0010](0010-edge-conditions.md).
 
 No query for the [reference tasks](../research/product-proof/reference-tasks.md) is written here, because that list is not frozen. The example is a different application.
 
@@ -182,7 +182,7 @@ The owner accepted each recommendation.
 
 | Question | Recommendation |
 | --- | --- |
-| Should a step be able to test a property of the edge, such as `environment = "prod"`? | **Not in v0.1.** It brings part of MQL's conditions into a second place. But filtering results afterwards gives wrong answers, so an application that needs it cannot use `reach`. Ask in the interviews (M2.5), and add it if teams need it |
+| Should a step be able to test a property of the edge, such as `environment = "prod"`? | **Not in v0.1.** It brings part of MQL's conditions into a second place. But filtering results afterwards gives wrong answers, so an application that needs it cannot use `reach`. Ask in the interviews (M2.5), and add it if teams need it. *Added on 2026-12-31 by [RFC-0010](0010-edge-conditions.md)* |
 | Is a node once per position right, or is once per node easier to use? | **Once per position.** It is the same for simple paths, and loses nothing for the others |
 | Is `min_depth: 1`, for finding cycles, worth having? | **Yes.** It is a small rule, and a cycle cannot otherwise be found without one request for each neighbor |
 | Should `show` return properties? | **Yes**, for the reason in §6 |

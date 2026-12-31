@@ -7,7 +7,7 @@ use manjo_core::{Comparator, Operand, Truth, Value, compare};
 use manjo_graph::layout::{EdgeRecord, NodeRecord, Properties, PropertyKey};
 use manjo_graph::store::Write;
 use manjo_graph::{Element, Transaction};
-use manjo_mql::ir::{Bound, Constant, Expr, Property, PropertyUse, Term};
+use manjo_mql::ir::{Constant, Expr, Property, PropertyUse, Term, Variable};
 
 /// Where records come from.
 pub(crate) trait Records {
@@ -34,10 +34,23 @@ pub(crate) fn shown(constant: Constant) -> Value {
     }
 }
 
-/// A document, its arguments, and what its variables hold.
+/// One edge that has been read already, for a condition that looks at nothing else.
+pub(crate) struct Alone(pub Rc<EdgeRecord>);
+
+impl Records for Alone {
+    fn node(&self, _: manjo_core::NodeId) -> manjo_graph::Result<Option<Rc<NodeRecord>>> {
+        Ok(None)
+    }
+
+    fn edge(&self, _: manjo_core::EdgeId) -> manjo_graph::Result<Option<Rc<EdgeRecord>>> {
+        Ok(Some(Rc::clone(&self.0)))
+    }
+}
+
+/// The variables of a document, its arguments, and what the variables hold.
 pub(crate) struct Scope<'a, R> {
     pub records: &'a R,
-    pub bound: &'a Bound,
+    pub variables: &'a [Variable],
     pub arguments: &'a [Constant],
     pub slots: &'a [Option<Element>],
 }
@@ -65,7 +78,7 @@ impl<R: Records> Scope<'_, R> {
             (Property::Id, Element::Node(id)) => Some(Constant::Node(id)),
             (Property::Id, Element::Edge(id)) => Some(Constant::Edge(id)),
             (Property::Type, _) => {
-                let name = self.bound.variables[used.slot].type_name.clone();
+                let name = self.variables[used.slot].type_name.clone();
                 Some(Constant::Value(Value::String(name)))
             }
             (Property::From, Element::Edge(id)) => {

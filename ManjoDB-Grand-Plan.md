@@ -1039,7 +1039,7 @@ Every optimization is checked against the reference evaluator, in randomized dif
 
 Paths are typed protocol operations (§13.3), not MQL syntax, until a path-clause RFC exists.
 
-[RFC-0007](rfcs/0007-paths.md) defines both operations; this is a summary.
+[RFC-0007](rfcs/0007-paths.md) and [RFC-0010](rfcs/0010-edge-conditions.md) define both operations; this is a summary.
 
 **`reach`**
 
@@ -1055,7 +1055,8 @@ Paths are typed protocol operations (§13.3), not MQL syntax, until a path-claus
 
 **Rules for both operations.**
 
-- A list of several steps follows a pattern, such as `in READS`, then `out WRITES`, which lineage needs (Appendix D2). Regular path expressions in general, and conditions on the edges of a path, stay **[v0.2+]**.
+- A list of several steps follows a pattern, such as `in READS`, then `out WRITES`, which lineage needs (Appendix D2). Regular path expressions in general, and conditions on the nodes of a path, stay **[v0.2+]**.
+- A step can have a condition on the edge it takes, written as in MQL, such as `e.environment = "prod"`. An edge that fails it counts as absent (RFC-0010; moved here from v0.2 on 2026-12-31).
 - A step that the schema can never match is an error, so that a reversed direction does not look like an empty answer.
 - Exceeding any budget is an error. It is never a truncated list or a false `no_path`.
 - Both operations run on one read snapshot and return its identifier.

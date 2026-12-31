@@ -16,21 +16,21 @@ node bench/tasks/check.mjs small --release
 
 CI runs the adversarial set. The PostgreSQL version is not written.
 
-## Result so far (2026-12-24)
+## Result so far (2026-12-24, D1-10 updated 2026-12-31)
 
 **Provisional: gate P1 is not decided.** It also needs the PostgreSQL version to agree.
 
 | | Tasks right on both sets |
 | --- | --- |
-| With larger budgets | **26 of 27** (needs 25) |
-| With the evaluator's default budgets | **22 of 27** |
+| With larger budgets | **27 of 27** (needs 25) |
+| With the evaluator's default budgets | **23 of 27** |
 
-- **D1-10 fails.** `reach` cannot test a property of an edge, so the task asks for chains of 1, 2, … 6 `prod` records. That is right on the adversarial set. On the small one, the number of chains explodes: 5 of 8 inputs are refused by default, and 4 even with 20 times the budget.
+- **D1-10 failed until 2026-12-31**, and the result was 26 and 22 of 27. `reach` could not test a property of an edge, so the task asked for chains of 1, 2, … 6 `prod` records, and on the small set the number of chains exploded. [RFC-0010](../../rfcs/0010-edge-conditions.md) added such conditions, partly because of this failure. Whoever judges gate P1 should know that.
 - **D1-14, D1-15, and D2-11 are refused by default** because they pass 10,000 intermediate records. The in-memory evaluator holds every record before it filters. An engine that filters as it reads might not hit this limit; that is not shown.
 - **D2-12 is refused by default** because it examines more than 100,000 edges, which any engine would have to do with this query.
 - **At medium scale, expect more refusals.** Tasks over a whole type (D1-14, D2-09 to D2-12) and searches from a hub would pass 100,000 edges there. The frozen rules do not say which budgets apply.
 
-**11 of the 26 need client work:** removing duplicates (D1-04, D1-15, D2-02, D2-09, D2-12), subtracting (D1-05, D2-10, D2-11), counting (D1-09), picking the latest (D2-07), grouping (D2-09), and filtering by type (D2-08). Three fetch a whole type (D2-09 to D2-11). `show distinct` would remove most duplicates, but it has no further pages after 1,000 rows.
+**11 of the 27 need client work:** removing duplicates (D1-04, D1-15, D2-02, D2-09, D2-12), subtracting (D1-05, D2-10, D2-11), counting (D1-09), picking the latest (D2-07), grouping (D2-09), and filtering by type (D2-08). Three fetch a whole type (D2-09 to D2-11). `show distinct` would remove most duplicates, but it has no further pages after 1,000 rows.
 
 ## How the questions were read
 

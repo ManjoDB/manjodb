@@ -2,7 +2,8 @@
 //!
 //! The search goes one hop at a time and keeps what it finds in the order found.
 //! With edges visited by ascending ID, the first path to anything is also the
-//! shortest whose edge IDs come first, which is how the RFC defines a witness.
+//! shortest whose edge IDs come first, which is how the RFC defines a witness. An edge
+//! that fails the condition of its step (RFC-0010) is passed over, as if it were gone.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -10,11 +11,13 @@ use std::fmt;
 use manjo_core::{
     CatalogId, EdgeId, Kind, NodeId, Property, Value, value_from_json, value_to_json,
 };
-use manjo_mql::{Code, Diagnostic, Span};
+use manjo_mql::ir::{Conditions, Constant};
+use manjo_mql::{Code, Diagnostic, Span, conditions};
 use serde_json::{Map, Value as Json, json};
 
-use crate::database::{Database, End, Properties};
+use crate::database::{Database, Element, End, Properties};
 use crate::page::Limits;
+use crate::read::Query;
 
 const STEPS: usize = 8;
 const TYPES: usize = 16;
@@ -87,6 +90,10 @@ impl Position {
 struct Step {
     end: End,
     types: Vec<CatalogId>,
+    /// What an edge has to pass, as text.
+    test: Option<String>,
+    /// The place of the condition for each type, if there is a test.
+    conditions: Vec<usize>,
 }
 
 /// The parts both operations share.
@@ -98,6 +105,8 @@ struct Request {
     ends_at: Option<BTreeSet<Position>>,
     max_depth: usize,
     show: Show,
+    conditions: Conditions,
+    arguments: Vec<Constant>,
 }
 
 /// Property names, by node type and by relationship type.
@@ -276,7 +285,9 @@ impl Database {
             for at in level {
                 let node = search.found[at].node;
                 for &(step, position) in &hops {
-                    for (edge, neighbor) in self.hop(node, step, limits, &mut search.examined)? {
+                    for (edge, neighbor) in
+                        self.hop(node, request, step, limits, &mut search.examined)?
+                    {
                         if !seen.insert((neighbor, position)) {
                             continue;
                         }
@@ -308,12 +319,13 @@ impl Database {
     fn hop(
         &self,
         node: NodeId,
+        request: &Request,
         step: &Step,
         limits: &Limits,
         examined: &mut u64,
     ) -> Result<BTreeMap<EdgeId, NodeId>> {
         let mut hops = BTreeMap::new();
-        for type_id in &step.types {
+        for (n, type_id) in step.types.iter().enumerate() {
             for (edge, neighbor) in self.data.neighbors(node, step.end, *type_id) {
                 limits.in_time(Span::default())?;
                 *examined += 1;
@@ -322,7 +334,20 @@ impl Database {
                     let message = format!("more than {most} edges examined; narrow the request");
                     return Err(fail(Code::BudgetExceeded, message));
                 }
-                hops.insert(edge, neighbor);
+                let passes = step.conditions.get(n).is_none_or(|at| {
+                    let condition = &request.conditions.all[*at];
+                    let query = Query {
+                        data: &self.data,
+                        variables: std::slice::from_ref(&condition.edge),
+                        parameters: &request.conditions.parameters,
+                        arguments: &request.arguments,
+                    };
+                    let record = vec![Some(Element::Edge(edge))];
+                    query.truth(&record, &condition.expr).is_true()
+                });
+                if passes {
+                    hops.insert(edge, neighbor);
+                }
             }
         }
         Ok(hops)
@@ -387,8 +412,8 @@ impl Database {
 
     fn request(&self, fields: &Map<String, Json>) -> Result<Request> {
         let steps = list(fields.get("steps"), "steps", STEPS)?;
-        let steps: Vec<Step> = steps.iter().map(|s| self.step(s)).collect::<Result<_>>()?;
-        let finish = fields.get("finish").map(|s| self.step(s)).transpose()?;
+        let mut steps: Vec<Step> = steps.iter().map(|s| self.step(s)).collect::<Result<_>>()?;
+        let mut finish = fields.get("finish").map(|s| self.step(s)).transpose()?;
         let ends_at = match fields.get("ends_at") {
             None => None,
             Some(json) => {
@@ -414,6 +439,8 @@ impl Database {
             .and_then(|depth| usize::try_from(depth).ok())
             .ok_or_else(|| invalid("`max_depth` is required"))?;
         let show = self.show(fields.get("show"))?;
+        let conditions = self.conditions(&mut steps, finish.as_mut())?;
+        let arguments = conditions.arguments(&params(fields.get("params"))?)?;
         let start = fields
             .get("start")
             .ok_or_else(|| invalid("`start` is required"))?;
@@ -426,12 +453,39 @@ impl Database {
             ends_at,
             max_depth,
             show,
+            conditions,
+            arguments,
+        })
+    }
+
+    /// Reads the condition of each step, once for each of its types, because a name can
+    /// stand for another property there.
+    fn conditions(&self, steps: &mut [Step], finish: Option<&mut Step>) -> Result<Conditions> {
+        let mut tests = Vec::new();
+        let mut places = Vec::new();
+        let named = steps
+            .iter_mut()
+            .zip(1..)
+            .map(|(step, n)| (step, format!("step {n}")));
+        let finish = finish.map(|step| (step, "`finish`".to_owned()));
+        for (step, name) in named.chain(finish) {
+            let Some(test) = &step.test else { continue };
+            for id in &step.types {
+                let of = self.catalog.relationship_type_name(*id).unwrap_or_default();
+                step.conditions.push(tests.len());
+                tests.push((test.as_str(), of));
+                places.push(name.clone());
+            }
+        }
+        conditions(&tests, &self.catalog).map_err(|(at, error)| {
+            let message = format!("the condition of {}: {}", places[at], error.message);
+            fail(error.code, message)
         })
     }
 
     fn step(&self, json: &Json) -> Result<Step> {
         let step = object(json, "a step")?;
-        known(step, &["direction", "types"])?;
+        known(step, &["direction", "types", "where"])?;
         let end = match step.get("direction").and_then(Json::as_str) {
             Some("out") => End::Source,
             Some("in") => End::Destination,
@@ -448,7 +502,17 @@ impl Database {
             }
             types.push(id);
         }
-        Ok(Step { end, types })
+        let test = match step.get("where") {
+            None => None,
+            Some(Json::String(test)) => Some(test.clone()),
+            Some(_) => return Err(invalid("the `where` of a step is a text")),
+        };
+        Ok(Step {
+            end,
+            types,
+            test,
+            conditions: Vec::new(),
+        })
     }
 
     fn relationship_type(&self, name: &str) -> Result<CatalogId> {
@@ -676,8 +740,35 @@ pub(crate) fn known(object: &Map<String, Json>, keys: &[&str]) -> Result {
 
 /// Refuses fields that neither operation has, or only the other one.
 fn only(fields: &Map<String, Json>, own: &[&str]) -> Result {
-    let shared = ["start", "steps", "finish", "ends_at", "max_depth", "show"];
+    let shared = [
+        "start",
+        "steps",
+        "finish",
+        "ends_at",
+        "max_depth",
+        "show",
+        "params",
+    ];
     known(fields, &[&shared, own].concat())
+}
+
+/// The values of parameters. `None` is a `null`.
+fn params(json: Option<&Json>) -> Result<BTreeMap<String, Option<Value>>> {
+    let Some(json) = json else {
+        return Ok(BTreeMap::new());
+    };
+    let given = object(json, "`params`")?.iter().map(|(name, json)| {
+        let value = match json {
+            Json::Null => None,
+            json => Some(value_from_json(json).map_err(|_| PathError {
+                code: "P0002",
+                name: "invalid_value",
+                message: format!("`${name}` is not a Boolean, string, int, or float"),
+            })?),
+        };
+        Ok((name.clone(), value))
+    });
+    given.collect()
 }
 
 /// A list of 1 to `most` items.

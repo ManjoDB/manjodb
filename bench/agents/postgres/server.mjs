@@ -41,13 +41,13 @@ const TOOLS = [
 
 Two functions follow edges of any kind, over the views graph_nodes and graph_edges:
 
-reach(start_type, start_key, steps, max_depth, finish) gives every node that can be reached from one node, directly or indirectly, with the smallest number of hops (id, type, key, name, depth). Use it for questions such as "what is affected if X fails?":
+reach(start_type, start_key, steps, max_depth, finish, edge_has) gives every node that can be reached from one node, directly or indirectly, with the smallest number of hops (id, type, key, name, depth). Use it for questions such as "what is affected if X fails?":
 SELECT * FROM reach('Service', 'billing', ARRAY['in:DEPENDS_ON'], 30);
 
-shortest_path(start_type, start_key, target_type, target_key, steps, max_depth, finish) gives one shortest way, one row for each node on it (hop, type, key, name, edge_type, edge_id), or no rows.
+shortest_path(start_type, start_key, target_type, target_key, steps, max_depth, finish, edge_has) gives one shortest way, one row for each node on it (hop, type, key, name, edge_type, edge_id), or no rows.
 
 - A step is a direction and one or more edge types: 'in:READS' or 'out:USES,READS'. \`out\` goes the way an edge points, and \`in\` against it. The steps repeat in order until max_depth. If the way alternates, give one step for each. \`finish\` can be left out: it is one more step that can end a way after any number of whole rounds.
-- Both can be joined and filtered like tables. They cannot test properties of the edges on the way. For that, write WITH RECURSIVE, with UNION so that cycles end.
+- Both can be joined and filtered like tables. With edge_has => '{"environment": "prod"}' only edges with these values count. For other conditions on the way, write WITH RECURSIVE, with UNION so that cycles end.
 - At most ${ROWS} rows come back. If \`has_more\` is true, there are more: count them, or narrow the query.`,
     inputSchema: { type: 'object', properties: { sql: { type: 'string', description: 'The query' } }, required: ['sql'], additionalProperties: false },
     outputSchema: { type: 'object', properties: { rows: { type: 'array', items: { type: 'object' } }, has_more: { type: 'boolean' }, hint: { type: 'string' } }, required: ['rows', 'has_more'] },

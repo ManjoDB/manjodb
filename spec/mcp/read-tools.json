@@ -75,7 +75,7 @@
     {
       "name": "reach",
       "title": "Find everything that is reached",
-      "description": "Finds every node that can be reached from one node, directly or indirectly, nearest first, with the number of hops. For questions such as \"what is affected if X fails?\" or \"what does X need, at any distance?\".\n\nWhat depends on the service `billing`, if edges point from the consumer to what it needs:\n{\"start\": {\"type\": \"Service\", \"key\": \"key\", \"value\": \"billing\"}, \"steps\": [{\"direction\": \"in\", \"types\": [\"DEPENDS_ON\"]}], \"max_depth\": 6}\n\n- `start` is a type with a unique property (`key` is its name) and its value, or {\"id\": \"12\"}.\n- `steps` repeat in order until `max_depth` hops, at most 32. `out` goes the way an edge points, and `in` against it. If the way alternates, such as from a dataset to a job that reads it and on to a dataset that the job writes, give one step for each.\n- `finish` is one more step that can end a way after any number of whole rounds, such as from a dataset to the dashboards that use it.\n- `ends_at` says which steps count as results: their numbers from 1, and \"finish\". All, if left out.\n- `show` names the properties to give: {\"nodes\": {\"Service\": [\"name\"]}, \"edges\": {}}. The unique ones of nodes, if left out.\n- It cannot test properties of the edges on the way.\n- `total` and `total_by_type` count all results, even if fewer are shown. `complete: false` means that a longer way could reach more.",
+      "description": "Finds every node that can be reached from one node, directly or indirectly, nearest first, with the number of hops. For questions such as \"what is affected if X fails?\" or \"what does X need, at any distance?\".\n\nWhat depends on the service `billing`, if edges point from the consumer to what it needs:\n{\"start\": {\"type\": \"Service\", \"key\": \"key\", \"value\": \"billing\"}, \"steps\": [{\"direction\": \"in\", \"types\": [\"DEPENDS_ON\"]}], \"max_depth\": 6}\n\n- `start` is a type with a unique property (`key` is its name) and its value, or {\"id\": \"12\"}.\n- `steps` repeat in order until `max_depth` hops, at most 32. `out` goes the way an edge points, and `in` against it. If the way alternates, such as from a dataset to a job that reads it and on to a dataset that the job writes, give one step for each.\n- `finish` is one more step that can end a way after any number of whole rounds, such as from a dataset to the dashboards that use it.\n- `ends_at` says which steps count as results: their numbers from 1, and \"finish\". All, if left out.\n- `show` names the properties to give: {\"nodes\": {\"Service\": [\"name\"]}, \"edges\": {}}. The unique ones of nodes, if left out.\n- `where` in a step or in `finish` lets only edges pass that fit a condition, written as in MQL, with `e` for the edge: {\"direction\": \"in\", \"types\": [\"DEPENDS_ON\"], \"where\": \"e.environment = \\\"prod\\\"\"}. Values can also come from `params`: \"e.environment = $env\".\n- `total` and `total_by_type` count all results, even if fewer are shown. `complete: false` means that a longer way could reach more.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -84,7 +84,7 @@
             "type": "array",
             "items": {
               "type": "object",
-              "properties": {"direction": {"enum": ["in", "out"]}, "types": {"type": "array", "items": {"type": "string"}}},
+              "properties": {"direction": {"enum": ["in", "out"]}, "types": {"type": "array", "items": {"type": "string"}}, "where": {"type": "string"}},
               "required": ["direction", "types"]
             }
           },
@@ -93,7 +93,8 @@
           "max_depth": {"type": "integer"},
           "limit": {"type": "integer", "description": "The most results to show, at most 1000. 100 if left out"},
           "with_paths": {"type": "boolean", "description": "Also give one shortest way to each result"},
-          "show": {"type": "object"}
+          "show": {"type": "object"},
+          "params": {"type": "object"}
         },
         "required": ["start", "steps", "max_depth"],
         "additionalProperties": false
@@ -126,7 +127,8 @@
           "ends_at": {"type": "array"},
           "max_depth": {"type": "integer"},
           "min_depth": {"type": "integer"},
-          "show": {"type": "object"}
+          "show": {"type": "object"},
+          "params": {"type": "object"}
         },
         "required": ["start", "target", "steps", "max_depth"],
         "additionalProperties": false
@@ -138,7 +140,8 @@
           "path": {"type": ["object", "null"]},
           "position": {"type": ["integer", "string", "null"]},
           "complete": {"type": "boolean"},
-          "objects": {"type": "object"}
+          "objects": {"type": "object"},
+          "hint": {"type": "string"}
         },
         "required": ["outcome", "path"]
       }

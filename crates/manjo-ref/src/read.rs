@@ -5,7 +5,9 @@ use std::collections::BTreeMap;
 
 use manjo_core::{Comparator, Operand, Truth, Value, compare, encode_value};
 use manjo_mql::ast::Direction;
-use manjo_mql::ir::{Bound, Constant, Expr, Op, Property, PropertyUse, ReadPlan, Statement, Term};
+use manjo_mql::ir::{
+    Constant, Expr, Op, Parameter, Property, PropertyUse, ReadPlan, Statement, Term, Variable,
+};
 use manjo_mql::{Code, Diagnostic, Span, compile, fingerprint};
 use sha2::{Digest, Sha256};
 
@@ -49,7 +51,8 @@ impl Database {
         };
         let query = Query {
             data: &self.data,
-            bound: &bound,
+            variables: &bound.variables,
+            parameters: &bound.parameters,
             arguments: &arguments,
         };
         query.run(self, source, plan, limits)
@@ -59,7 +62,8 @@ impl Database {
 /// The data and the document that records are read with.
 pub(crate) struct Query<'a> {
     pub data: &'a Data,
-    pub bound: &'a Bound,
+    pub variables: &'a [Variable],
+    pub parameters: &'a [Parameter],
     pub arguments: &'a [Constant],
 }
 
@@ -137,7 +141,7 @@ impl Query<'_> {
     /// Starting nodes come in ID order and each expansion in edge ID order, so
     /// no sorting is needed.
     fn records(&self, plan: &ReadPlan, limits: Limits) -> Result<(Vec<Record>, u64), Diagnostic> {
-        let variables = &self.bound.variables;
+        let variables = &self.variables;
         let too_many = |span| {
             let message = format!("more than {} records; narrow the query", limits.records);
             error(Code::BudgetExceeded, span, message)
@@ -219,7 +223,7 @@ impl Query<'_> {
         match (&used.property, element) {
             (Property::Id, Element::Node(id)) => Some(Constant::Node(id)),
             (Property::Id, Element::Edge(id)) => Some(Constant::Edge(id)),
-            (Property::Type, _) => Some(text(&self.bound.variables[used.slot].type_name)),
+            (Property::Type, _) => Some(text(&self.variables[used.slot].type_name)),
             (Property::From, Element::Edge(id)) => {
                 Some(Constant::Node(self.data.edges.get(&id)?.from))
             }
@@ -265,8 +269,7 @@ impl Query<'_> {
     /// query, and the other parameters.
     fn identity(&self, database: &Database, source: &str, plan: &ReadPlan) -> Vec<u8> {
         let mut hasher = Sha256::new();
-        for (index, (parameter, argument)) in
-            self.bound.parameters.iter().zip(self.arguments).enumerate()
+        for (index, (parameter, argument)) in self.parameters.iter().zip(self.arguments).enumerate()
         {
             if Some(index) == plan.after {
                 continue;
@@ -308,11 +311,7 @@ impl Query<'_> {
     ) -> Result<Vec<u64>, Diagnostic> {
         let invalid = || {
             let message = "this cursor is not for this query, these parameters, or this database";
-            error(
-                Code::InvalidCursor,
-                self.bound.parameters[index].span,
-                message,
-            )
+            error(Code::InvalidCursor, self.parameters[index].span, message)
         };
         let Constant::Value(Value::String(text)) = &self.arguments[index] else {
             return Err(invalid());
