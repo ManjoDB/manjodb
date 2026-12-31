@@ -181,6 +181,7 @@ These two come right after T15. The experiment itself has its own plan (plan §2
   - `--format json` replaces `--json`, and gives errors as in RFC-0005 §4. The exit codes come from the categories in `spec/errors.json`, so a new error cannot be left without one. Codes 4, 6, and 10 cannot come up in a command yet, and are tested by themselves.
   - The script is [`bench/tasks/commands.test.mjs`](../bench/tasks/commands.test.mjs). It asks a sixth of the inputs of D1, 65 commands for each of three databases; the other tests ask all.
 - [ ] **T21. Core done.** I1 to I12 each named with the test that checks it (I12: a list of every way in that can change data). The crash, power-cut, and lifecycle suites on the finished engine. The frozen reference tasks at medium scale, as RFC-0006 §5 asks. Gate S2 to S5 measured again **through MQL**, and quick repair measured, so that the owner can decide about slow restarts (§6). *Done when* a report with raw results is in `research/`, and the owner has accepted it.
+  - **Measured 2026-12-31; it waits for the owner.** The [report](../research/core/report.md) and its raw results are there. No fault in the final code, no wrong answer with 10 million edges, and S2 to S5 pass. S8 fails as in M3, and 44 of 155 questions at that size are refused.
 
 ## 4. Order
 

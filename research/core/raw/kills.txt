@@ -1,0 +1,8 @@
+honest graph: 500 kills, 5365 commits, 84 kills while opening, 334 just after a commit, 0 failures, 40 s
+exit 0
+honest migrations: 500 kills, 5565 commits, 78 kills while opening, 307 just after a commit, 0 failures, 38 s
+exit 0
+honest mql: 500 kills, 4630 commits, 74 kills while opening, 270 just after a commit, 0 failures, 46 s
+exit 0
+honest pruning: 500 kills, 4510 commits, 75 kills while opening, 281 just after a commit, 0 failures, 46 s
+exit 0

@@ -1,0 +1,91 @@
+{
+  "machine": {
+    "debug_build": false,
+    "kernel": "6.18.33.2-microsoft-standard-WSL2",
+    "memory": "7948940 kB",
+    "processor": "13th Gen Intel(R) Core(TM) i5-1335U",
+    "system": "linux",
+    "threads": 12
+  },
+  "series": [
+    {
+      "divided_by": 1,
+      "name": "lookup",
+      "rounds_ns": [
+        {
+          "highest": 2286293,
+          "p50": 572458,
+          "p95": 1478651,
+          "p99": 1906749
+        }
+      ],
+      "samples": 300
+    },
+    {
+      "divided_by": 1,
+      "name": "hop",
+      "rounds_ns": [
+        {
+          "highest": 23383838,
+          "p50": 1675219,
+          "p95": 14305895,
+          "p99": 18048670
+        }
+      ],
+      "samples": 300
+    },
+    {
+      "divided_by": 1,
+      "name": "traverse 10000",
+      "rounds_ns": [
+        {
+          "highest": 700795660,
+          "p50": 396783833,
+          "p95": 700795660,
+          "p99": 700795660
+        }
+      ],
+      "samples": 15
+    },
+    {
+      "divided_by": 1,
+      "name": "reach 10000",
+      "rounds_ns": [
+        {
+          "highest": 2620132028,
+          "p50": 1096988598,
+          "p95": 2620132028,
+          "p99": 2620132028
+        }
+      ],
+      "samples": 15
+    },
+    {
+      "divided_by": 1,
+      "name": "search 10000",
+      "rounds_ns": [
+        {
+          "highest": 4453156,
+          "p50": 3320341,
+          "p95": 4453156,
+          "p99": 4453156
+        }
+      ],
+      "samples": 15
+    },
+    {
+      "divided_by": 1,
+      "name": "traverse 100000",
+      "rounds_ns": [
+        {
+          "highest": 710845309,
+          "p50": 534996364,
+          "p95": 710845309,
+          "p99": 710845309
+        }
+      ],
+      "samples": 15
+    }
+  ],
+  "through": "MQL and path requests, with nothing in memory"
+}

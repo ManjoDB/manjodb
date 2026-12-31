@@ -237,8 +237,11 @@ fn a_restored_copy_can_be_written_like_the_first() {
     Database::restore(place.join("backup"), &copy).unwrap();
     let restored = Database::open(&copy).unwrap();
     let (mut done, mut refused) = (0, 0);
-    for entry in std::fs::read_dir(folder).unwrap() {
-        let path = entry.unwrap().path();
+    // In the same order everywhere, because each one changes what the next one finds.
+    let paths = std::fs::read_dir(folder).unwrap();
+    let mut paths: Vec<PathBuf> = paths.map(|entry| entry.unwrap().path()).collect();
+    paths.sort();
+    for path in paths {
         if path.extension().is_none_or(|e| e != "manjoql") {
             continue;
         }

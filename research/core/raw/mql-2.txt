@@ -1,0 +1,10 @@
+                       samples     p50 µs     p95 µs     p99 µs  rounds apart  gate
+lookup                    5000      11.07      18.26      30.27  1.54 / 2.47   S2: at most 5 ms, passes
+hop                       2000      32.59     169.73     223.65  1.13 / 1.16   S3: at most 10 ms, passes
+traverse 10000             300    6762.82   10043.22   12044.21  1.13 / 1.17   S4: at most 100 ms, passes
+reach 10000                300   68800.76  102621.71  123334.44  1.06 / 1.11   
+search 10000               300    2444.84    4270.51    4844.78  1.13 / 1.59   
+traverse 100000            300   57568.22   87521.78  108856.34  1.11 / 1.21   S5: at most 1000 ms, passes
+write                     1000    1564.35    2546.47    3093.84  1.23 / 1.82   S8: 3.05 times, at most 3, FAILS
+flush                     1000     369.22     615.72    1014.25  1.33 / 1.55   
+{"query":[{"middle_edges":7995,"starts":60},{"middle_edges":62007,"starts":38}],"reach":[{"middle_edges":6736,"starts":60},{"middle_edges":null,"starts":0}]}

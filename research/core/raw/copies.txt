@@ -1,0 +1,16 @@
+unchanged: 1000000 nodes and 10000000 edges, as of commit 2201
+  peak MB 11
+backup verify: 7 s
+restored and checked: 1000000 nodes and 10000000 edges, as of commit 2201
+  peak MB 271
+backup restore: 60 s
+-rw-r--r-- 1 2177 Dec 31 21:00 data.redb
+imported and compared: 1000000 nodes and 10000000 edges, as of commit 2201
+  peak MB 1156
+import --from-export: 982 s
+-rw-r--r-- 1 3544 Dec 31 21:16 data.redb
+Nothing is wrong with what was checked.
+Checked: 10000000 edges, 0 log entries, 1000000 nodes, 0 receipts
+Not checked: against the log, what has not changed since it begins, at commit 2203
+  peak MB 1063
+check --full: 12 s
