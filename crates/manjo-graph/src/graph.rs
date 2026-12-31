@@ -28,7 +28,7 @@ pub use migrate::Limits;
 pub use requests::{Windows, made};
 
 /// The layout this code reads and writes. 0 was a prototype.
-const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 1;
 /// The most an indexed value may take in its ordered form (RFC-0001 §7).
 pub const INDEXED_BYTES: usize = 480;
 
@@ -225,7 +225,7 @@ pub struct Request {
     pub time: i64,
 }
 
-fn meta(name: &str) -> Vec<u8> {
+pub(crate) fn meta(name: &str) -> Vec<u8> {
     Key::Meta(name.to_owned()).encode()
 }
 
@@ -640,6 +640,10 @@ impl<R: Read> Snapshot<R> {
         self.schema.migrations.len()
     }
 
+    pub(crate) fn store(&self) -> &R {
+        &self.read
+    }
+
     /// How often the schema has changed.
     pub fn epoch(&self) -> u64 {
         self.schema.epoch
@@ -659,6 +663,13 @@ impl<R: Read> Snapshot<R> {
         let bytes = sum::get(&self.read, &meta("database_uuid"))?;
         let id = bytes.and_then(|bytes| bytes.as_ref().strip_prefix(EMPTY)?.try_into().ok());
         id.ok_or_else(|| Error::Corrupt("the ID of the database".to_owned()))
+    }
+
+    /// The history its commits belong to. A restore begins a new one.
+    pub fn timeline(&self) -> Result<[u8; 16]> {
+        let bytes = sum::get(&self.read, &meta("timeline_id"))?;
+        let id = bytes.and_then(|bytes| bytes.as_ref().strip_prefix(EMPTY)?.try_into().ok());
+        id.ok_or_else(|| Error::Corrupt("the ID of the timeline".to_owned()))
     }
 
     /// The highest node ID given out so far, or 0. The node may be gone.
@@ -890,8 +901,8 @@ pub struct Transaction<'a, W> {
     epoch: u64,
     limit: usize,
     keeps: Keeps,
-    next_node: u64,
-    next_edge: u64,
+    pub(crate) next_node: u64,
+    pub(crate) next_edge: u64,
     /// The record of each changed object before the first change, by key.
     changed: BTreeMap<Vec<u8>, Option<Vec<u8>>>,
     step: usize,
@@ -1025,7 +1036,7 @@ impl<W: Write> Transaction<'_, W> {
     /// Stores a schema. It must be made from the one before, so that what stays
     /// keeps its ID and what is new gets one never used before. The data must fit
     /// it already.
-    fn set_catalog(&mut self, catalog: Catalog, migrations: Migrations) -> Result {
+    pub(crate) fn set_catalog(&mut self, catalog: Catalog, migrations: Migrations) -> Result {
         debug_assert!(catalog.next_id() >= self.schema.catalog.next_id());
         let (old, new) = (self.schema.catalog.to_parts(), catalog.to_parts());
         let object = |id: CatalogId, part: &Part| {

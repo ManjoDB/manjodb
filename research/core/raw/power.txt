@@ -1,0 +1,8 @@
+redb: 1000 cuts, 2683 commits, 781 cuts with unflushed writes, 129 while opening, 0 failures, 8 s
+graph exit 0
+redb: 1000 cuts, 2451 commits, 773 cuts with unflushed writes, 119 while opening, 0 failures, 6 s
+migrations exit 0
+redb: 1000 cuts, 2601 commits, 796 cuts with unflushed writes, 110 while opening, 0 failures, 19 s
+mql exit 0
+redb: 1000 cuts, 2555 commits, 780 cuts with unflushed writes, 120 while opening, 0 failures, 16 s
+pruning exit 0

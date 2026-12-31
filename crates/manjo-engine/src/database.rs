@@ -19,7 +19,7 @@ use crate::snapshot::Snapshot;
 use crate::transaction::Transaction;
 
 /// The file with the data.
-const DATA: &str = "data.redb";
+pub(crate) const DATA: &str = "data.redb";
 /// The file that is to take its place, until it is complete.
 const REBUILDING: &str = "rebuilding.redb";
 /// The file that says that a program uses the folder.
@@ -121,24 +121,43 @@ pub struct Database {
     pub(crate) queue: Queue,
     pub(crate) flights: Flights,
     pub(crate) options: Options,
-    _lock: Option<Lock>,
+    lock: Option<Lock>,
 }
 
 /// Keeps other programs out of a folder.
 #[derive(Debug)]
-struct Lock(File);
+pub(crate) struct Lock {
+    file: File,
+    folder: PathBuf,
+}
 
 impl Drop for Lock {
     /// On Linux a program that is just being started has a copy of the file for a
     /// moment. Closing ours would leave the folder locked as long.
     fn drop(&mut self) {
-        let _ = self.0.unlock();
+        let _ = self.file.unlock();
     }
 }
 
 impl Database {
     /// Opens the database in this folder, or makes one in a folder that is empty or
     /// not there. After a crash, the first opening reads all of the data.
+    ///
+    /// ```
+    /// # use manjo_engine::{Database, Error};
+    /// # let folder = std::env::temp_dir().join(format!("manjo-example-{}", std::process::id()));
+    /// let db = Database::open(&folder)?;
+    /// db.push(r#"{"format": 1, "nodeTypes": {"Service": {}}}"#, false)?;
+    /// // Nobody else can have it open.
+    /// assert_eq!(Database::open(&folder).unwrap_err().code.name(), "storage_failed");
+    /// drop(db);
+    ///
+    /// let db = Database::open(&folder)?;
+    /// assert!(db.snapshot()?.catalog().node_type("Service").is_some());
+    /// # drop(db);
+    /// # std::fs::remove_dir_all(&folder).unwrap();
+    /// # Ok::<(), Error>(())
+    /// ```
     ///
     /// # Errors
     ///
@@ -155,7 +174,7 @@ impl Database {
     /// As for [`Database::open`].
     pub fn open_with(folder: impl AsRef<Path>, options: Options) -> Result<Self> {
         let folder = folder.as_ref();
-        let lock = prepare(folder).map_err(Error::of_read)?;
+        let lock = prepare(folder, &[]).map_err(Error::of_read)?;
         let store = Redb::open_with(folder.join(DATA), options.cache_bytes);
         let store = store.map_err(|error| Error::from(error).of_read())?;
         Self::new(store, Some(lock), options)
@@ -197,8 +216,13 @@ impl Database {
             queue: Queue::default(),
             flights: Flights::default(),
             options,
-            _lock: lock,
+            lock,
         })
+    }
+
+    /// Where it is, unless it is in memory.
+    pub(crate) fn folder(&self) -> Option<&Path> {
+        self.lock.as_ref().map(|lock| lock.folder.as_path())
     }
 
     /// The state of the last commit. It does not change while it is held.
@@ -214,6 +238,26 @@ impl Database {
 
     /// Reads one state of the database.
     ///
+    /// ```
+    /// # use manjo_engine::{Database, Error, Value};
+    /// # let schema = r#"{"format": 1, "nodeTypes": {"Service": {"properties": {
+    /// #     "name": {"kind": "string", "unique": true}}}},
+    /// #   "relationshipTypes": {"CALLS": {"endpoints": [{"from": "Service", "to": "Service"}]}}}"#;
+    /// # let db = Database::open_in_memory()?;
+    /// # db.push(schema, false)?;
+    /// db.write("write\n  add s: Service\n  set s.name = \"shop\"\nend", &[].into())?;
+    /// let names = db.read(|snapshot| {
+    ///     let mut names = Vec::new();
+    ///     for id in snapshot.nodes("Service")? {
+    ///         let node = snapshot.node(id?)?.expect("it was just listed");
+    ///         names.push(node.properties["name"].clone());
+    ///     }
+    ///     Ok(names)
+    /// })?;
+    /// assert_eq!(names, [Value::String("shop".into())]);
+    /// # Ok::<(), Error>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// The error of `work`, or as for [`Database::snapshot`].
@@ -227,6 +271,26 @@ impl Database {
     ///
     /// Such a write has no receipt. If its outcome is unknown, only the data can
     /// tell.
+    ///
+    /// ```
+    /// # use manjo_engine::{Database, Error, Value};
+    /// # let schema = r#"{"format": 1, "nodeTypes": {"Service": {"properties": {
+    /// #     "name": {"kind": "string", "unique": true}}}},
+    /// #   "relationshipTypes": {"CALLS": {"endpoints": [{"from": "Service", "to": "Service"}]}}}"#;
+    /// # let db = Database::open_in_memory()?;
+    /// # db.push(schema, false)?;
+    /// let (shop, billing) = db.write_tx(|tx| {
+    ///     let shop = tx.add_node("Service", [("name", Value::String("shop".into()))])?;
+    ///     let billing = tx.add_node("Service", [("name", Value::String("billing".into()))])?;
+    ///     tx.add_edge("CALLS", shop, billing, [])?;
+    ///     Ok((shop, billing))
+    /// })?;
+    /// // If the work fails, or breaks a rule of the schema, nothing is kept.
+    /// let failed = db.write_tx(|tx| tx.add_node("Service", [("name", Value::String("shop".into()))]));
+    /// assert_eq!(failed.unwrap_err().code.name(), "unique_violation");
+    /// assert_eq!(db.snapshot()?.nodes("Service")?.count(), 2);
+    /// # Ok::<(), Error>(())
+    /// ```
     ///
     /// # Errors
     ///
@@ -331,7 +395,7 @@ impl Database {
             let message = format!("{} holds no database", folder.display());
             return Err(Error::new(Code::StorageFailed, message).of_read());
         }
-        let _lock = prepare(folder).map_err(Error::of_read)?;
+        let _lock = prepare(folder, &[]).map_err(Error::of_read)?;
         let kept = {
             let damaged = Redb::open_with(&data, REBUILDING_CACHE)
                 .map_err(|error| Error::from(error).of_read())?;
@@ -446,7 +510,7 @@ impl Database {
     }
 }
 
-fn random() -> Result<[u8; 16]> {
+pub(crate) fn random() -> Result<[u8; 16]> {
     let mut bytes = [0; 16];
     getrandom::fill(&mut bytes).map_err(|error| {
         let mut error = Error::new(Code::Internal, format!("no random numbers: {error}"));
@@ -457,7 +521,7 @@ fn random() -> Result<[u8; 16]> {
 }
 
 /// Makes the folder, and keeps other programs out of it.
-fn prepare(folder: &Path) -> Result<Lock> {
+pub(crate) fn prepare(folder: &Path, half: &[&str]) -> Result<Lock> {
     let failed = |message: String| Error::new(Code::StorageFailed, message);
     let shown = folder.display();
     let io = |error: std::io::Error| match error.kind() {
@@ -470,7 +534,7 @@ fn prepare(folder: &Path) -> Result<Lock> {
         let own = [LOCK, "data.redb.lock", "data.redb.new"];
         for entry in std::fs::read_dir(folder).map_err(io)? {
             let name = entry.map_err(io)?.file_name();
-            if !own.iter().any(|own| *own == name) {
+            if !own.iter().chain(half).any(|own| *own == name) {
                 let name = name.display();
                 let message = format!("{shown} is no database, and holds other files, like {name}");
                 return Err(failed(message));
@@ -481,7 +545,10 @@ fn prepare(folder: &Path) -> Result<Lock> {
     let file = file.create(true).truncate(false).write(true);
     let file = file.open(folder.join(LOCK)).map_err(io)?;
     match file.try_lock() {
-        Ok(()) => Ok(Lock(file)),
+        Ok(()) => Ok(Lock {
+            file,
+            folder: folder.to_owned(),
+        }),
         Err(TryLockError::WouldBlock) => Err(failed(format!("another program has {shown} open"))),
         Err(TryLockError::Error(error)) => Err(io(error)),
     }

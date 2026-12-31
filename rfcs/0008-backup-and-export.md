@@ -104,7 +104,7 @@ A restored database has the same database ID. Two copies in use at the same time
 - **Into a new folder only.** While it runs, the file is named `importing.redb`, as in §4.
 - **Through the normal write path,** in chunks of 5,000 objects in the order of the file, each a commit with all checks. The IDs are those of the file, and must rise.
 - **It can go on after an interruption.** What is in the database is then always the beginning of the file, so the counters say where to go on. The folder also holds the hash of the manifest, and another export is refused there. This replaces the chunk IDs of RFC-0004 §7 for this kind of import; those stay for plan §16.2.
-- **At the end** the counters, the epoch, and the migration records are set as in the export, so that the next migration file still fits. Then hashes and counts are compared, and the file gets its name.
+- **At the end** the counters, the epoch, and the migration records are set as in the export, so that the next migration file still fits. The log of the import is removed, because it is not the history of the data. Then the new database is exported once more, to nowhere, and must give the same hashes and counts. Only then the file gets its name.
 - **A wrong line** stops it with the number of the line.
 - It keeps the database ID and gets a new timeline. The counters do not move ahead: an import continues a database that was stopped, and does not go back in time.
 
@@ -164,3 +164,7 @@ The owner accepted each recommendation.
 | RFC-0002 §5.3 | A cursor also matches the timeline |
 | RFC-0004 §7 | The chunk IDs are for imports of plan §16.2 |
 | RFC-0001 §6.1 | What a restore does with `log_floor` and the counters |
+
+## 13. Changes
+
+- **2026-12-31, while building it (T19).** The end of an import compares the new database with the export, and not only the file that was read. That also finds a mistake of the import itself, and bytes that changed between two attempts.

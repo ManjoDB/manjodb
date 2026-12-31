@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { check } from './check.mjs';
+import { loadCompact } from './compact.mjs';
 import { expected, inputs, load } from './expected.mjs';
 import { tasks } from './mql.mjs';
 
@@ -48,3 +49,24 @@ for (const app of ['d1', 'd2']) {
     for (const { task, refused, inputs } of report) assert.ok(refused <= 1 && refused < inputs, `${task}: ${refused} refused`);
   });
 }
+
+test('the compact form of the data gives the same answers', () => {
+  const sorted = (rows) => rows.map((row) => JSON.stringify(row)).sort();
+  for (const app of ['d1', 'd2']) {
+    const [g, compact] = [load(app, 'adversarial'), loadCompact(app, 'adversarial')];
+    assert.deepEqual(compact.edges.get('7'), g.edges.get('7'));
+    assert.equal(compact.edges.get('999999'), undefined);
+    for (const [task, answer] of Object.entries(expected)) {
+      if (!task.startsWith(app.toUpperCase())) continue;
+      for (const input of inputs[task].adversarial) {
+        assert.deepEqual(sorted(answer(compact, input)), sorted(answer(g, input)), `${task} ${JSON.stringify(input)}`);
+      }
+    }
+  }
+  assert.deepEqual(inputs['D1-12'].medium[0], { service: 'svc-0949999', dependency: 'svc-0000000' });
+});
+
+test('every task is right on the engine too', { timeout: 240_000 }, async () => {
+  const report = (await Promise.all(['d1', 'd2'].map((app) => check(app, 'adversarial', { engine: true })))).flat();
+  assert.deepEqual(report.filter((r) => r.wrong.length || r.refused).map((r) => [r.task, r.wrong[0], r.reasons[0]]), []);
+});

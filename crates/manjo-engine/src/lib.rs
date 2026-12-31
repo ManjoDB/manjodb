@@ -22,11 +22,14 @@
 //! Reads see the latest commit when they begin, and nothing after it. Writes take
 //! turns, in the order in which they ask.
 
+mod backup;
 mod database;
 mod error;
 mod explain;
+mod export;
 mod find;
 mod flight;
+mod manifest;
 mod page;
 mod path_request;
 mod paths;
@@ -42,6 +45,7 @@ mod write;
 pub use database::{Clock, Database, Options, Parameters};
 pub use error::{Code, Error, Outcome, Result};
 pub use explain::{Counted, Explanation, Operator, Profile, Profiled};
+pub use manifest::{CopyKind, FileInfo, Manifest};
 pub use manjo_core::{Catalog, EdgeId, Float, NodeId, Value};
 pub use manjo_graph::Element;
 pub use manjo_graph::check::{Depth, Kind, Problem, Report};

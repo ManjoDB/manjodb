@@ -7,6 +7,8 @@
 //! cargo run --release -p manjo-faults --bin crash -- flip [--flips n] [--killed yes] [--verify yes] …
 //! cargo run --release -p manjo-faults --bin crash -- compare [--histories n] [--seconds n] [--steps n] [--jobs n] [--seed n]
 //! cargo run --release -p manjo-faults --bin crash -- replay history.json
+//! cargo run --release -p manjo-faults --bin crash -- copies --what backup|restore|import [--kills n] [--jobs n] [--seed n] [--lazyfs program]
+//! cargo run --release -p manjo-faults --bin crash -- full-copies on-a-small-disk
 //! cargo run --release -p manjo-faults --bin crash -- full --folder on-a-small-disk [--rounds n] [--seed n]
 //! ```
 //!
@@ -24,6 +26,7 @@ use redb::backends::FileBackend;
 use redb::{BackendError, StorageBackend};
 
 pub mod compare;
+pub mod copies;
 pub mod disk;
 pub mod flip;
 pub mod full;

@@ -18,6 +18,9 @@ manjo-lsp.workspace = true
 manjo-core.workspace = true
 serde_json.workspace = true
 
+[dev-dependencies]
+manjo-graph.workspace = true
+
 [package.metadata.nx]
 tags = ["seam:engine", "type:app"]
 # The tests run queries on the files under spec/.

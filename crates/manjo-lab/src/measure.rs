@@ -31,11 +31,11 @@ pub struct Settings {
 /// The times of one operation, in nanoseconds.
 #[derive(Debug)]
 pub(crate) struct Series {
-    name: String,
+    pub name: String,
     /// What each time is divided by, such as the edges of a hub.
-    per: u64,
+    pub per: u64,
     /// One sorted list for each round.
-    rounds: Vec<Vec<u64>>,
+    pub rounds: Vec<Vec<u64>>,
 }
 
 /// The time that this share of the sorted times does not exceed.
@@ -57,7 +57,7 @@ impl Series {
         middle(&self.rounds, share).0 as f64 / self.per as f64
     }
 
-    fn to_json(&self) -> Json {
+    pub fn to_json(&self) -> Json {
         let round = |times: &Vec<u64>| {
             let at = |share| percentile(times, share);
             json!({"p50": at(0.5), "p95": at(0.95), "p99": at(0.99), "highest": at(1.0)})
@@ -373,7 +373,7 @@ fn traverse<R: Read>(
     Ok(())
 }
 
-fn table(series: &[Series]) -> String {
+pub(crate) fn table(series: &[Series]) -> String {
     let find = |name: &str| series.iter().find(|s| s.name == name);
     let mut lines = vec![format!(
         "{:<22}{:>8}{:>11}{:>11}{:>11}  {:<14}{}",
@@ -453,7 +453,7 @@ pub fn compare(first: &Json, second: &Json) -> Result<String> {
 }
 
 /// What is known about this machine. Nothing that names it or its owner.
-fn machine() -> Json {
+pub(crate) fn machine() -> Json {
     let read = |path: &str| std::fs::read_to_string(path).unwrap_or_default();
     let line = |text: &str, start: &str| {
         let mut lines = text.lines();
@@ -472,7 +472,7 @@ fn machine() -> Json {
     })
 }
 
-fn versions() -> Json {
+pub(crate) fn versions() -> Json {
     let lock = include_str!("../../../Cargo.lock");
     let version = |name: &str| {
         let after = lock

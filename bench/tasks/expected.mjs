@@ -262,10 +262,20 @@ const pairs = (names, list) => list.map(([a, b]) => ({ [names[0]]: a, [names[1]]
 const NOW = 1_790_000_000_000;
 const DAY = 86_400_000;
 
+const SIZES = { svc: 9500, team: 500, data: 3000, job: 4000, run: 1500, dash: 1500 };
+/** The inputs for the small set at a hundred times its size: the same places in it. */
+const hundredfold = (input) =>
+  Object.fromEntries(Object.entries(input).map(([name, value]) => {
+    const [, prefix, digits] = String(value).match(/^([a-z]+)-(\d{7})$/) ?? [];
+    if (!prefix) return [name, value];
+    const [n, size] = [Number(digits), SIZES[prefix]];
+    return [name, pad(prefix, [n === size - 1 ? size * 100 - 1 : n * 100])[0]];
+  }));
+
 /** What each task is asked with: `inputs[task][scale]`. */
 export const inputs = Object.fromEntries(
   Object.keys(expected).map((task) => {
-    const both = (adversarial, small) => [task, { adversarial, small }];
+    const both = (adversarial, small) => [task, { adversarial, small, medium: small.map(hundredfold) }];
     switch (task) {
       case 'D1-12': {
         const chosen = [['chain-06', 'chain-00'], ['chain-07', 'chain-00'], ['chain-00', 'chain-06'], ['tie-end', 'tie-start'],

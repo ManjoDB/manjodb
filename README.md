@@ -35,7 +35,22 @@ follow person through k: KNOWS to friend: User
 show friend._id, friend.name, k._id, k.since
 ```
 
-Write your own `.manjoql` file and run it the same way. A `write … end` block reports what it would change and leaves the files alone. `manjo reach` and `manjo shortest-path` follow relationships any number of steps ([RFC-0007](rfcs/0007-paths.md)). `cargo run -p manjo -- --help` lists the commands, which also compare two schemas (`schema diff`) and write a migration from the difference (`migrate generate`). This evaluator is the reference that the engine will be tested against; it is not built for speed or for keeping data.
+Write your own `.manjoql` file and run it the same way. A `write … end` block reports what it would change and leaves the files alone. `manjo reach` and `manjo shortest-path` follow relationships any number of steps ([RFC-0007](rfcs/0007-paths.md)). This evaluator is the reference that the engine is tested against; it is not built for speed or for keeping data.
+
+## Try the database
+
+An experiment, and nothing to keep real data in: the format may still change. A database is a folder.
+
+```sh
+cargo build --release -p manjo
+manjo=target/release/manjo
+$manjo load spec/corpus/reference --data-dir my-database
+$manjo run spec/corpus/reference/cases/q1-outgoing.manjoql --data-dir my-database --param id=1
+$manjo check --full --data-dir my-database
+$manjo backup create my-backup --data-dir my-database --verify
+```
+
+`manjo --help` lists all commands: queries and writes, their plans, paths, schemas and migrations, checking, backups ([RFC-0008](rfcs/0008-backup-and-export.md)), and tools for AI agents. A Rust program opens the same folder with the crate [`manjo-engine`](crates/manjo-engine/).
 
 ## What is in this repository
 
@@ -43,7 +58,7 @@ Write your own `.manjoql` file and run it the same way. A `write … end` block 
 | --- | --- |
 | [`ManjoDB-Grand-Plan.md`](ManjoDB-Grand-Plan.md) | The architecture plan (revision 4.18) |
 | [`research/`](research/) | Research notes: MQL syntax, repository structure, the competitive landscape, the scaling path, and adoption strategy |
-| [`crates/`](crates/) | Rust crates: the query language, the in-memory reference evaluator, and the storage interface with redb behind it, and a first graph layer on that; the other engine crates are placeholders |
+| [`crates/`](crates/) | Rust crates: the query language, the in-memory reference evaluator, the storage interface with redb behind it, the graph layer on that, the engine, and the commands; the server and the client crates are placeholders |
 | [`editors/`](editors/) | VS Code, JetBrains, Zed, and Neovim plugins (placeholders) |
 | [`skills/`](skills/), [`docs/`](docs/), [`examples/`](examples/) | Agent skills, documentation, and reference applications (placeholders) |
 | [`bench/`](bench/) | Dataset generators for the reference applications; the benchmarks come later |

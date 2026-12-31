@@ -49,7 +49,7 @@ fn a_query_prints_a_table() {
 #[test]
 fn a_long_result_says_how_to_go_on() {
     let source = "find p: User\nshow p._id\ntake 2\n";
-    let first = run(&document("first.manjoql", source), &["--json"]);
+    let first = run(&document("first.manjoql", source), &["--format", "json"]);
     let first: Json = serde_json::from_slice(&first.stdout).unwrap();
     assert_eq!(first["rows"], json!([{"p_id": "1"}, {"p_id": "2"}]));
     assert_eq!(
@@ -70,7 +70,10 @@ fn a_long_result_says_how_to_go_on() {
         "next.manjoql",
         "find p: User\nshow p._id\ntake 2 after $c\n",
     );
-    let next = run(&next, &["--json", "--param", &format!("c={cursor}")]);
+    let next = run(
+        &next,
+        &["--format", "json", "--param", &format!("c={cursor}")],
+    );
     let next: Json = serde_json::from_slice(&next.stdout).unwrap();
     assert_eq!(next["rows"], json!([{"p_id": "3"}]));
 }
@@ -82,12 +85,19 @@ fn a_parameter_is_read_as_the_kind_the_query_needs() {
     // `name` is a string although it looks like a number.
     let output = run(
         &file,
-        &["--json", "--param", "age=26", "--param", "name=George"],
+        &[
+            "--format",
+            "json",
+            "--param",
+            "age=26",
+            "--param",
+            "name=George",
+        ],
     );
     let body: Json = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(body["rows"], json!([{"p_id": "1"}]));
     let output = run(&file, &["--param", "age=old", "--param", "name=1"]);
-    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.status.code(), Some(2));
     assert!(
         text(&output.stderr).contains("MANJO-Q3004"),
         "{}",
@@ -122,7 +132,7 @@ fn validate_prints_the_signature_or_the_error() {
 
     let file = document("invalid.manjoql", "find p: User\nshow q.name\n");
     let output = manjo(&["validate", file.to_str().unwrap(), "--schema", schema]);
-    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.status.code(), Some(2));
     assert!(
         text(&output.stderr).starts_with("MANJO-Q1004 line 2, col 6"),
         "{}",
@@ -153,7 +163,7 @@ fn wrong_usage_says_how_to_use_it() {
         vec!["explode"],
     ] {
         let output = manjo(&args);
-        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
         assert!(text(&output.stderr).contains("usage:"), "{args:?}");
     }
     let missing = run(Path::new("no-such-file.manjoql"), &[]);
@@ -205,7 +215,7 @@ fn migrate_generate_writes_a_file_with_its_checksum() {
     );
     assert!(file["checksum"].as_str().unwrap().starts_with("sha256:"));
     assert_eq!(file["steps"].as_array().unwrap().len(), 3);
-    assert_eq!(manjo(&args).status.code(), Some(2), "a name is needed");
+    assert_eq!(manjo(&args).status.code(), Some(1), "a name is needed");
 }
 
 /// A path command on the fixture of RFC-0007.
@@ -255,7 +265,7 @@ fn reach_takes_the_short_form_and_gives_json() {
         "MENTORS,REPORTS_TO",
     ];
     let mut args = args.to_vec();
-    args.extend(["--max-depth", "5", "--json"]);
+    args.extend(["--max-depth", "5", "--format", "json"]);
     let output = paths("reach", &args);
     assert!(output.status.success(), "{}", text(&output.stderr));
     let body: Json = serde_json::from_slice(&output.stdout).unwrap();
@@ -304,7 +314,8 @@ fn a_condition_belongs_to_the_step_before_it() {
         "Service.key=identity",
         "--max-depth",
         "6",
-        "--json",
+        "--format",
+        "json",
     ];
     let run = |more: &[&str]| paths_on("conditions", "reach", &[&start[..], more].concat());
     let prod = ["--step", "in:DEPENDS_ON", "--where", "e.environment = $env"];
@@ -327,23 +338,23 @@ fn a_condition_belongs_to_the_step_before_it() {
         "{said}"
     );
     let lost = run(&["--where", "e._id = \"1\"", "--step", "in:DEPENDS_ON"]);
-    assert_eq!(lost.status.code(), Some(2));
+    assert_eq!(lost.status.code(), Some(1));
     assert!(text(&lost.stderr).contains("comes after"));
     let twice = run(&[&prod[..], &["--where", "e._id = \"1\""]].concat());
-    assert_eq!(twice.status.code(), Some(2));
+    assert_eq!(twice.status.code(), Some(1));
 }
 
 #[test]
 fn a_refused_path_request_says_why() {
     let args = ["--start", "1", "--step", "out:CONSUMES", "--max-depth", "2"];
     let output = paths("reach", &args);
-    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.status.code(), Some(2));
     let message = text(&output.stderr);
     assert!(message.contains("MANJO-Q2011"), "{message}");
     let unfinished = paths("reach", &["--start", "1"]);
     assert_eq!(
         unfinished.status.code(),
-        Some(2),
+        Some(1),
         "steps and a depth are needed"
     );
 }

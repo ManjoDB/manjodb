@@ -149,7 +149,7 @@ test('the evaluator loads every set', { timeout: 240_000 }, async () => {
           const fixture = join(folder, `${app}-${scale}`);
           write(app, scale, fixture);
           const document = app === 'd1' ? query : join(folder, 'job.manjoql');
-          const { stdout } = await run(manjo, ['run', document, '--fixture', fixture, '--json']);
+          const { stdout } = await run(manjo, ['run', document, '--fixture', fixture, '--format', 'json']);
           assert.equal(JSON.parse(stdout).rows.length, 1, `${app} ${scale}`);
         }),
       ),

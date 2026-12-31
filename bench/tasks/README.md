@@ -8,6 +8,7 @@ The 27 frozen [reference tasks](../../research/product-proof/reference-tasks.md)
 | [`expected.mjs`](expected.mjs) | The right answers, worked out from the data without any query language, and the inputs |
 | [`check.mjs`](check.mjs) | Runs one against the other on the in-memory evaluator |
 | [`tools.mjs`](tools.mjs) | The same questions through the tools for AI agents (`manjo mcp`), with `check.mjs --tools` |
+| [`commands.mjs`](commands.mjs) | The same through the commands. [`commands.test.mjs`](commands.test.mjs) makes a database, migrates it, fills it, asks, and asks its backup and its export again |
 
 ```sh
 node bench/tasks/check.mjs adversarial

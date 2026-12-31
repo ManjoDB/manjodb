@@ -80,6 +80,9 @@ fn the_engine_and_the_reference_agree() {
         "find type_mismatch",
         "dry done",
         "reopen done",
+        "backup done",
+        "restore done",
+        "move done",
     ] {
         assert!(times(name) >= 5, "{name}: {}", times(name));
     }

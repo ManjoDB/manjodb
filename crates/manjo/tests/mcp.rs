@@ -249,7 +249,7 @@ fn it_does_not_make_or_share_a_database() {
         folder.join("database").to_str().unwrap(),
     ]);
     let said = String::from_utf8(again.stderr).unwrap();
-    assert!(said.contains("not a new database"), "{said}");
+    assert!(said.contains("holds data already"), "{said}");
 }
 
 #[test]

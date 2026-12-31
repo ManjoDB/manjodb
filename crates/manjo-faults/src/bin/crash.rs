@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use manjo_faults::kill::{Settings, run};
 use manjo_faults::workload::{Mode, Work, child};
-use manjo_faults::{compare, disk, flip, full, power};
+use manjo_faults::{compare, copies, disk, flip, full, power};
 
 const USAGE: &str = "usage: crash kill [--kills n] [--jobs n] [--seed n] \
                      [--mode honest|early|split|unflushed] \
@@ -17,6 +17,9 @@ const USAGE: &str = "usage: crash kill [--kills n] [--jobs n] [--seed n] \
                      crash flip [--flips n] [--jobs n] [--seed n] [--killed yes] \
                      [--verify yes] [--folder empty-folder]\n       \
                      crash full --folder folder-on-a-small-disk [--rounds n] [--seed n]\n       \
+                     crash copies --what backup|restore|import [--kills n] [--jobs n] [--seed n] \
+                     [--lazyfs program] [--folder empty-folder]\n       \
+                     crash full-copies folder-on-a-small-disk\n       \
                      crash compare [--histories n] [--seconds n] [--steps n] [--jobs n] \
                      [--seed n] [--folder folder-for-a-failure]\n       \
                      crash replay history.json";
@@ -51,6 +54,17 @@ fn start(arguments: &[String]) -> Result<bool, String> {
     if let ["flipped", folder, seed, what] = words[..] {
         let seed = seed.parse().map_err(|_| USAGE)?;
         return flip::child(Path::new(folder), seed, what).map(|()| true);
+    }
+    if let ["copy", what, from, to] = words[..] {
+        return copies::child(what.parse()?, Path::new(from), Path::new(to)).map(|()| true);
+    }
+    if let ["full-copies", folder] = words[..] {
+        copies::fill(Path::new(folder), 20)?;
+        println!("20 copies had no room, and nothing was left of them");
+        return Ok(true);
+    }
+    if let ["copies", options @ ..] = &words[..] {
+        return interrupt_copies(options);
     }
     if let ["flip", options @ ..] = &words[..] {
         return flip_bits(options);
@@ -120,6 +134,48 @@ fn start(arguments: &[String]) -> Result<bool, String> {
         let _ = std::fs::remove_dir_all(&settings.folder);
     }
     Ok(report.failures.is_empty())
+}
+
+fn interrupt_copies(options: &[&str]) -> Result<bool, String> {
+    let mut settings = copies::Settings {
+        program: std::env::current_exe().map_err(|error| error.to_string())?,
+        what: copies::What::Backup,
+        kills: 300,
+        jobs: 4,
+        seed: 1,
+        lazyfs: None,
+        folder: PathBuf::from("target/crash/copies"),
+    };
+    for option in options.chunks(2) {
+        let [name, value] = option else {
+            return Err(USAGE.to_owned());
+        };
+        let number = || value.parse::<u32>().map_err(|_| USAGE);
+        match *name {
+            "--what" => settings.what = value.parse()?,
+            "--kills" => settings.kills = number()?,
+            "--jobs" => settings.jobs = number()?.max(1),
+            "--seed" => settings.seed = number()?.into(),
+            "--lazyfs" => settings.lazyfs = Some(value.into()),
+            "--folder" => settings.folder = value.into(),
+            _ => return Err(USAGE.to_owned()),
+        }
+    }
+    if settings.folder.exists() {
+        let folder = settings.folder.display();
+        return Err(format!(
+            "{folder} is there; it may hold evidence of a failure"
+        ));
+    }
+    let began = Instant::now();
+    let report = copies::run(&settings)?;
+    let seconds = began.elapsed().as_secs();
+    println!(
+        "{} interrupted, {seconds} s; what was there:{report}",
+        settings.what
+    );
+    let _ = std::fs::remove_dir_all(&settings.folder);
+    Ok(true)
 }
 
 fn compare_histories(options: &[&str]) -> Result<bool, String> {

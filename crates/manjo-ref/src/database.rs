@@ -129,10 +129,12 @@ impl Data {
 }
 
 /// A database held in memory.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Database {
     pub(crate) catalog: Catalog,
     pub(crate) uuid: [u8; 16],
+    /// How often it went back to a backup.
+    pub(crate) restores: u64,
     pub(crate) data: Data,
     /// Advances with every catalog change.
     pub(crate) epoch: u64,
@@ -158,6 +160,7 @@ impl Database {
         Self {
             catalog,
             uuid,
+            restores: 0,
             data,
             epoch: 1,
             commit_seq: 0,
@@ -168,5 +171,23 @@ impl Database {
             fences: BTreeSet::new(),
             newest: None,
         }
+    }
+
+    /// Makes this what an import of its own export gives (RFC-0008 §6, §7): the same
+    /// objects, and no memory of requests.
+    pub fn forget_requests(&mut self, restores: u64) {
+        self.restores = restores;
+        self.receipts.clear();
+        self.fences.clear();
+        (self.receipt_floor, self.newest) = (None, None);
+    }
+
+    /// Makes this, a copy from earlier, what a restore gives (RFC-0008 §4): no cursor
+    /// is accepted any more, and new objects get IDs that nobody can have seen.
+    /// `restores` counts all restores so far, of any copy.
+    pub fn begin_new_history(&mut self, restores: u64) {
+        self.restores = restores;
+        self.data.next_node += 1 << 32;
+        self.data.next_edge += 1 << 32;
     }
 }

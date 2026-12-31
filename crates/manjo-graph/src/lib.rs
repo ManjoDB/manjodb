@@ -6,8 +6,10 @@
 //! fits the schema.
 
 pub mod check;
+pub mod copy;
 mod ends;
 mod graph;
+pub mod import;
 pub mod layout;
 mod rebuild;
 mod schema;
@@ -15,7 +17,7 @@ pub mod store;
 pub mod sum;
 
 pub use graph::{
-    Effect, Element, Error, Graph, INDEXED_BYTES, Identity, Limits, Request, Result, Snapshot,
-    Transaction, Windows, made, unrecorded_id,
+    Effect, Element, Error, FORMAT, Graph, INDEXED_BYTES, Identity, Limits, Request, Result,
+    Snapshot, Transaction, Windows, made, unrecorded_id,
 };
 pub use rebuild::rebuild;

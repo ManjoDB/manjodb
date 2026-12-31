@@ -1,0 +1,28 @@
+quick repair: off
+write: mean 2.190 ms, p50 1.746, p99 6.774
+flush: mean 0.590 ms, p50 0.452, p99 2.181
+closing: 0.010 s
+opening after a kill 51.123 s, after closing 0.054 s
+opening after a kill 7.679 s, after closing 0.009 s
+opening after a kill 6.703 s, after closing 0.037 s
+quick repair: on
+write: mean 7.069 ms, p50 5.534, p99 20.877
+flush: mean 1.050 ms, p50 0.762, p99 6.636
+closing: 0.034 s
+opening after a kill 0.007 s, after closing 0.006 s
+opening after a kill 0.006 s, after closing 0.007 s
+opening after a kill 0.023 s, after closing 0.014 s
+quick repair: off
+write: mean 2.931 ms, p50 2.164, p99 14.396
+flush: mean 0.880 ms, p50 0.576, p99 11.482
+closing: 0.038 s
+opening after a kill 8.041 s, after closing 0.051 s
+opening after a kill 6.114 s, after closing 0.041 s
+opening after a kill 5.612 s, after closing 0.029 s
+quick repair: on
+write: mean 7.762 ms, p50 5.528, p99 23.047
+flush: mean 1.133 ms, p50 0.753, p99 11.294
+closing: 0.018 s
+opening after a kill 0.005 s, after closing 0.005 s
+opening after a kill 0.008 s, after closing 0.004 s
+opening after a kill 0.006 s, after closing 0.013 s

@@ -110,7 +110,7 @@ pub(crate) struct Origin(Vec<u8>);
 
 impl Origin {
     pub fn new(
-        database: [u8; 16],
+        [database, timeline]: [[u8; 16]; 2],
         epoch: u64,
         mql: &str,
         bound: &Bound,
@@ -119,6 +119,7 @@ impl Origin {
     ) -> Self {
         let mut bytes = vec![VERSION];
         bytes.extend(database);
+        bytes.extend(timeline);
         bytes.extend(epoch.to_be_bytes());
         bytes.extend(b"mql.v0_1");
         bytes.extend(fingerprint(mql));

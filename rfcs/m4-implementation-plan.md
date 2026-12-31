@@ -1,6 +1,6 @@
 # M4 implementation plan: the durable engine
 
-**Date:** 2026-12-29. **Status:** proposed; the decisions of §7 were made on 2026-12-29. **Plan:** M4 in [`ManjoDB-Core-Plan.md`](../ManjoDB-Core-Plan.md), and §9 to §12, §14.6, §16.4, §17, and §22 of the [spec](../ManjoDB-Grand-Plan.md). **Contracts:** RFC-0001 to RFC-0005, and [RFC-0007](0007-paths.md). **Starts when** G-STORAGE is decided. This plan assumes redb.
+**Date:** 2026-12-29. **Status:** done on 2026-12-31, when the owner accepted the [report on the core](../research/core/report.md). **Plan:** M4 in [`ManjoDB-Core-Plan.md`](../ManjoDB-Core-Plan.md), and §9 to §12, §14.6, §16.4, §17, and §22 of the [spec](../ManjoDB-Grand-Plan.md). **Contracts:** RFC-0001 to RFC-0005, and [RFC-0007](0007-paths.md). **Starts when** G-STORAGE is decided. This plan assumes redb.
 
 **Question:** do the invariants of §22.1 survive faults?
 
@@ -153,21 +153,35 @@ These two come right after T15. The experiment itself has its own plan (plan §2
   - *Done when* each kind of damage that M3 planted is found, rebuilding repairs exactly the derived kinds and refuses the others, and D1 medium is checked in less than 1 GB.
   - **How it works.** What is derived must be the same set as what the records call for. One pass adds up a fingerprint of each entry on both sides, 128 bits with random keys. Only if the sums differ is each entry looked up. So a sound database is read once from beginning to end, and a damaged one gets exact answers.
   - **The log is compared without making the data again:** the last change of each object must be what is stored, and new objects less removed ones must be as many as there are. This also works for the part of a log that is left after pruning.
-  - **Measured** on 1 million nodes and 10 million edges, in WSL: 28 s with the file in memory, and about 90 s from the disk. It takes 84 MB with a cache of 64 MB, so the check itself needs about 20 MB. With the default cache of redb, 1 GiB, it was 1.4 GB. The cache can be set now (`Options::cache_bytes`), and T21 decides on a better default. A quick check took 2.7 s from the disk.
+  - **Measured** on 1 million nodes and 10 million edges, in WSL: 28 s with the file in memory, and about 90 s from the disk. It takes 84 MB with a cache of 64 MB, so the check itself needs about 20 MB. With the default cache of redb, 1 GiB, it was 1.4 GB. The cache can be set now (`Options::cache_bytes`). The default stays at 1 GiB, with which everything in T21 was measured. A quick check took 2.7 s from the disk.
   - **Rebuilding:** `Database::rebuild(folder)` writes a new file and checks it before it takes the place of the old one, which stays under another name. It took 18.5 minutes for the same database, because the edges come by ID and their lists are all over the file, and at most 960 MB. That is slow, and accepted for a repair that is rare and needs no backup.
   - **Tests:** 30,000 random damages of random databases. Each was noticed and said to be of the right kind, and what is derived was made again. In 2,000 flipped bytes of a file, none stayed unnoticed.
   - The command `manjo check` comes with T20.
-- [ ] **T18. Backup, verify, restore,** as RFC-0008 says. Taken from a snapshot while writes go on; restored only into a new folder. *Done when* a restored copy passes the full check and gives equal answers to the whole corpus (I10); 300 kills during a backup and 300 during a restore never leave something that passes for a good one; every one of 2,000 changed bytes is noticed by verify; and a full disk during a backup leaves the database as it was.
-- [ ] **T19. Export and import.** The logical format of plan §16.4, with IDs kept and counters set past the highest. Import goes through the normal write path in chunks, whose request IDs follow from the import (RFC-0004 §7), so it can be resumed. *Done when* export, import, and export again gives the same bytes; a killed import resumes to the same result; and a file with a wrong line is refused with the number of that line.
+- [x] **T18. Backup, verify, restore,** as RFC-0008 says. Taken from a snapshot while writes go on; restored only into a new folder. *Done when* a restored copy passes the full check and gives equal answers to the whole corpus (I10); 300 kills during a backup and 300 during a restore never leave something that passes for a good one; every one of 2,000 changed bytes is noticed by verify; and a full disk during a backup leaves the database as it was.
+  - **Done 2026-12-31.** `Database::backup`, `restore`, and `verify`.
+  - **Interrupted:** 300 kills each of a backup (another thread writing meanwhile) and of a restore, and 120 more with the power of the disk cut. What was not complete never passed for complete, and the next attempt always succeeded. Three mistakes put in on purpose were noticed: no flush, the manifest first, and a restore under the last name.
+  - **Changed bytes:** over 2,000 in the two files of a backup, one at a time, each noticed. A full disk left the database as it was, and nothing of the copy.
+  - **The same answers:** 170 questions of the corpus, and its writes, on the first database and on the restored one.
+  - **In the random comparison:** both sides go back to backups, and clients keep cursors and request IDs from the history that is gone. `tools/plant-faults.mjs` has five new faults, and finds all 36; 32 shrink to at most 5 steps, which is 89%.
+  - A cursor also holds the timeline now (RFC-0002 §5.3).
+- [x] **T19. Export and import.** The logical format of plan §16.4, with IDs kept and counters set past the highest. Import goes through the normal write path in chunks, whose request IDs follow from the import (RFC-0004 §7), so it can be resumed. *Done when* export, import, and export again gives the same bytes; a killed import resumes to the same result; and a file with a wrong line is refused with the number of that line.
 
 ### Wave 4i: ways in, and the end
-
-- [ ] **T20. Rust API and commands.** `Database::open`, `query`, `write`, `read`, `write_tx`, documented, with a runnable example for each. `manjo` works on a data folder with `--data-dir`: `init`, `run`, `explain`, `profile`, `reach`, `shortest-path`, `schema push`, `migrate`, `check`, `backup`, `export`, `import --from-export`.
+  - **Done 2026-12-31.** `Database::export` and `import`.
+  - **Export, import, export** gives the same bytes, for the corpus and at random: in the comparison the engine moves by export, and what it writes must be, byte for byte, what `manjo-ref` writes.
+  - **One check more than RFC-0008 asks for:** an import ends by exporting the new database once more, to nowhere, and comparing the hashes. So a mistake in any part of it shows, and also bytes of the export that changed between two attempts.
+  - **The log of an import goes at its end,** because it is not the history of the data.
+  - **Interrupted:** 300 kills and 60 power cuts. 174 of the killed imports had written data, and each went on from there. A wrong line is refused with its number, and 2,500 changed bytes were each noticed.
+- [x] **T20. Rust API and commands.** `Database::open`, `query`, `write`, `read`, `write_tx`, documented, with a runnable example for each. `manjo` works on a data folder with `--data-dir`: `init`, `run`, `explain`, `profile`, `reach`, `shortest-path`, `schema push`, `migrate`, `check`, `backup`, `export`, `import --from-export`.
   - **Exit codes** of plan §14.4. Today a failed query ends with 1 and a usage error with 2; the plan has them the other way round.
   - `--format json` is the body of RFC-0005, and `run` on a fixture keeps working through `manjo-ref`.
   - `profile` of a write needs `--commit` to keep what it does.
   - *Done when* one script makes a database, migrates it, loads the D1 data, answers its tasks, backs up, restores, and gets the same answers, on Windows and Linux in CI; and every exit code has a test.
-- [ ] **T21. Core done.** I1 to I12 each named with the test that checks it (I12: a list of every way in that can change data). The crash, power-cut, and lifecycle suites on the finished engine. The frozen reference tasks at medium scale, as RFC-0006 §5 asks. Gate S2 to S5 measured again **through MQL**, and quick repair measured, so that the owner can decide about slow restarts (§6). *Done when* a report with raw results is in `research/`, and the owner has accepted it.
+  - **Done 2026-12-31.** Also `schema pull` and `run --dry-run`, which cost a few lines. The commands for a running server are part of M5.
+  - `--format json` replaces `--json`, and gives errors as in RFC-0005 §4. The exit codes come from the categories in `spec/errors.json`, so a new error cannot be left without one. Codes 4, 6, and 10 cannot come up in a command yet, and are tested by themselves.
+  - The script is [`bench/tasks/commands.test.mjs`](../bench/tasks/commands.test.mjs). It asks a sixth of the inputs of D1, 65 commands for each of three databases; the other tests ask all.
+- [x] **T21. Core done.** *Done 2026-12-31.* I1 to I12 each named with the test that checks it (I12: a list of every way in that can change data). The crash, power-cut, and lifecycle suites on the finished engine. The frozen reference tasks at medium scale, as RFC-0006 §5 asks. Gate S2 to S5 measured again **through MQL**, and quick repair measured, so that the owner can decide about slow restarts (§6). *Done when* a report with raw results is in `research/`, and the owner has accepted it.
+  - **Accepted by the owner on 2026-12-31.** The [report](../research/core/report.md) and its raw results are there. No fault in the final code, no wrong answer with 10 million edges, and S2 to S5 pass. S8 fails as in M3, and 44 of 155 questions at that size are refused.
 
 ## 4. Order
 
@@ -209,11 +223,19 @@ flowchart LR
 | --- | --- | --- |
 | The engine and `manjo-ref` share a wrong idea | The comparison always passes, and a person disagrees | The corpus, whose answers were worked out by hand. A change to shared code needs a new corpus case |
 | Damage right after a crash makes redb go back one commit without saying so (152 of 2,000 flips) | Only a client that remembers its receipt could tell | State it in the fault model. The request lookup of T14 lets a client find out |
-| Reopening after a full disk reads the whole file, and everyone waits | Long waits in a large database, right after a full disk | Rare since T1: only if the space ran out during a commit. [Measured in T7](../research/storage/faults.md#in-a-program-that-goes-on-running): 2.6 GB take 3 to 6 s if the file is in memory, and about 36 s if not. The same holds for the first start after a crash. redb's quick repair would avoid it, but makes commits slower and skips the check of all data after a crash. **Not decided;** measure what it costs a commit first |
+| Reopening after a full disk reads the whole file, and everyone waits | Long waits in a large database, right after a full disk | Rare since T1: only if the space ran out during a commit. [Measured in T7](../research/storage/faults.md#in-a-program-that-goes-on-running): 2.6 GB take 3 to 6 s if the file is in memory, and about 36 s if not. The same holds for the first start after a crash. redb's quick repair would avoid it, but makes commits slower and skips the check of all data after a crash. **Decided 2026-12-31: it stays off.** It makes a small write about three times slower ([report](../research/core/report.md) §5) |
 | Write amplification: about 100 KB for a small write | Disk use or wear in practice | Known since M3. Batching several writes into one flush is a later experiment (plan §11.1) |
 | Migrations of large databases hold the only writer | Long waits for `writer_busy` | The budgets of T6. No background migration in v0.1 |
 
 ## 7. Decisions
+
+Made by the owner on 2026-12-31:
+
+| Question | Decision |
+| --- | --- |
+| Is the core done (T21)? | **Yes.** The report is accepted with what it calls not good: refusals in large graphs, small writes (S8), and slow first reads after a start |
+| Should redb's quick repair be used? | **No.** Small writes matter more than a quick start after a crash, for now |
+| When does Part A of the [second agent test](../research/agent-experiment-2.md) run? | **Postponed,** without a date |
 
 Made by the owner on 2026-12-30:
 

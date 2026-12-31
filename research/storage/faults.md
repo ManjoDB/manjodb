@@ -67,7 +67,7 @@ Added 2026-12-30 (M4, T1). The tests above end by opening the store again. A pro
 
 A store that was closed properly opens in a few milliseconds. The time grows with the file, because redb reads all of it, and it depends on the disk. Nobody can read or write meanwhile. `manjo-lab reopen <folder>` repeats the measurement in memory.
 
-redb can avoid this with *quick repair*: each commit then also saves what the repair works out. By its documentation, commits are slower and recovery is almost instant. It also no longer reads all data after a crash, which is what notices most damage in the table above. ManjoDB does not use it, and what it costs a commit is not measured.
+redb can avoid this with *quick repair*: each commit then also saves what the repair works out. By its documentation, commits are slower and recovery is almost instant. It also no longer reads all data after a crash, which is what notices most damage in the table above. ManjoDB does not use it: it makes a small write about three times slower ([measured in M4](../core/report.md)).
 
 ## Write documents and their receipts
 

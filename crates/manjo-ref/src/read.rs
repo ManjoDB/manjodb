@@ -295,6 +295,7 @@ impl Query<'_> {
 
         let mut identity = vec![CURSOR];
         identity.extend(database.uuid);
+        identity.extend(database.restores.to_be_bytes());
         identity.extend(database.epoch.to_be_bytes());
         identity.extend(PROFILE);
         identity.extend(fingerprint(source));

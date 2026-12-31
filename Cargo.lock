@@ -389,6 +389,7 @@ version = "0.0.0"
 dependencies = [
  "manjo-core",
  "manjo-engine",
+ "manjo-graph",
  "manjo-lsp",
  "manjo-mcp",
  "manjo-mql",
@@ -454,6 +455,7 @@ name = "manjo-lab"
 version = "0.0.0"
 dependencies = [
  "manjo-core",
+ "manjo-engine",
  "manjo-graph",
  "manjo-ref",
  "manjo-store-redb",
