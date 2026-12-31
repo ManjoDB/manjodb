@@ -283,6 +283,39 @@ fn the_examples_in_the_descriptions_work() {
     assert!(ok(&tools, "reach", request)["total"].as_u64() > Some(0));
 }
 
+/// An agent reads all of this again with every request, so it must not grow unnoticed.
+#[test]
+fn the_descriptions_are_short_and_name_every_argument() {
+    let tools = tools();
+    let file: Json = serde_json::from_str(DESCRIPTIONS).unwrap();
+    let text = |json: &Json| json.as_str().unwrap().chars().count();
+    let mut size = text(&file["instructions"]);
+    for tool in file["tools"].as_array().unwrap() {
+        let name = tool["name"].as_str().unwrap();
+        let schema = &tool["inputSchema"];
+        size += text(&tool["description"]) + schema.to_string().chars().count();
+        assert!(
+            !schema.to_string().contains("$ref"),
+            "{name} has to stand alone"
+        );
+        assert!(refused_as_unknown(&tools, name, "other"), "{name}");
+        for argument in schema["properties"].as_object().unwrap().keys() {
+            let unknown = refused_as_unknown(&tools, name, argument);
+            assert!(!unknown, "{name} does not know `{argument}`");
+        }
+    }
+    assert!(size <= 5_500, "{size} characters");
+}
+
+/// Whether a tool says that it has no such argument.
+fn refused_as_unknown(tools: &Tools, name: &str, argument: &str) -> bool {
+    let answer = tools.call(name, &json!({argument: null})).unwrap();
+    answer.is_err_and(|error| {
+        let message = error["message"].as_str().unwrap();
+        message.contains("no argument") || message.contains("has no field")
+    })
+}
+
 /// What is too long to read is cut by size, and the advice fits that.
 #[test]
 fn a_long_answer_is_cut_and_says_what_helps() {
