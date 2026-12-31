@@ -41,6 +41,10 @@ type Bytes = &'static [u8];
 /// Everything is in one table: the graph layer's keys start with their family.
 const TABLE: TableDefinition<Bytes, Bytes> = TableDefinition::new("manjo");
 
+/// How many bytes of a file to keep in memory, if nobody says. It is what redb does by
+/// itself.
+pub const CACHE: usize = 1 << 30;
+
 /// A store in a redb file.
 pub struct Redb {
     /// Opens the file again.
@@ -48,6 +52,8 @@ pub struct Redb {
     /// `None` after it could not be opened again.
     now: RwLock<Option<Arc<Opened>>>,
     writing: Mutex<()>,
+    /// How many bytes of the file to keep in memory.
+    cache: usize,
 }
 
 /// redb, from one opening of the file to the next.
@@ -284,10 +290,11 @@ enum Ended<T, E> {
 }
 
 impl Opened {
-    fn new(disk: Disk) -> Result<Self> {
+    fn new(disk: Disk, cache: usize) -> Result<Self> {
         let on = disk.clone();
         let database = guarded(|| {
-            let database = Database::builder().create_with_backend(on);
+            let mut builder = Database::builder();
+            let database = builder.set_cache_size(cache).create_with_backend(on);
             database.map_err(database_error)
         })?;
         let opened = Self {
@@ -434,11 +441,20 @@ impl Redb {
     /// [`Error::Io`] if the file cannot be used, is open elsewhere, or is not a
     /// redb file, and [`Error::Corrupt`] if it is damaged and that was noticed.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        Self::open_with(path, CACHE)
+    }
+
+    /// The same, keeping about this many bytes of the file in memory.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Redb::open`].
+    pub fn open_with(path: impl AsRef<Path>, cache: usize) -> Result<Self> {
         let path = path.as_ref().to_owned();
         make(&path)?;
         // At every opening: an earlier one may have been killed before this.
         flush_folder(&path).map_err(io_error)?;
-        Self::new(Box::new(move || {
+        let open = Box::new(move || {
             let file = File::options().read(true).write(true).open(&path);
             let file = file.map_err(io_error)?;
             // redb would make a new store in it.
@@ -446,7 +462,8 @@ impl Redb {
                 return Err(Error::Corrupt("the file is empty".to_owned()));
             }
             Disk::file(file).map_err(io_error)
-        }))
+        });
+        Self::new(open, cache)
     }
 
     /// A store that is gone when it is dropped.
@@ -468,13 +485,14 @@ impl Redb {
     pub fn on<B: StorageBackend>(
         storage: impl Fn() -> Result<B> + Send + Sync + 'static,
     ) -> Result<Self> {
-        Self::new(Box::new(move || storage().map(Disk::storage)))
+        Self::new(Box::new(move || storage().map(Disk::storage)), CACHE)
     }
 
-    fn new(open: Box<dyn Fn() -> Result<Disk> + Send + Sync>) -> Result<Self> {
-        let opened = Opened::new(open()?)?;
+    fn new(open: Box<dyn Fn() -> Result<Disk> + Send + Sync>, cache: usize) -> Result<Self> {
+        let opened = Opened::new(open()?, cache)?;
         Ok(Self {
             open,
+            cache,
             now: RwLock::new(Some(Arc::new(opened))),
             writing: Mutex::new(()),
         })
@@ -504,7 +522,7 @@ impl Redb {
                 return Err(Error::Busy);
             }
         }
-        let opened = Arc::new(Opened::new((self.open)()?)?);
+        let opened = Arc::new(Opened::new((self.open)()?, self.cache)?);
         Ok(Arc::clone(now.insert(opened)))
     }
 }
@@ -575,7 +593,7 @@ fn make(path: &Path) -> Result {
     let mut options = File::options();
     let file = options.read(true).write(true).create(true).truncate(true);
     let file = file.open(&new).map_err(io_error)?;
-    let mut opened = Opened::new(Disk::file(file).map_err(io_error)?)?;
+    let mut opened = Opened::new(Disk::file(file).map_err(io_error)?, CACHE)?;
     let database = opened.database.take().expect("it was just opened");
     guarded(|| database.close().map_err(database_error))?;
     // The file has to be closed before it can get its name on Windows.

@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
-use manjo_engine::{Clock, Database, Error, Lookup, Options, Parameters, Receipt, Value};
+use manjo_engine::{Clock, Database, Depth, Error, Lookup, Options, Parameters, Receipt, Value};
 
 const SCHEMA: &str =
     r#"{"format": 1, "nodeTypes": {"User": {"properties": {"name": {"kind": "string"}}}}}"#;
@@ -194,18 +194,18 @@ fn receipts_and_the_log_have_windows_of_their_own() {
     let time = |scene: &Scene, n: u16| scene.db().commit_time(u64::from(n) + 2).unwrap();
     assert_eq!(time(&scene, 0), None);
     assert!(time(&scene, count - 9).is_some());
-    let report = scene.db().inspect().unwrap();
-    assert_eq!(report.problems, Vec::<String>::new());
+    let report = scene.db().inspect(Depth::Full).unwrap();
+    assert!(report.is_sound(), "{report:?}");
     assert!(report.unchecked[0].contains("log"), "{report:?}");
     scene.restart();
     assert_eq!(scene.db().check().unwrap(), Vec::<String>::new());
     assert_eq!(scene.users(), usize::from(count));
 
+    // Then only the receipts have to be believed.
     let whole = Scene::new("whole", |_| {});
-    assert_eq!(
-        whole.db().inspect().unwrap().unchecked,
-        Vec::<String>::new()
-    );
+    let unchecked = whole.db().inspect(Depth::Full).unwrap().unchecked;
+    assert_eq!(unchecked.len(), 1);
+    assert!(unchecked[0].contains("receipts"), "{unchecked:?}");
 }
 
 /// Holds the turn to write until the sender is dropped.

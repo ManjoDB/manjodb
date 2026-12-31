@@ -250,7 +250,7 @@ mod tests {
     use manjo_core::Catalog;
 
     use super::*;
-    use crate::check::inspect;
+    use crate::check::check;
     use crate::graph::Identity;
     use crate::layout::Properties;
     use crate::store::Memory;
@@ -302,7 +302,7 @@ mod tests {
         ["receipt_floor", "log_floor"].map(|name| number(&read, name).unwrap())
     }
     fn sound(graph: &Graph<Memory>) {
-        assert_eq!(inspect(graph, true).unwrap().problems, Vec::<String>::new());
+        assert_eq!(check(graph, true).unwrap(), Vec::<String>::new());
     }
 
     #[test]

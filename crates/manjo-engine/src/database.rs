@@ -3,14 +3,14 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs::{File, TryLockError};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use manjo_core::{Catalog, Migration, Value};
-use manjo_graph::check::Report;
+use manjo_graph::check::{Depth, Problem, Report};
 use manjo_graph::{Graph, Identity, Limits, Request, Windows, unrecorded_id};
-use manjo_store_redb::Redb;
+use manjo_store_redb::{CACHE, Redb};
 
 use crate::error::{Code, Error, Result};
 use crate::flight::Flights;
@@ -20,10 +20,15 @@ use crate::transaction::Transaction;
 
 /// The file with the data.
 const DATA: &str = "data.redb";
+/// The file that is to take its place, until it is complete.
+const REBUILDING: &str = "rebuilding.redb";
 /// The file that says that a program uses the folder.
 const LOCK: &str = "manjo.lock";
 /// Who writes, as long as there are no users.
 const PRINCIPAL: &str = "local";
+/// The cache of each file while a database is rebuilt. More hardly helps, because the
+/// old file is read from beginning to end.
+const REBUILDING_CACHE: usize = 256 << 20;
 /// The most receipts, and the most log entries, that one commit removes.
 const BATCH: usize = 1000;
 
@@ -78,6 +83,9 @@ pub struct Options {
     pub examined_edges: u64,
     /// How large the rows of a read may be, as compact JSON.
     pub output_bytes: usize,
+    /// About how many bytes of the file to keep in memory. It is no limit on what the
+    /// program takes in all.
+    pub cache_bytes: usize,
     /// How long a request ID may be used, and its receipt is kept, counted from the
     /// time in the ID. An older ID is refused, because nobody knows any more whether
     /// it was used.
@@ -97,6 +105,7 @@ impl Default for Options {
             read_time: Duration::from_secs(10),
             examined_edges: 100_000,
             output_bytes: 10 << 20,
+            cache_bytes: CACHE,
             receipts_kept: Duration::from_secs(24 * 60 * 60),
             log_kept: Duration::from_secs(24 * 60 * 60),
             clock: Clock::default(),
@@ -147,7 +156,8 @@ impl Database {
     pub fn open_with(folder: impl AsRef<Path>, options: Options) -> Result<Self> {
         let folder = folder.as_ref();
         let lock = prepare(folder).map_err(Error::of_read)?;
-        let store = Redb::open(folder.join(DATA)).map_err(|error| Error::from(error).of_read())?;
+        let store = Redb::open_with(folder.join(DATA), options.cache_bytes);
+        let store = store.map_err(|error| Error::from(error).of_read())?;
         Self::new(store, Some(lock), options)
     }
 
@@ -278,25 +288,103 @@ impl Database {
     }
 
     /// Reads everything and describes what is wrong. A sound database gives an
-    /// empty list. It makes the data again from the log to compare it, which takes
-    /// as much memory as the data.
+    /// empty list.
     ///
     /// # Errors
     ///
     /// When the store cannot be read. What is stored in it never causes one.
     pub fn check(&self) -> Result<Vec<String>> {
-        Ok(self.inspect()?.problems)
+        let report = self.inspect(Depth::Full)?;
+        Ok(report.problems.iter().map(Problem::to_string).collect())
     }
 
-    /// The same, and it also says what could not be checked. Once the first entries of
-    /// the log are gone, the data cannot be made again from it.
+    /// Checks the database, all of it or a sample, and says what was found, what can
+    /// be made again, and what was not checked. Writes go on meanwhile. The memory it
+    /// takes does not grow with the data.
     ///
     /// # Errors
     ///
     /// As for [`Database::check`].
-    pub fn inspect(&self) -> Result<Report> {
-        let found = manjo_graph::check::inspect(&self.graph, true);
+    pub fn inspect(&self, depth: Depth) -> Result<Report> {
+        let found = manjo_graph::check::inspect(&self.graph, depth);
         found.map_err(|error| Error::from(error).of_read())
+    }
+
+    /// Makes the lists of edges, the lists of nodes, and the indexes of a database
+    /// again from its records, if something is wrong with them. No program may have it
+    /// open. The old file stays in the folder, under the name that is returned; `None`
+    /// means that there was nothing to do.
+    ///
+    /// # Errors
+    ///
+    /// `corrupt` if anything else is wrong: a backup has to be restored then. Nothing is
+    /// changed. Otherwise as for [`Database::open`].
+    pub fn rebuild(folder: impl AsRef<Path>) -> Result<Option<PathBuf>> {
+        let folder = folder.as_ref();
+        let read = |error: manjo_graph::Error| Error::from(error).of_read();
+        let io = |error: std::io::Error| {
+            let message = format!("{}: {error}", folder.display());
+            Error::new(Code::StorageFailed, message).of_read()
+        };
+        let data = folder.join(DATA);
+        if !data.is_file() {
+            let message = format!("{} holds no database", folder.display());
+            return Err(Error::new(Code::StorageFailed, message).of_read());
+        }
+        let _lock = prepare(folder).map_err(Error::of_read)?;
+        let kept = {
+            let damaged = Redb::open_with(&data, REBUILDING_CACHE)
+                .map_err(|error| Error::from(error).of_read())?;
+            let new = Identity {
+                database: [0; 16],
+                timeline: [0; 16],
+            };
+            let graph = Graph::open(damaged, new).map_err(read)?;
+            let report = manjo_graph::check::inspect(&graph, Depth::Full).map_err(read)?;
+            if report.is_sound() {
+                return Ok(None);
+            }
+            if !report.can_be_rebuilt() {
+                let other = report.problems.iter().find(|p| !p.kind.is_derived());
+                let first = other.map_or("there is too much wrong".to_owned(), Problem::to_string);
+                let message = format!("only a backup can help: {first}");
+                return Err(Error::new(Code::Corrupt, message).of_read());
+            }
+            let half = folder.join(REBUILDING);
+            // What an attempt that was interrupted has left.
+            match std::fs::remove_file(&half) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(io(error));
+                }
+                _ => {}
+            }
+            {
+                let store = Redb::open_with(&half, REBUILDING_CACHE)
+                    .map_err(|error| Error::from(error).of_read())?;
+                manjo_graph::rebuild(graph.store(), &store).map_err(read)?;
+                let whole = Graph::open(store, new).map_err(read)?;
+                let report = manjo_graph::check::inspect(&whole, Depth::Full).map_err(read)?;
+                if let Some(first) = report.problems.first() {
+                    let message = format!("the new one is no better: {first}");
+                    return Err(Error::new(Code::Corrupt, message).of_read());
+                }
+            }
+            drop(graph);
+            // A second name for the old file. The new one then takes over the first.
+            let mut number = 1;
+            loop {
+                let kept = folder.join(format!("data.damaged-{number}.redb"));
+                match std::fs::hard_link(&data, &kept) {
+                    Ok(()) => break kept,
+                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => number += 1,
+                    Err(error) => return Err(io(error)),
+                }
+            }
+        };
+        std::fs::rename(folder.join(REBUILDING), &data).map_err(io)?;
+        // Of no use any more, and nobody else can want it: this folder is ours.
+        let _ = std::fs::remove_file(folder.join(format!("{REBUILDING}.lock")));
+        Ok(Some(kept))
     }
 
     /// When a commit happened, in milliseconds since 1970, or `None` if there is no

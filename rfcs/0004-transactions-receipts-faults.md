@@ -118,7 +118,7 @@ A lookup waits first for the request itself, if it is in flight, and then for it
 - **The cutoff** is the window subtracted from the earlier of the server clock and the newest receipt's timestamp. A fence is a receipt here. A server clock jumping forward therefore cannot raise the floor past real requests, and a clock jumping back cannot revive pruned IDs.
 - **The commit log** keeps entries for its own window, proposed 24 hours until S3 measures the cost, and records `log_floor`, the oldest entry that is there. A consumer older than the floor must take a new copy. The cutoff is that of receipts, with the times of commits: the window before the earlier of the clock and the last commit. Commits are numbered in their true order, whatever a clock said. So if an entry is past the cutoff, all before it are, even one that is dated in the future. A batch looks at no more than 1,000 entries, or 16 MiB, and the last entry always stays.
 - **After pruning, `check`** knows that a receipt below the floor is gone on purpose. It can no longer make the data again from a log that does not begin at the first commit, and says that this was not checked.
-- **Imports** derive chunk IDs from the import ID, the chunk number, and the import's start time. After the window, a resume skips chunks the manifest records as committed and gives the rest new IDs; only the one chunk left uncertain must be checked by hand.
+- **Imports** of plan §16.2 (an export needs none of this, [RFC-0008](0008-backup-and-export.md) §7) derive chunk IDs from the import ID, the chunk number, and the import's start time. After the window, a resume skips chunks the manifest records as committed and gives the rest new IDs; only the one chunk left uncertain must be checked by hand.
 
 ## 8. Dry runs
 
