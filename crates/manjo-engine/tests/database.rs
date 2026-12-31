@@ -6,7 +6,11 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Barrier};
 use std::time::{Duration, Instant};
 
-use manjo_engine::{Clock, Code, Database, Direction, Error, NodeId, Options, Outcome, Value};
+use manjo_engine::{
+    Clock, Code, Database, Depth, Direction, Error, NodeId, Options, Outcome, Value,
+};
+use manjo_graph::store::{Read as _, Store as _, Write as _};
+use manjo_store_redb::Redb;
 use serde_json::json;
 
 const SCHEMA: &str = r#"{"format": 1,
@@ -369,4 +373,66 @@ fn a_closed_database_does_not_look_open_while_programs_start() {
         opened
     });
     opened.unwrap();
+}
+
+/// The names in a folder, in order.
+fn files(folder: &Path) -> Vec<String> {
+    let all = std::fs::read_dir(folder).unwrap();
+    let mut all: Vec<String> = all
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    all.sort();
+    all
+}
+
+#[test]
+fn derived_entries_are_made_again_and_the_old_file_stays() {
+    let folder = folder("rebuild");
+    let damage = |family: u8| {
+        let db = Database::open(&folder).unwrap();
+        let key = {
+            let read = db.store().read().unwrap();
+            let mut all = read.range(&[family], Some(&[family + 1])).unwrap();
+            all.next().unwrap().unwrap().0.as_ref().to_vec()
+        };
+        db.store().write(|write| write.delete(&key)).unwrap();
+        assert!(!db.inspect(Depth::Full).unwrap().is_sound());
+    };
+    {
+        let db = Database::open(&folder).unwrap();
+        db.push(SCHEMA, false).unwrap();
+        for name in ["a", "b", "c"] {
+            add(&db, name).unwrap();
+        }
+    }
+    assert_eq!(Database::rebuild(&folder), Ok(None));
+    // An attempt that was interrupted has left something.
+    std::fs::write(folder.join("rebuilding.redb"), b"half of it").unwrap();
+    damage(6);
+    let kept = Database::rebuild(&folder).unwrap().unwrap();
+    let old = Database::on(Redb::open(&kept).unwrap(), Options::default()).unwrap();
+    assert!(!old.inspect(Depth::Full).unwrap().is_sound(), "the old one");
+    drop(old);
+    let there = files(&folder);
+    assert!(there.contains(&"data.damaged-1.redb".to_owned()));
+    assert!(!there.iter().any(|name| name.starts_with("rebuilding")));
+    let db = Database::open(&folder).unwrap();
+    sound(&db);
+    assert_eq!(db.snapshot().unwrap().nodes("Service").unwrap().count(), 3);
+    // Nobody rebuilds a database that is in use.
+    assert_eq!(failed(Database::rebuild(&folder)).0, "storage_failed");
+    add(&db, "d").unwrap();
+    drop(db);
+    assert_eq!(Database::rebuild(&folder), Ok(None));
+
+    // The records themselves come only from a backup.
+    damage(3);
+    let before = files(&folder);
+    let error = Database::rebuild(&folder).unwrap_err();
+    assert_eq!(error.code.name(), "corrupt");
+    assert!(error.message.contains("backup"), "{error}");
+    assert_eq!(files(&folder), before);
+    let nothing = folder.join("nothing");
+    assert_eq!(failed(Database::rebuild(&nothing)).0, "storage_failed");
+    assert!(!nothing.exists());
 }

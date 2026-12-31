@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use manjo_core::{Catalog, Migration, Value};
 use manjo_graph::check::{Depth, Problem, Report};
 use manjo_graph::{Graph, Identity, Limits, Request, Windows, unrecorded_id};
-use manjo_store_redb::Redb;
+use manjo_store_redb::{CACHE, Redb};
 
 use crate::error::{Code, Error, Result};
 use crate::flight::Flights;
@@ -26,6 +26,9 @@ const REBUILDING: &str = "rebuilding.redb";
 const LOCK: &str = "manjo.lock";
 /// Who writes, as long as there are no users.
 const PRINCIPAL: &str = "local";
+/// The cache of each file while a database is rebuilt. More hardly helps, because the
+/// old file is read from beginning to end.
+const REBUILDING_CACHE: usize = 256 << 20;
 /// The most receipts, and the most log entries, that one commit removes.
 const BATCH: usize = 1000;
 
@@ -80,6 +83,9 @@ pub struct Options {
     pub examined_edges: u64,
     /// How large the rows of a read may be, as compact JSON.
     pub output_bytes: usize,
+    /// About how many bytes of the file to keep in memory. It is no limit on what the
+    /// program takes in all.
+    pub cache_bytes: usize,
     /// How long a request ID may be used, and its receipt is kept, counted from the
     /// time in the ID. An older ID is refused, because nobody knows any more whether
     /// it was used.
@@ -99,6 +105,7 @@ impl Default for Options {
             read_time: Duration::from_secs(10),
             examined_edges: 100_000,
             output_bytes: 10 << 20,
+            cache_bytes: CACHE,
             receipts_kept: Duration::from_secs(24 * 60 * 60),
             log_kept: Duration::from_secs(24 * 60 * 60),
             clock: Clock::default(),
@@ -149,7 +156,8 @@ impl Database {
     pub fn open_with(folder: impl AsRef<Path>, options: Options) -> Result<Self> {
         let folder = folder.as_ref();
         let lock = prepare(folder).map_err(Error::of_read)?;
-        let store = Redb::open(folder.join(DATA)).map_err(|error| Error::from(error).of_read())?;
+        let store = Redb::open_with(folder.join(DATA), options.cache_bytes);
+        let store = store.map_err(|error| Error::from(error).of_read())?;
         Self::new(store, Some(lock), options)
     }
 
@@ -325,7 +333,8 @@ impl Database {
         }
         let _lock = prepare(folder).map_err(Error::of_read)?;
         let kept = {
-            let damaged = Redb::open(&data).map_err(|error| Error::from(error).of_read())?;
+            let damaged = Redb::open_with(&data, REBUILDING_CACHE)
+                .map_err(|error| Error::from(error).of_read())?;
             let new = Identity {
                 database: [0; 16],
                 timeline: [0; 16],
@@ -350,7 +359,8 @@ impl Database {
                 _ => {}
             }
             {
-                let store = Redb::open(&half).map_err(|error| Error::from(error).of_read())?;
+                let store = Redb::open_with(&half, REBUILDING_CACHE)
+                    .map_err(|error| Error::from(error).of_read())?;
                 manjo_graph::rebuild(graph.store(), &store).map_err(read)?;
                 let whole = Graph::open(store, new).map_err(read)?;
                 let report = manjo_graph::check::inspect(&whole, Depth::Full).map_err(read)?;
@@ -372,6 +382,8 @@ impl Database {
             }
         };
         std::fs::rename(folder.join(REBUILDING), &data).map_err(io)?;
+        // Of no use any more, and nobody else can want it: this folder is ours.
+        let _ = std::fs::remove_file(folder.join(format!("{REBUILDING}.lock")));
         Ok(Some(kept))
     }
 
