@@ -116,6 +116,8 @@ These two come right after T15. The experiment itself has its own plan (plan §2
     - On the small sets the answers have up to 9,485 rows, and a tool for agents shows about 700 at most, with exact totals. So D2-05, D2-08, and D2-09 to D2-12 have no input there that is answered in full. The first condition asked for all of them. The owner decided on 2026-12-31 that cutting such answers is fine, as long as the tools say so.
   - **Random calls:** 10,000, and not one stored byte changed.
   - **An agent host:** Claude Code listed and called all five tools in the first runs of the [agent experiment](../research/agent-experiment.md) §8. Two test clients do the same, one with the current protocol and one with an older one.
+- [ ] **T24. RFC-0010: conditions on the edges of a path.** Added on 2026-12-31, after the first look of the experiment. [RFC-0010](0010-edge-conditions.md) is proposed and waits for the owner.
+  - *Done when* the cases of the RFC pass in `manjo-ref` and in the engine; conditions are in the random comparison (T13), and a fault planted in them is found; D1-10 is right with `reach`; and S10 takes one call.
 
 ### Wave 4f: retry safety
 
