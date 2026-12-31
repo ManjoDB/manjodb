@@ -40,6 +40,25 @@ impl Database {
     /// Runs a write document. A new request ID is made for it, so if its outcome is
     /// unknown, only the data can tell. [`Database::write_once`] can be asked again.
     ///
+    /// ```
+    /// # use manjo_engine::{Database, Error, Value};
+    /// # let schema = r#"{"format": 1, "nodeTypes": {"Service": {"properties": {
+    /// #     "name": {"kind": "string", "unique": true}}}},
+    /// #   "relationshipTypes": {"CALLS": {"endpoints": [{"from": "Service", "to": "Service"}]}}}"#;
+    /// # let db = Database::open_in_memory()?;
+    /// # db.push(schema, false)?;
+    /// let mql = "write\n  add s: Service\n  set s.name = $name\n  show s._id\nend";
+    /// let name = |name: &str| [("name".into(), Some(Value::String(name.into())))].into();
+    /// let receipt = db.write(mql, &name("shop"))?;
+    /// assert_eq!(receipt.nodes["Service"].created, 1);
+    ///
+    /// // A write that breaks a rule changes nothing, and says where the mistake is.
+    /// let error = db.write(mql, &name("shop")).unwrap_err();
+    /// assert_eq!(error.code.name(), "unique_violation");
+    /// assert_eq!(db.query("find s: Service\nshow s.name", &[].into())?.rows.len(), 1);
+    /// # Ok::<(), Error>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// Any error of the document or of the database. Nothing is changed, unless the

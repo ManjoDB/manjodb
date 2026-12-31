@@ -155,7 +155,7 @@ manjo reach --fixture <folder> --start Material.name=ore \
   --step in:CONSUMES --step out:PRODUCES --finish in:NEEDS --max-depth 16 --show Material.name
 ```
 
-The plan's shorter form, `--direction in --types DEPENDS_ON`, stays for one step. `manjo shortest-path` adds `--target`. Results print as a table or, with `--json`, as in §6. A table ends with a note when `complete` is `false`.
+The plan's shorter form, `--direction in --types DEPENDS_ON`, stays for one step. `manjo shortest-path` adds `--target`. Results print as a table or, with `--format json`, as in §6. A table ends with a note when `complete` is `false`.
 
 ## 9. Alternatives
 

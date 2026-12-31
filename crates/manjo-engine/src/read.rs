@@ -26,6 +26,23 @@ use crate::value::{Records, Scope, shown};
 impl Database {
     /// Runs a read document on the state of the last commit.
     ///
+    /// ```
+    /// # use manjo_engine::{Database, Error, Value};
+    /// # let schema = r#"{"format": 1, "nodeTypes": {"Service": {"properties": {
+    /// #     "name": {"kind": "string", "unique": true}}}},
+    /// #   "relationshipTypes": {"CALLS": {"endpoints": [{"from": "Service", "to": "Service"}]}}}"#;
+    /// # let db = Database::open_in_memory()?;
+    /// # db.push(schema, false)?;
+    /// db.write("write\n  add a: Service\n  set a.name = \"shop\"\nend", &[].into())?;
+    /// let mql = "find s: Service\nwhere s.name = $name\nshow s._id, s.name";
+    /// let name = Some(Value::String("shop".into()));
+    /// let page = db.query(mql, &[("name".into(), name)].into())?;
+    /// assert_eq!(page.rows.len(), 1);
+    /// assert_eq!(page.rows[0][1], Some(Value::String("shop".into())));
+    /// assert!(!page.has_more);
+    /// # Ok::<(), Error>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// Any error of the document, `budget_exceeded`, `deadline_exceeded`,

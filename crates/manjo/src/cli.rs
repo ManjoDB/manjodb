@@ -2,7 +2,6 @@
 //! crates; this reads files and arguments, and prints.
 
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -10,57 +9,94 @@ use manjo_core::{
     Catalog, Change, Float, Target, Value, migration_file, parse_strict, rename_hints,
     value_from_json,
 };
-use manjo_mql::ir::{Bound, Constant, Parameter, Statement, Ty};
-use manjo_mql::{Diagnostic, compile};
-use manjo_ref::{Column, Database, Limits, Page, Receipt};
+use manjo_mql::compile;
+use manjo_mql::ir::{Bound, Parameter, Statement, Ty};
+use manjo_ref::{Database, Limits};
+
+use crate::failure::{Failure, diagnosed, failed, no_change, no_schema};
+use crate::output::{self, fixture_page, records};
 
 pub(crate) const USAGE: &str = "\
 usage:
-  manjo validate <document.manjoql> --schema <schema.json>
-      Check a query or write against a schema, and print its signature.
-
-  manjo run <document.manjoql> --fixture <directory> [--param name=value]... [--json]
-      Run it on the data in <directory>/schema.json and <directory>/data.jsonl.
-      The files are never changed.
-
-  manjo run <document.manjoql> --data-dir <folder> [--param name=value]... [--json]
-      Run it on the database in <folder>. A write is committed.
+  A database is a folder, and one program at a time can use it.
+  Everywhere below, --format json prints what the API gives, also for an error.
 
   manjo init --data-dir <folder>
       Make a new database without a schema.
 
-  manjo schema push <schema.json> --data-dir <folder> [--accept-data-loss]
-      Make the schema of a database equivalent to this one.
+Queries and writes
+  manjo run <document.manjoql> --data-dir <folder> [--param name=value]... [--dry-run]
+      Run it on a database. A write is committed, unless it is a dry run.
+  manjo run <document.manjoql> --fixture <directory> [--param name=value]...
+      Run it on <directory>/schema.json and <directory>/data.jsonl, with the
+      reference evaluator. The files are never changed.
+  manjo explain <document.manjoql> --data-dir <folder>
+      Show how it would run.
+  manjo profile <document.manjoql> --data-dir <folder> [--param name=value]... [--commit]
+      Run it, and show what each part did. A write is undone without --commit.
+  manjo validate <document.manjoql> --schema <schema.json>
+      Check it against a schema, and print its signature.
 
-  manjo schema diff <desired.json> --from <current.json>
-      List the steps that turn one schema into the other.
-
-  manjo migrate generate <desired.json> --from <current.json> --name <name>
-      --number <n> --epoch <current epoch>
-      Write those steps as a migration file.
-
-  manjo reach --fixture <directory> --start <node> --step <in|out>:<TYPE>... --max-depth <n>
+Paths
+  manjo reach (--data-dir <folder> | --fixture <directory>)
+      --start <node> --step <in|out>:<TYPE>... --max-depth <n>
       [--finish <in|out>:<TYPE>] [--ends-at 1,finish] [--show Type.property]
       [--where <condition>]... [--param name=value]...
-      [--max-nodes <n>] [--include-start] [--json]
+      [--max-nodes <n>] [--include-start]
       List everything that can be reached. Steps repeat in order. A node is an
       ID or Type.key=value. One step can be --direction <in|out> --types <TYPE>.
       --where belongs to the --step or --finish before it, and calls the edge e:
       --step in:DEPENDS_ON --where 'e.environment = $env' --param env=prod
-
   manjo shortest-path ... --target <node> [--min-depth 1]
       Show one shortest path. --min-depth 1 finds a way back to the start.
 
-  manjo load <directory> --data-dir <folder>
-      Make a new database in <folder> from <directory>/schema.json and
-      <directory>/data.jsonl.
+Schema
+  manjo schema pull --data-dir <folder>
+      Print the schema of a database.
+  manjo schema push <schema.json> --data-dir <folder> [--accept-data-loss]
+      Make the schema of a database equivalent to this one. For development:
+      it leaves no migration.
+  manjo schema diff <desired.json> --from <current.json>
+      List the steps that turn one schema into the other.
+  manjo migrate generate <desired.json> --from <current.json> --name <name>
+      --number <n> --epoch <current epoch>
+      Write those steps as a migration file.
+  manjo migrate apply <file-or-directory> --data-dir <folder>
+      Apply a migration file, or all in a directory, by their numbers. Those that
+      were applied before are left out.
 
+Care
+  manjo check --data-dir <folder> [--full] [--rebuild-derived]
+      Look for damage: in a sample, or in everything. --rebuild-derived makes
+      indexes and lists again from the records, and keeps the old file.
+  manjo backup create <new-folder> --data-dir <folder> [--verify]
+  manjo backup verify <backup> [--quick]
+      Restore it beside itself, check everything, and remove that again. --quick
+      only looks for changed bytes.
+  manjo backup restore <backup> --to <new-folder>
+  manjo export <new-folder> --data-dir <folder>
+      Write everything as text, for another version of ManjoDB or another
+      program. It has no memory of requests, so stop all writers before moving.
+  manjo import --from-export <export> --data-dir <new-folder>
+      Make a database from that. If it is interrupted, the same command goes on.
+  manjo load <directory> --data-dir <folder>
+      Fill a database that has no data from <directory>/schema.json and
+      <directory>/data.jsonl. The objects get new IDs.
+
+Agents
   manjo mcp --data-dir <folder> [--guide <text.md>]
       Experimental. Let an AI agent read a database, over standard input and
       output. It cannot write. There is no login: whoever starts it can read
       everything. The guide tells the agent about the data.
 
   manjo --version | --help
+
+exit codes:
+  0  success                        5  over a budget, or busy
+  1  wrong usage, or a file         6  nobody knows whether it ran
+  2  wrong query or schema          7  damaged data
+  3  refused by the data            8  storage failed
+  4  not allowed                    10 a mistake in ManjoDB
 ";
 
 /// How long a read may take (plan §9.8).
@@ -68,29 +104,22 @@ pub(crate) const READ_DEADLINE: Duration = Duration::from_secs(10);
 /// The request ID of a write on a fixture, which is loaded anew each time.
 const REQUEST: &str = "00000000-0000-7000-8000-000000000000";
 
-/// Why a command did not finish.
-pub(crate) enum Failure {
-    /// The arguments make no sense.
-    Usage(String),
-    /// The command ran and failed.
-    Failed(String),
-}
-
-pub(crate) fn failed(message: impl std::fmt::Display) -> Failure {
-    Failure::Failed(message.to_string())
-}
-
 /// Runs one command and returns what to print.
 pub(crate) fn run(arguments: &[String]) -> Result<String, Failure> {
     let Some((command, rest)) = arguments.split_first() else {
         return Ok(format!("manjo {}\n", env!("CARGO_PKG_VERSION")));
     };
-    match command.as_str() {
-        "--version" => Ok(format!("manjo {}\n", env!("CARGO_PKG_VERSION"))),
-        "--help" => Ok(USAGE.to_owned()),
-        "validate" => validate(&Options::parse(rest, &["--schema"])?),
-        "run" => {
-            let allowed = ["--fixture", "--data-dir", "--param", "--json"];
+    let of = |commands: &str| Failure::Usage(format!("the {command} commands are {commands}"));
+    let (word, after) = match rest.split_first() {
+        Some((word, after)) => (word.as_str(), after),
+        None => ("", rest),
+    };
+    match (command.as_str(), word) {
+        ("--version", _) => Ok(format!("manjo {}\n", env!("CARGO_PKG_VERSION"))),
+        ("--help", _) => Ok(USAGE.to_owned()),
+        ("validate", _) => validate(&Options::parse(rest, &["--schema"])?),
+        ("run", _) => {
+            let allowed = ["--fixture", "--data-dir", "--param", "--dry-run"];
             let options = Options::parse(rest, &allowed)?;
             match (&options.fixture, &options.folder) {
                 (Some(_), Some(_)) => Err(Failure::Usage(
@@ -100,31 +129,37 @@ pub(crate) fn run(arguments: &[String]) -> Result<String, Failure> {
                 _ => execute(&options),
             }
         }
-        "init" => crate::data::init(rest),
-        "load" => crate::data::load(rest),
-        "mcp" => crate::data::mcp(rest),
-        "reach" => crate::paths::run(rest, false),
-        "shortest-path" => crate::paths::run(rest, true),
-        "schema" => match rest.split_first() {
-            Some((word, rest)) if word == "diff" => diff(&Options::parse(rest, &["--from"])?),
-            Some((word, rest)) if word == "push" => {
-                let allowed = ["--data-dir", "--accept-data-loss"];
-                crate::data::push(&Options::parse(rest, &allowed)?)
-            }
-            _ => Err(Failure::Usage(
-                "the schema commands are `schema diff` and `schema push`".to_owned(),
-            )),
-        },
-        "migrate" => match rest.split_first() {
-            Some((word, rest)) if word == "generate" => generate(&Options::parse(
-                rest,
-                &["--from", "--name", "--number", "--epoch"],
-            )?),
-            _ => Err(Failure::Usage(
-                "the migrate command is `migrate generate`".to_owned(),
-            )),
-        },
-        other => Err(Failure::Usage(format!("unknown command `{other}`"))),
+        ("explain", _) => crate::data::explain(&Options::parse(rest, &["--data-dir"])?),
+        ("profile", _) => {
+            let allowed = ["--data-dir", "--param", "--commit"];
+            crate::data::profile(&Options::parse(rest, &allowed)?)
+        }
+        ("init", _) => crate::data::init(rest),
+        ("load", _) => crate::data::load(rest),
+        ("mcp", _) => crate::data::mcp(rest),
+        ("reach", _) => crate::paths::run(rest, false),
+        ("shortest-path", _) => crate::paths::run(rest, true),
+        ("schema", "diff") => diff(&Options::parse(after, &["--from"])?),
+        ("schema", "push") => {
+            let allowed = ["--data-dir", "--accept-data-loss"];
+            crate::data::push(&Options::parse(after, &allowed)?)
+        }
+        ("schema", "pull") => crate::data::pull(after),
+        ("schema", _) => Err(of("`schema pull`, `schema push`, and `schema diff`")),
+        ("migrate", "generate") => {
+            let allowed = ["--from", "--name", "--number", "--epoch"];
+            generate(&Options::parse(after, &allowed)?)
+        }
+        ("migrate", "apply") => crate::data::migrate(&Options::parse(after, &["--data-dir"])?),
+        ("migrate", _) => Err(of("`migrate generate` and `migrate apply`")),
+        ("check", _) => crate::care::check(rest),
+        ("backup", "create") => crate::care::backup(after),
+        ("backup", "verify") => crate::care::verify(after),
+        ("backup", "restore") => crate::care::restore(after),
+        ("backup", _) => Err(of("`backup create`, `backup verify`, and `backup restore`")),
+        ("export", _) => crate::care::export(rest),
+        ("import", _) => crate::care::import(rest),
+        (other, _) => Err(Failure::Usage(format!("unknown command `{other}`"))),
     }
 }
 
@@ -141,6 +176,8 @@ pub(crate) struct Options {
     params: BTreeMap<String, String>,
     pub(crate) json: bool,
     pub(crate) accept_data_loss: bool,
+    pub(crate) dry_run: bool,
+    pub(crate) commit: bool,
 }
 
 impl Options {
@@ -156,21 +193,24 @@ impl Options {
                 }
                 continue;
             }
-            if !allowed.contains(&argument.as_str()) {
+            if argument != "--format" && !allowed.contains(&argument.as_str()) {
                 return Err(usage(format!("unknown option `{argument}`")));
             }
-            if argument == "--json" {
-                options.json = true;
-                continue;
-            }
-            if argument == "--accept-data-loss" {
-                options.accept_data_loss = true;
+            let switch = match argument.as_str() {
+                "--accept-data-loss" => Some(&mut options.accept_data_loss),
+                "--dry-run" => Some(&mut options.dry_run),
+                "--commit" => Some(&mut options.commit),
+                _ => None,
+            };
+            if let Some(switch) = switch {
+                *switch = true;
                 continue;
             }
             let value = arguments
                 .next()
                 .ok_or_else(|| usage(format!("`{argument}` needs a value")))?;
             match argument.as_str() {
+                "--format" => options.json = is_json(value)?,
                 "--data-dir" => options.folder = Some(value.into()),
                 "--schema" => options.schema = Some(value.into()),
                 "--fixture" => options.fixture = Some(value.into()),
@@ -209,8 +249,16 @@ pub(crate) fn read(path: &Path) -> Result<String, Failure> {
 }
 
 pub(crate) fn catalog(path: &Path) -> Result<Catalog, Failure> {
-    Catalog::from_schema_document(&read(path)?)
-        .map_err(|e| failed(format!("{}: {e}", path.display())))
+    Catalog::from_schema_document(&read(path)?).map_err(no_schema(path.display()))
+}
+
+/// The value of `--format`.
+pub(crate) fn is_json(format: &str) -> Result<bool, Failure> {
+    match format {
+        "json" => Ok(true),
+        "table" => Ok(false),
+        _ => Err(Failure::Usage("`--format` is `table` or `json`".to_owned())),
+    }
 }
 
 /// The steps from `--from` to the document, with a note on standard error for
@@ -222,7 +270,9 @@ fn changes(options: &Options) -> Result<Vec<Change>, Failure> {
         ));
     };
     let current = catalog(from)?;
-    let changes = current.diff(&catalog(&options.document)?).map_err(failed)?;
+    let changes = current
+        .diff(&catalog(&options.document)?)
+        .map_err(no_change(options.document.display()))?;
     for hint in rename_hints(&current, &changes) {
         eprintln!("note: {hint}");
     }
@@ -310,10 +360,6 @@ fn generate(options: &Options) -> Result<String, Failure> {
     Ok(format!("{file:#}\n"))
 }
 
-pub(crate) fn diagnosed(source: &str) -> impl Fn(Diagnostic) -> Failure {
-    move |diagnostic| failed(diagnostic.render(source))
-}
-
 fn validate(options: &Options) -> Result<String, Failure> {
     let Some(schema) = &options.schema else {
         return Err(Failure::Usage("`validate` needs `--schema`".to_owned()));
@@ -364,6 +410,10 @@ fn execute(options: &Options) -> Result<String, Failure> {
             "`run` needs `--fixture` or `--data-dir`".to_owned(),
         ));
     };
+    if options.dry_run {
+        let message = "`--dry-run` is for a database; a fixture is never changed";
+        return Err(Failure::Usage(message.to_owned()));
+    }
     let source = read(&options.document)?;
     let data = fixture.join("data.jsonl");
     let loaded = catalog(&fixture.join("schema.json"))?;
@@ -386,7 +436,7 @@ fn execute(options: &Options) -> Result<String, Failure> {
             if options.json {
                 format!("{:#}\n", page.to_json())
             } else {
-                print_page(&page)
+                fixture_page(&page)
             }
         }
         Statement::Write(_) => {
@@ -396,127 +446,10 @@ fn execute(options: &Options) -> Result<String, Failure> {
             if options.json {
                 format!("{:#}\n", receipt.to_json())
             } else {
-                print_receipt(&receipt)
+                let row = receipt.row.as_ref();
+                let row = row.map(|row| records(&receipt.columns, std::slice::from_ref(row)));
+                output::receipt(row, &receipt.to_json()) + "The fixture files are not changed.\n"
             }
         }
     })
-}
-
-/// A value on one line, with nothing a terminal would act on.
-fn cell(value: &Option<Constant>) -> String {
-    match value {
-        None => value_cell(None),
-        Some(Constant::Value(value)) => value_cell(Some(value)),
-        Some(Constant::Node(id)) => id.to_string(),
-        Some(Constant::Edge(id)) => id.to_string(),
-    }
-}
-
-pub(crate) fn value_cell(value: Option<&Value>) -> String {
-    match value {
-        None => "(missing)".to_owned(),
-        Some(Value::Bool(b)) => b.to_string(),
-        Some(Value::Int(i)) => i.to_string(),
-        Some(Value::Float(f)) => format!("{:?}", f.get()),
-        Some(Value::String(text)) => printable(text),
-    }
-}
-
-pub(crate) fn printable(text: &str) -> String {
-    text.chars()
-        .flat_map(|c| {
-            let escaped = c.is_control().then(|| c.escape_default());
-            let plain = (!c.is_control()).then_some(c);
-            escaped.into_iter().flatten().chain(plain)
-        })
-        .collect()
-}
-
-fn records(columns: &[Column], rows: &[Vec<Option<Constant>>]) -> String {
-    let header: Vec<String> = columns.iter().map(|c| printable(&c.name)).collect();
-    let header: Vec<&str> = header.iter().map(String::as_str).collect();
-    let rows: Vec<Vec<String>> = rows
-        .iter()
-        .map(|row| row.iter().map(cell).collect())
-        .collect();
-    table(&header, &rows)
-}
-
-/// Cells in columns as wide as they need.
-pub(crate) fn table(header: &[&str], rows: &[Vec<String>]) -> String {
-    let header: Vec<String> = header.iter().map(|&name| name.to_owned()).collect();
-    let widths: Vec<usize> = header
-        .iter()
-        .enumerate()
-        .map(|(i, name)| {
-            let cells = rows.iter().map(|row| row[i].chars().count());
-            cells.chain([name.chars().count()]).max().unwrap_or(0)
-        })
-        .collect();
-    let line = |cells: &[String]| {
-        let padded: Vec<String> = cells
-            .iter()
-            .zip(&widths)
-            .map(|(cell, width)| format!("{cell:<width$}"))
-            .collect();
-        format!("{}\n", padded.join("  ").trim_end())
-    };
-    let rule: Vec<String> = widths.iter().map(|width| "-".repeat(*width)).collect();
-    let mut out = line(&header) + &line(&rule);
-    for row in rows {
-        out += &line(row);
-    }
-    out
-}
-
-fn print_page(page: &Page) -> String {
-    let more = more(
-        page.rows.len(),
-        page.has_more,
-        page.cursor.as_deref(),
-        page.limit,
-    );
-    records(&page.columns, &page.rows) + &more
-}
-
-/// What stands below the rows: their number, and how to get the next ones.
-pub(crate) fn more(count: usize, has_more: bool, cursor: Option<&str>, limit: u32) -> String {
-    let plural = if count == 1 { "" } else { "s" };
-    let mut out = format!("\n{count} row{plural}\n");
-    match cursor {
-        Some(cursor) => {
-            let _ = writeln!(
-                out,
-                "More rows: end the query with `take {limit} after $cursor`, and add --param cursor={cursor}"
-            );
-        }
-        None if has_more => out += "More rows exist, and `distinct` has no cursor yet.\n",
-        None => {}
-    }
-    out
-}
-
-fn print_receipt(receipt: &Receipt) -> String {
-    let mut out = String::new();
-    if let Some(row) = &receipt.row {
-        out += &records(&receipt.columns, std::slice::from_ref(row));
-        out.push('\n');
-    }
-    for (name, counts) in receipt.nodes.iter().chain(&receipt.edges) {
-        let parts: Vec<String> = [
-            (counts.created, "created"),
-            (counts.updated, "updated"),
-            (counts.removed, "removed"),
-        ]
-        .iter()
-        .filter(|(count, _)| *count > 0)
-        .map(|(count, what)| format!("{count} {what}"))
-        .collect();
-        let _ = writeln!(out, "{}: {}", printable(name), parts.join(", "));
-    }
-    if receipt.nodes.is_empty() && receipt.edges.is_empty() {
-        out += "Nothing changes.\n";
-    }
-    out += "The fixture files are not changed.\n";
-    out
 }

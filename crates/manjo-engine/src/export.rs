@@ -171,6 +171,20 @@ impl Database {
     /// The folder must not be there, or be empty, or hold what is left of an export that
     /// was interrupted. A folder without a `manifest.json` is no export.
     ///
+    /// ```
+    /// # use manjo_engine::{Database, Error};
+    /// # let place = std::env::temp_dir().join(format!("manjo-export-{}", std::process::id()));
+    /// # let db = Database::open_in_memory()?;
+    /// # db.push(r#"{"format": 1, "nodeTypes": {"Service": {}}}"#, false)?;
+    /// db.export(place.join("text"))?;
+    /// Database::import(place.join("text"), place.join("moved"))?;
+    /// let moved = Database::open(place.join("moved"))?;
+    /// # assert!(moved.snapshot()?.catalog().node_type("Service").is_some());
+    /// # drop(moved);
+    /// # std::fs::remove_dir_all(&place).unwrap();
+    /// # Ok::<(), Error>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// `corrupt` for damage in the database, `storage_full`, or `storage_failed`, also

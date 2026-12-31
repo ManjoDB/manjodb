@@ -131,6 +131,22 @@ impl Database {
     /// The folder must not be there, or be empty, or hold what is left of a backup that
     /// was interrupted. A folder without a `manifest.json` is no backup.
     ///
+    /// ```
+    /// # use manjo_engine::{Database, Depth, Error};
+    /// # let place = std::env::temp_dir().join(format!("manjo-backup-{}", std::process::id()));
+    /// # let db = Database::open_in_memory()?;
+    /// # db.push(r#"{"format": 1, "nodeTypes": {"Service": {}}}"#, false)?;
+    /// db.backup(place.join("monday"))?;
+    /// Database::verify(place.join("monday"), Depth::Full)?;
+    /// // Later, after a loss:
+    /// Database::restore(place.join("monday"), place.join("restored"))?;
+    /// let restored = Database::open(place.join("restored"))?;
+    /// # assert!(restored.snapshot()?.catalog().node_type("Service").is_some());
+    /// # drop(restored);
+    /// # std::fs::remove_dir_all(&place).unwrap();
+    /// # Ok::<(), Error>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// `corrupt` for damage in the database, `storage_full`, or `storage_failed`, also

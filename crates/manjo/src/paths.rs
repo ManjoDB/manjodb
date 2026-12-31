@@ -11,27 +11,42 @@ use manjo_mql::conditions;
 use manjo_ref::{Database, Limits};
 use serde_json::{Map, Value as Json, json};
 
-use crate::cli::{
-    Failure, READ_DEADLINE, add_parameter, catalog, failed, parameter, printable, read, table,
-};
+use crate::cli::{READ_DEADLINE, add_parameter, catalog, is_json, parameter, read};
+use crate::data::existing;
+use crate::failure::{Failure, failed, no_path, refused};
+use crate::output::{printable, table};
 
 pub(crate) fn run(arguments: &[String], shortest: bool) -> Result<String, Failure> {
     let options = Options::parse(arguments, shortest)?;
-    let schema = catalog(&options.fixture.join("schema.json"))?;
-    let data = options.fixture.join("data.jsonl");
-    let database = Database::load(schema.clone(), [0; 16], &read(&data)?)
-        .map_err(|e| failed(format!("{}: {e}", data.display())))?;
-
-    let request = options.request(&schema)?;
-    let limits = Limits {
-        deadline: Some(Instant::now() + READ_DEADLINE),
-        ..Limits::default()
+    let body = match &options.place {
+        Place::Fixture(fixture) => {
+            let schema = catalog(&fixture.join("schema.json"))?;
+            let data = fixture.join("data.jsonl");
+            let database = Database::load(schema.clone(), [0; 16], &read(&data)?);
+            let database =
+                database.map_err(|error| failed(format!("{}: {error}", data.display())))?;
+            let request = options.request(&schema)?;
+            let limits = Limits {
+                deadline: Some(Instant::now() + READ_DEADLINE),
+                ..Limits::default()
+            };
+            let body = match shortest {
+                true => database.shortest_path(&request, limits),
+                false => database.reach(&request, limits),
+            };
+            body.map_err(no_path)?
+        }
+        Place::Folder(folder) => {
+            let database = existing(folder)?;
+            let read = database.snapshot().map_err(refused(None))?;
+            let request = options.request(read.catalog())?;
+            let body = match shortest {
+                true => database.shortest_path(&request),
+                false => database.reach(&request),
+            };
+            body.map_err(refused(None))?
+        }
     };
-    let body = match shortest {
-        true => database.shortest_path(&request, limits),
-        false => database.reach(&request, limits),
-    }
-    .map_err(failed)?;
     Ok(match (options.json, shortest) {
         (true, _) => format!("{body:#}\n"),
         (false, true) => print_path(&body, &options),
@@ -39,9 +54,21 @@ pub(crate) fn run(arguments: &[String], shortest: bool) -> Result<String, Failur
     })
 }
 
+/// Where the data is.
+enum Place {
+    Fixture(PathBuf),
+    Folder(PathBuf),
+}
+
+impl Default for Place {
+    fn default() -> Self {
+        Self::Folder(PathBuf::new())
+    }
+}
+
 #[derive(Default)]
 struct Options {
-    fixture: PathBuf,
+    place: Place,
     start: String,
     target: Option<String>,
     steps: Vec<Json>,
@@ -68,22 +95,15 @@ fn step(text: &str) -> Result<Json, Failure> {
 impl Options {
     fn parse(arguments: &[String], shortest: bool) -> Result<Self, Failure> {
         let mut options = Self::default();
-        let (mut fixture, mut start, mut depth) = (None, None, None);
+        let (mut place, mut start, mut depth) = (None, None, None);
         let (mut direction, mut types) = (None, None);
         // Whether the last hop given was `--finish`, which can come before a step.
         let mut at_finish = false;
         let mut arguments = arguments.iter();
         while let Some(argument) = arguments.next() {
-            match argument.as_str() {
-                "--json" => {
-                    options.json = true;
-                    continue;
-                }
-                "--include-start" if !shortest => {
-                    options.fields.insert("include_start".into(), json!(true));
-                    continue;
-                }
-                _ => {}
+            if argument == "--include-start" && !shortest {
+                options.fields.insert("include_start".into(), json!(true));
+                continue;
             }
             let mut value = || {
                 let value = arguments.next();
@@ -94,7 +114,17 @@ impl Options {
                 number.map_err(|_| usage(format!("`{argument}` is a whole number")))
             };
             match argument.as_str() {
-                "--fixture" => fixture = Some(PathBuf::from(value()?)),
+                "--format" => options.json = is_json(value()?)?,
+                "--fixture" | "--data-dir" => {
+                    let path = PathBuf::from(value()?);
+                    let given = match argument == "--fixture" {
+                        true => Place::Fixture(path),
+                        false => Place::Folder(path),
+                    };
+                    if place.replace(given).is_some() {
+                        return Err(usage("give one `--data-dir` or `--fixture`"));
+                    }
+                }
                 "--start" => start = Some(value()?.clone()),
                 "--target" if shortest => options.target = Some(value()?.clone()),
                 "--step" => {
@@ -165,7 +195,7 @@ impl Options {
             _ => return Err(usage("`--direction` and `--types` go together")),
         }
         let missing = |name: &str| usage(format!("`{name}` is needed"));
-        options.fixture = fixture.ok_or_else(|| missing("--fixture"))?;
+        options.place = place.ok_or_else(|| missing("--data-dir"))?;
         options.start = start.ok_or_else(|| missing("--start"))?;
         options.max_depth = depth.ok_or_else(|| missing("--max-depth"))?;
         if options.steps.is_empty() {

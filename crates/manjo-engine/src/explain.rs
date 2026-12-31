@@ -530,6 +530,19 @@ impl Explanation {
 }
 
 /// One line for each operator, with its line in the document.
+impl Profile {
+    /// As JSON: the plan with what was counted, and under `result` the body that the
+    /// document gives without being measured.
+    pub fn to_json(&self) -> Json {
+        let mut body = self.explanation.to_json();
+        body["result"] = match &self.result {
+            Profiled::Page(page) => page.to_json(),
+            Profiled::Receipt(receipt) => receipt.to_json(),
+        };
+        body
+    }
+}
+
 impl fmt::Display for Explanation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let statement = self.signature["statement"].as_str().unwrap_or("?");

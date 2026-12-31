@@ -143,6 +143,22 @@ impl Database {
     /// Opens the database in this folder, or makes one in a folder that is empty or
     /// not there. After a crash, the first opening reads all of the data.
     ///
+    /// ```
+    /// # use manjo_engine::{Database, Error};
+    /// # let folder = std::env::temp_dir().join(format!("manjo-example-{}", std::process::id()));
+    /// let db = Database::open(&folder)?;
+    /// db.push(r#"{"format": 1, "nodeTypes": {"Service": {}}}"#, false)?;
+    /// // Nobody else can have it open.
+    /// assert_eq!(Database::open(&folder).unwrap_err().code.name(), "storage_failed");
+    /// drop(db);
+    ///
+    /// let db = Database::open(&folder)?;
+    /// assert!(db.snapshot()?.catalog().node_type("Service").is_some());
+    /// # drop(db);
+    /// # std::fs::remove_dir_all(&folder).unwrap();
+    /// # Ok::<(), Error>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// `storage_failed` if another program has it open, or if the folder holds
@@ -222,6 +238,26 @@ impl Database {
 
     /// Reads one state of the database.
     ///
+    /// ```
+    /// # use manjo_engine::{Database, Error, Value};
+    /// # let schema = r#"{"format": 1, "nodeTypes": {"Service": {"properties": {
+    /// #     "name": {"kind": "string", "unique": true}}}},
+    /// #   "relationshipTypes": {"CALLS": {"endpoints": [{"from": "Service", "to": "Service"}]}}}"#;
+    /// # let db = Database::open_in_memory()?;
+    /// # db.push(schema, false)?;
+    /// db.write("write\n  add s: Service\n  set s.name = \"shop\"\nend", &[].into())?;
+    /// let names = db.read(|snapshot| {
+    ///     let mut names = Vec::new();
+    ///     for id in snapshot.nodes("Service")? {
+    ///         let node = snapshot.node(id?)?.expect("it was just listed");
+    ///         names.push(node.properties["name"].clone());
+    ///     }
+    ///     Ok(names)
+    /// })?;
+    /// assert_eq!(names, [Value::String("shop".into())]);
+    /// # Ok::<(), Error>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// The error of `work`, or as for [`Database::snapshot`].
@@ -235,6 +271,26 @@ impl Database {
     ///
     /// Such a write has no receipt. If its outcome is unknown, only the data can
     /// tell.
+    ///
+    /// ```
+    /// # use manjo_engine::{Database, Error, Value};
+    /// # let schema = r#"{"format": 1, "nodeTypes": {"Service": {"properties": {
+    /// #     "name": {"kind": "string", "unique": true}}}},
+    /// #   "relationshipTypes": {"CALLS": {"endpoints": [{"from": "Service", "to": "Service"}]}}}"#;
+    /// # let db = Database::open_in_memory()?;
+    /// # db.push(schema, false)?;
+    /// let (shop, billing) = db.write_tx(|tx| {
+    ///     let shop = tx.add_node("Service", [("name", Value::String("shop".into()))])?;
+    ///     let billing = tx.add_node("Service", [("name", Value::String("billing".into()))])?;
+    ///     tx.add_edge("CALLS", shop, billing, [])?;
+    ///     Ok((shop, billing))
+    /// })?;
+    /// // If the work fails, or breaks a rule of the schema, nothing is kept.
+    /// let failed = db.write_tx(|tx| tx.add_node("Service", [("name", Value::String("shop".into()))]));
+    /// assert_eq!(failed.unwrap_err().code.name(), "unique_violation");
+    /// assert_eq!(db.snapshot()?.nodes("Service")?.count(), 2);
+    /// # Ok::<(), Error>(())
+    /// ```
     ///
     /// # Errors
     ///
