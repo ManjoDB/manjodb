@@ -9,6 +9,7 @@ pub mod check;
 mod ends;
 mod graph;
 pub mod layout;
+mod rebuild;
 mod schema;
 pub mod store;
 pub mod sum;
@@ -17,3 +18,4 @@ pub use graph::{
     Effect, Element, Error, Graph, INDEXED_BYTES, Identity, Limits, Request, Result, Snapshot,
     Transaction, Windows, made, unrecorded_id,
 };
+pub use rebuild::rebuild;
