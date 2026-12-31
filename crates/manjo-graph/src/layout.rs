@@ -22,7 +22,7 @@ const ADJACENT: u8 = 0x05;
 const MEMBER: u8 = 0x06;
 const INDEX: u8 = 0x07;
 const RECEIPT: u8 = 0x09;
-const LOG: u8 = 0x0a;
+pub(crate) const LOG: u8 = 0x0a;
 
 /// Ends the key of an open block. No edge has this ID.
 const OPEN: u64 = u64::MAX;

@@ -1,6 +1,6 @@
 //! The catalog: what the engine enforces, built from a schema document (RFC-0003).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use serde_json::{Map, Value as Json};
@@ -269,6 +269,66 @@ impl Catalog {
         catalog.last_id = ids.0;
         Ok(catalog)
     }
+
+    /// The schema document that describes this catalog. Equivalent catalogs give equal
+    /// documents, whatever their IDs.
+    pub fn to_schema_document(&self) -> Json {
+        let properties = |all: &BTreeMap<String, Property>| -> Json {
+            let all = all.iter().map(|(name, property)| {
+                let mut body = Map::from_iter([("kind".to_owned(), property.kind.name().into())]);
+                let mut flag = |name: &str, is_set: bool| {
+                    if is_set {
+                        body.insert(name.to_owned(), true.into());
+                    }
+                };
+                flag("optional", property.optional);
+                flag("unique", property.unique);
+                // A unique property always has an index.
+                flag("index", property.index.is_some() && !property.unique);
+                (name.clone(), Json::Object(body))
+            });
+            Json::Object(all.collect())
+        };
+        let body = |allows_undeclared: bool, all: &BTreeMap<String, Property>| {
+            let mut body = Map::new();
+            if allows_undeclared {
+                body.insert("undeclared".to_owned(), "allow".into());
+            }
+            if !all.is_empty() {
+                body.insert("properties".to_owned(), properties(all));
+            }
+            body
+        };
+        let node_types = self.node_types.iter().map(|(name, of)| {
+            let body = body(of.allows_undeclared, &of.properties);
+            (name.clone(), Json::Object(body))
+        });
+        let relationship_types = self.relationship_types.iter().map(|(name, of)| {
+            let mut body = body(of.allows_undeclared, &of.properties);
+            let name_of = |id| self.node_type_name(id).unwrap_or_default();
+            let ends = of
+                .endpoints()
+                .map(|(from, to)| (name_of(from), name_of(to)));
+            let ends: BTreeSet<(&str, &str)> = ends.collect();
+            let ends = ends.into_iter().map(|(from, to)| {
+                let ends = [("from", from), ("to", to)];
+                let ends = ends.map(|(key, name)| (key.to_owned(), Json::from(name)));
+                Json::Object(ends.into_iter().collect())
+            });
+            body.insert("endpoints".to_owned(), Json::Array(ends.collect()));
+            (name.clone(), Json::Object(body))
+        });
+        let mut document = Map::from_iter([("format".to_owned(), Json::from(1))]);
+        for (key, types) in [
+            ("nodeTypes", node_types.collect::<Map<_, _>>()),
+            ("relationshipTypes", relationship_types.collect()),
+        ] {
+            if !types.is_empty() {
+                document.insert(key.to_owned(), Json::Object(types));
+            }
+        }
+        Json::Object(document)
+    }
 }
 
 #[derive(Default)]
@@ -496,6 +556,31 @@ mod tests {
         ] {
             Catalog::from_schema_document(text).unwrap();
         }
+    }
+
+    #[test]
+    fn a_catalog_can_be_written_as_a_document() {
+        let corpus = include_str!("../../../spec/corpus/schema-documents.json");
+        let corpus: Json = serde_json::from_str(corpus).unwrap();
+        let mut documents: Vec<Json> = Vec::new();
+        for group in corpus.as_object().unwrap().values() {
+            let cases = group.as_array().into_iter().flatten();
+            documents.extend(cases.map(|case| case["document"].clone()));
+        }
+        for file in ["d1-dependency-impact", "d2-data-lineage"] {
+            let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../spec/corpus/schemas/");
+            let text = std::fs::read_to_string(format!("{path}{file}.json")).unwrap();
+            documents.push(serde_json::from_str(&text).unwrap());
+        }
+        let mut written = 0;
+        for catalog in documents.iter().filter_map(|document| load(document).ok()) {
+            let document = catalog.to_schema_document();
+            // The IDs follow from the names, so they are the same too.
+            assert_eq!(load(&document).as_ref(), Ok(&catalog), "{document}");
+            assert_eq!(load(&document).unwrap().to_schema_document(), document);
+            written += 1;
+        }
+        assert!(written >= 5, "{written}");
     }
 
     #[test]

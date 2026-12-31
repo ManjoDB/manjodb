@@ -68,7 +68,9 @@ fn query(
 
     // A cursor is checked before any work is done for it.
     let (database, epoch) = (snapshot.database()?, snapshot.epoch());
-    let origin = Origin::new(database, epoch, mql, &bound, &arguments, read.after);
+    // After a restore, the same commit numbers belong to other commits.
+    let history = [database, snapshot.timeline()?];
+    let origin = Origin::new(history, epoch, mql, &bound, &arguments, read.after);
     let after = match read.after {
         Some(index) => Some(position(&origin, &plan, &bound, &arguments, index)?),
         None => None,

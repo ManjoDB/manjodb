@@ -21,6 +21,8 @@ const VALUE = 'crates/manjo-engine/src/value.rs';
 const GRAPH = 'crates/manjo-graph/src/graph.rs';
 const REQUESTS = 'crates/manjo-graph/src/graph/requests.rs';
 const MIGRATE = 'crates/manjo-graph/src/graph/migrate.rs';
+const COPY = 'crates/manjo-graph/src/copy.rs';
+const PAGE = 'crates/manjo-engine/src/page.rs';
 
 // Name, file, what is there, and what is put in its place. Line breaks and spaces do
 // not matter. Faults that only make something slower, or change a budget, are not
@@ -57,6 +59,11 @@ export const FAULTS = [
   ['keeps the values of a dropped property', MIGRATE, 'properties.remove(&dropped);', 'let _ = (&properties, &dropped);'],
   ['forgets to adopt undeclared values', MIGRATE, 'properties.insert(PropertyKey::Declared(property), value);', 'let _ = (property, value);'],
   ['keeps edges of an endpoint pair that is gone', MIGRATE, 'accept(step, &losing)?; self.remove(of, &losing, &progress.meter) } Change::DropProperty', 'accept(step, &losing)?; Ok(()) } Change::DropProperty'],
+  ['gives lost IDs to other objects after a restore', COPY, 'next.checked_add(AHEAD)', 'next.checked_add(AHEAD - AHEAD)'],
+  ['goes on with a cursor from before a restore', PAGE, 'bytes.extend(timeline);', 'let _ = timeline;'],
+  ['keeps the history of a backup', COPY, 'sum::put(write, bytes, &[EMPTY, &timeline].concat())', '{ let _ = timeline; Ok(write.put(bytes, sealed)?) }'],
+  ['leaves the receipts out of a backup', COPY, 'Key::Log(_) => {}', 'Key::Log(_) | Key::Receipt(_) => {}'],
+  ['says that a restored log goes back to the beginning', COPY, 'if name == "log_floor" => {', 'if name == "log_floor" && next == 0 => {'],
 ];
 
 /** A pattern for the same tokens with any space between them. */

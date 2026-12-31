@@ -145,6 +145,8 @@ pub(crate) struct Maker {
     sent: Vec<Json>,
     /// How many queries there were.
     queries: u64,
+    /// Whether there is a backup.
+    saved: bool,
 }
 
 impl Maker {
@@ -175,7 +177,7 @@ impl Maker {
         // From 100 on is what needs many tries before a mistake shows: paths, and seeks
         // by a value of another kind.
         match document.dice.roll(125) {
-            0..43 => self.write(&mut document, now.time),
+            0..42 => self.write(&mut document, now.time),
             43 => {
                 let jump = document.dice.pick(&[
                     MINUTE,
@@ -225,7 +227,13 @@ impl Maker {
             89..93 | 100..116 if document.join().is_some() => document.path(),
             93..97 => json!({"do": "migrate", "steps": migration(dice, catalog)}),
             97 => json!({"do": "push", "schema": schema(dice), "accept": dice.chance(2)}),
-            98 | 99 => json!({"do": "reopen"}),
+            98 if document.dice.chance(3) => json!({"do": "move"}),
+            98 => json!({"do": "reopen"}),
+            42 | 99 => {
+                let again = self.saved && !document.dice.chance(3);
+                self.saved = true;
+                json!({"do": if again { "restore" } else { "backup" }})
+            }
             // No query has another page.
             _ => self.write(&mut document, now.time),
         }

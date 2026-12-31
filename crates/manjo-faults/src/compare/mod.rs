@@ -17,6 +17,9 @@
 //! | `lookup` | The client asks what became of a request, and so fences one that did not happen |
 //! | `time` | Both clocks are set, ahead or back |
 //! | `reopen` | The database is closed and opened |
+//! | `backup` | Both sides keep a copy, in place of the last one |
+//! | `move` | The engine is exported, and goes on with an import of that |
+//! | `restore` | Both go back to that copy. The client keeps its cursors |
 //!
 //! Both share the front end, the values, and the catalog. A mistake in those stays
 //! hidden here, and only the corpus can show it.
@@ -27,7 +30,7 @@ mod shrink;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -78,6 +81,31 @@ struct Pair {
     receipts: BTreeMap<String, Receipt>,
     /// What the clock of the engine says.
     clock: Arc<AtomicI64>,
+    saved: Option<Saved>,
+    restores: u64,
+    /// For backups. It is there once it is needed.
+    folder: PathBuf,
+}
+
+/// What a restore goes back to. The backup itself is in the folder.
+struct Saved {
+    reference: manjo_ref::Database,
+    numbers: [u64; 2],
+    receipts: BTreeMap<String, Receipt>,
+    commit_seq: u64,
+}
+
+impl Drop for Pair {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.folder);
+    }
+}
+
+/// A folder of its own for each pair.
+fn new_folder() -> PathBuf {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let (process, n) = (std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst));
+    std::env::temp_dir().join(format!("manjo-compare-{process}-{n}"))
 }
 
 /// When a history begins, in milliseconds since 1970.
@@ -227,6 +255,9 @@ impl Pair {
             numbers: [1, 1],
             cursors: BTreeMap::new(),
             receipts: BTreeMap::new(),
+            saved: None,
+            restores: 0,
+            folder: new_folder(),
         })
     }
 
@@ -252,7 +283,7 @@ impl Pair {
 
     /// Does one step on both sides. Returns the answer they agreed on.
     fn step(&mut self, step: &Json) -> Answer<Json> {
-        let before = self.commit_seq()?;
+        let mut before = self.commit_seq()?;
         let objects = dump_ref(&self.reference);
         let kind = text(step, "do");
         let answer = match kind {
@@ -278,6 +309,18 @@ impl Pair {
                 self.open()?;
                 json!([])
             }
+            "backup" => self.backup()?,
+            "move" => {
+                before = self.moved()?;
+                json!([])
+            }
+            "restore" => match self.restore()? {
+                Some(commit_seq) => {
+                    before = commit_seq;
+                    json!([])
+                }
+                None => json!(["", "nothing_saved"]),
+            },
             other => panic!("no step `{other}`"),
         };
 
@@ -304,6 +347,7 @@ impl Pair {
         }
         let changed = match kind {
             "migrate" | "push" => answer == json!(true),
+            "restore" | "move" => false,
             _ => theirs != objects,
         };
         let after = self.commit_seq()?;
@@ -314,6 +358,86 @@ impl Pair {
             ));
         }
         Ok(answer)
+    }
+
+    fn backup(&mut self) -> Answer<Json> {
+        let failed = |error: Error| ("answer", error.to_string());
+        let folder = self.folder.join("backup");
+        let _ = std::fs::remove_dir_all(&folder);
+        let manifest = self.db().backup(&folder).map_err(failed)?;
+        let nodes: u64 = manifest.nodes.values().sum();
+        let edges: u64 = manifest.edges.values().sum();
+        let ours = json!([nodes, edges, manifest.catalog_epoch]);
+        let objects = dump_ref(&self.reference);
+        let count = |sort: &str| objects.lines().filter(|line| line.contains(sort)).count();
+        // Each line has the ID of its object under one of these, and JSON escapes quotes.
+        let theirs = json!([
+            count("\"node\":\""),
+            count("\"edge\":\""),
+            self.reference.epoch()
+        ]);
+        agree(&ours, &theirs)?;
+        self.saved = Some(Saved {
+            reference: self.reference.clone(),
+            numbers: self.numbers,
+            receipts: self.receipts.clone(),
+            commit_seq: self.commit_seq()?,
+        });
+        Ok(json!([]))
+    }
+
+    /// Returns the last commit of the import, which has other numbers.
+    fn moved(&mut self) -> Answer<u64> {
+        let failed = |error: Error| ("answer", error.to_string());
+        let io = |error: std::io::Error| ("answer", error.to_string());
+        let (from, to) = (self.folder.join("export"), self.folder.join("imported"));
+        self.db().export(&from).map_err(failed)?;
+        // The two were written apart, and must write the same.
+        let data = std::fs::read_to_string(from.join("data.jsonl")).map_err(io)?;
+        if data != self.reference.dump() {
+            let theirs = self.reference.dump();
+            return Err((
+                "data",
+                format!("exported:\n{data}\nthe reference:\n{theirs}"),
+            ));
+        }
+        Database::import(&from, &to).map_err(failed)?;
+        let file = std::fs::read(to.join("data.redb")).map_err(io)?;
+        for folder in [from, to] {
+            std::fs::remove_dir_all(folder).map_err(io)?;
+        }
+        self.restores += 1;
+        self.reference.forget_requests(self.restores);
+        self.receipts.clear();
+        self.db = None;
+        self.life.replace(file);
+        self.open()?;
+        self.commit_seq()
+    }
+
+    /// Returns the last commit in the backup, if there is one.
+    fn restore(&mut self) -> Answer<Option<u64>> {
+        let Some(saved) = &self.saved else {
+            return Ok(None);
+        };
+        let to = self.folder.join("restored");
+        let made = Database::restore(self.folder.join("backup"), &to);
+        made.map_err(|error| ("answer", error.to_string()))?;
+        let file = std::fs::read(to.join("data.redb"));
+        let file = file.map_err(|error| ("answer", error.to_string()))?;
+        let _ = std::fs::remove_dir_all(&to);
+        self.restores += 1;
+        self.reference = saved.reference.clone();
+        self.reference.begin_new_history(self.restores);
+        let now = self.clock.load(Ordering::SeqCst);
+        self.reference.set_time(now.unsigned_abs());
+        self.numbers = saved.numbers;
+        self.receipts = saved.receipts.clone();
+        let commit_seq = saved.commit_seq;
+        self.db = None;
+        self.life.replace(file);
+        self.open()?;
+        Ok(Some(commit_seq))
     }
 
     fn commit_seq(&self) -> Answer<u64> {

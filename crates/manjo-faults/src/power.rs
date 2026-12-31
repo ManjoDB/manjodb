@@ -282,6 +282,11 @@ impl Life {
         *self = Self::of(file);
     }
 
+    /// Puts another file on the disk. To be called when the database is closed.
+    pub fn replace(&mut self, file: Vec<u8>) {
+        *self = Self::of(file);
+    }
+
     /// How much has happened since it was opened.
     pub fn events(&self) -> usize {
         self.disk.0.lock().unwrap().events.len()

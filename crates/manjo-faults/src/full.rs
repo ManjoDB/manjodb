@@ -75,7 +75,7 @@ pub fn run(settings: &Settings) -> Result<Report, String> {
 }
 
 /// Takes all the space there is.
-fn fill_up(path: &Path) -> Result<(), String> {
+pub(crate) fn fill_up(path: &Path) -> Result<(), String> {
     let mut file = std::fs::File::create(path).map_err(|error| error.to_string())?;
     // Not zeros, which a file system could leave out.
     let piece = vec![0xa5; PIECE];
