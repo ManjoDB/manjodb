@@ -59,10 +59,6 @@ fn list() -> Vec<Tool> {
     };
     let tools = all["tools"].as_array().into_iter().flatten();
     let tools = tools.map(|tool| {
-        let mut input = tool["inputSchema"].clone();
-        if input.to_string().contains("#/$defs/") {
-            input["$defs"] = all["$defs"].clone();
-        }
         let hints = ToolAnnotations::from_raw(
             Some(text(&tool["title"])),
             Some(true),
@@ -73,7 +69,7 @@ fn list() -> Vec<Tool> {
         Tool::new(
             text(&tool["name"]),
             text(&tool["description"]),
-            object(&input),
+            object(&tool["inputSchema"]),
         )
         .with_title(text(&tool["title"]))
         .with_raw_output_schema(object(&tool["outputSchema"]))

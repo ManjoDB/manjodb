@@ -29,3 +29,5 @@ CI runs the tests, which need no database and no model.
 - **Counting and sorting.** SQL does it. With MQL the agent does it itself (S11, L11).
 - **Paths.** Both have `reach` and `shortest_path`. In PostgreSQL they are functions that a query can join and filter.
 - **The name lookup** is the same: `hand.mjs` compares 200 searches.
+
+**Changed since step 2.** The texts of ManjoDB's tools were shortened on 2026-12-31, from 7,634 to 5,417 characters. That should save about 1,000 tokens in each request, which is an estimate from the step 2 numbers. No agent has used the new texts yet, so results of step 2 and of a later run are not comparable.
