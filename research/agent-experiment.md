@@ -1,6 +1,15 @@
 # The small agent experiment
 
-**Status: step 2 was run on 2026-12-31, and its result is in §8.** Both setups got 7 of 8 right, and PostgreSQL already manages questions like these. Step 3 has not been approved.
+**Status: ended on 2026-12-31 with what there is.** Step 2 was run (§8), and then ManjoDB alone once more after three changes (§9). Step 3 was not run, and is not planned.
+
+**Answer, as far as 24 runs can give one:**
+
+- **A well-prepared PostgreSQL already gets questions like these right.** So did ManjoDB, and neither gave a wrong answer without noticing. No difference in right answers was seen, and eight questions could only have shown a very large one.
+- **Agents got stuck with ManjoDB in two places:** conditions along the way, which are repaired, and "the latest of each", which needs sorting and is not.
+- **ManjoDB costs an agent more reading:** 2.3 times as much as PostgreSQL at first, and 1.5 times after the repairs.
+- **Open:** whether there are questions of this kind where PostgreSQL makes mistakes and ManjoDB does not. Only harder questions could show that, in a new trial with a plan of its own.
+
+The repeat in §9 departs from the plan: §4 says that the questions of step 2 are not used again, and that the tools do not change before step 3 is over. It shows what the repairs did, and is no second comparison.
 
 **Question.** Where do AI agents get stuck when they answer impact and lineage questions with ManjoDB, and does a well-prepared PostgreSQL already get nearly everything right?
 
