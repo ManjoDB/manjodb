@@ -133,3 +133,25 @@ All three recommendations were accepted.
 - **Usage:** the 16 runs moved the five-hour limit from about 20% to 22%, and the weekly one by less than 1 point. Extra usage was reported as off in every run.
 
 **Recommendation: do not run step 3 as planned.** It would ask similar questions, and both setups would probably get nearly all of them right. First repair what cost the most, which helps people too: let `reach` test the properties of edges, and shorten the descriptions of the tools. After that, a trial makes sense only with harder questions, where PostgreSQL makes mistakes.
+
+## 9. ManjoDB again, after three changes (2026-12-31)
+
+Before this, three things changed: `reach` can test edges ([RFC-0010](../rfcs/0010-edge-conditions.md)), the texts of the tools are 25% shorter, and the instructions say what to answer about a thing that does not exist. Then the eight questions were asked once more, with ManjoDB only, and with the same model and version of the program. The records are in [`again.json`](../bench/agents/results/again.json).
+
+| | ManjoDB before | ManjoDB now | PostgreSQL, step 2 |
+| --- | --- | --- | --- |
+| Right | 7 of 8 | **8 of 8** | 7 of 8 |
+| Silently wrong | 0 | 0 | 0 |
+| Calls to tools | 35 | **23** | 20 |
+| Tokens read | 238,963 | **152,384** | 101,905 |
+| Tokens written | 10,987 | **8,462** | 6,857 |
+
+**The eighth right answer is no gain of ManjoDB.** It is S12, where the instructions were unclear. PostgreSQL would most likely get it too, and was not asked again.
+
+- **Conditions work for an agent.** S10 took 2 calls instead of 8, and 13,525 tokens instead of 53,553. The owner's guide to the data shows such a condition, as the guide for PostgreSQL shows its way, so this does not tell whether an agent finds it alone.
+- **The shorter texts did no harm that can be seen,** and save about 800 tokens in each request. That is measured on L08 and L11, which took the same steps both times.
+- **Chance is large here.** S04 took one call more than before, because the agent also looked at `prod` alone, which nobody had asked for. L04 took 3 calls fewer, and nothing about it had changed but the texts.
+- **ManjoDB still reads 1.5 times as much as PostgreSQL** did, down from 2.3 times. L11, the latest run of each job, is 40% of what is left: the agent fetches all 451 runs, because MQL cannot sort or take the latest.
+- **Usage:** the five-hour limit went from 47% to 48%.
+
+**What follows.** The two cheap repairs are done. The next one would be `order by` with "the latest for each", which the plan has for v0.2. Eight questions, asked once, are no reason to move it.
