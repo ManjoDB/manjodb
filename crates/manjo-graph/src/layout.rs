@@ -767,6 +767,18 @@ impl LogEntry {
         out
     }
 
+    /// Reads only when an entry was made.
+    ///
+    /// # Errors
+    ///
+    /// For bytes that begin like no entry.
+    pub fn time(bytes: &[u8]) -> Result<i64> {
+        let mut input = Input::value(bytes)?;
+        let _request: [u8; 16] = input.array()?;
+        input.name()?;
+        Ok(input.u64()?.cast_signed())
+    }
+
     /// Reads an entry.
     ///
     /// # Errors

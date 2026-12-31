@@ -3,6 +3,8 @@
 //! The oracle reads no clock: the caller says what time it is. Until it does,
 //! no request is too old or too new.
 
+use std::collections::BTreeSet;
+
 use manjo_mql::{Code, Diagnostic, Span};
 
 use crate::Receipt;
@@ -40,7 +42,7 @@ fn canonical(text: &str) -> Option<String> {
 }
 
 /// The millisecond time a canonical ID starts with.
-fn millis(id: &str) -> u64 {
+pub(crate) fn millis(id: &str) -> u64 {
     let hex: String = id.chars().filter(|c| *c != '-').take(12).collect();
     u64::from_str_radix(&hex, 16).unwrap_or(0)
 }
@@ -87,32 +89,46 @@ impl Database {
         if let Some((_, receipt)) = self.receipts.get(&id) {
             return Lookup::Committed(Box::new(receipt.clone()));
         }
+        self.newest = self.newest.max(Some(millis(&id)));
         self.fences.insert(id);
         Lookup::NotCommitted
     }
 
-    /// Removes up to `batch` of the oldest receipts that are past retention, and
-    /// returns how many. The cutoff follows the earlier of the clock and the
-    /// newest receipt, so a clock that jumps ahead expires no real request.
+    /// Notes a request that is no document, such as a migration. It has a receipt too,
+    /// which nobody asks for. It can be the newest, and it gets old.
+    pub fn note_request(&mut self, made: u64) {
+        self.newest = self.newest.max(Some(made));
+        let (high, low, n) = (made >> 16, made & 0xffff, self.fences.len());
+        let id = format!("{high:08x}-{low:04x}-7fff-bfff-{n:012x}");
+        self.fences.insert(id);
+    }
+
+    /// The time at or before which request IDs are refused.
+    pub fn receipt_floor(&self) -> Option<u64> {
+        self.receipt_floor
+    }
+
+    /// Removes up to `batch` of the oldest receipts and fences that are past retention,
+    /// and returns how many. If there are any, all requests of their time are refused
+    /// from now on. The cutoff follows the earlier of the clock and the newest receipt,
+    /// so a clock that jumps ahead expires no real request.
     pub fn prune(&mut self, batch: usize) -> usize {
-        // IDs are lower-case hex, so they sort by time.
-        let Some(newest) = self.receipts.keys().next_back().map(|id| millis(id)) else {
+        let Some(newest) = self.newest else {
             return 0;
         };
         let now = self.now.unwrap_or(newest);
         let cutoff = now.min(newest).saturating_sub(RETENTION);
-        let expired: Vec<String> = self
-            .receipts
-            .keys()
-            .take_while(|id| millis(id) <= cutoff)
-            .take(batch)
-            .cloned()
-            .collect();
+        // IDs are lower-case hex, so they sort by time.
+        let kept: BTreeSet<&String> = self.receipts.keys().chain(&self.fences).collect();
+        let expired = kept.into_iter().take_while(|id| millis(id) <= cutoff);
+        let expired: Vec<String> = expired.take(batch).cloned().collect();
         for id in &expired {
             self.receipts.remove(id);
+            self.fences.remove(id);
         }
-        self.fences.retain(|id| millis(id) > cutoff);
-        self.receipt_floor = self.receipt_floor.max(Some(cutoff));
+        if !expired.is_empty() {
+            self.receipt_floor = self.receipt_floor.max(Some(cutoff));
+        }
         expired.len()
     }
 }

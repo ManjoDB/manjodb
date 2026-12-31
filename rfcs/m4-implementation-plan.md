@@ -124,13 +124,18 @@ These two come right after T15. The experiment itself has its own plan (plan §2
 
 ### Wave 4f: retry safety
 
-- [ ] **T14. Requests over time** (RFC-0004 §3, §6, §7).
+- [x] **T14. Requests over time** (RFC-0004 §3, §6, §7). *Done 2026-12-31.*
   - **Dates:** an ID more than 5 minutes ahead is `invalid_request_id`. One older than the window, or not after `receipt_floor`, is `request_expired`, and never runs.
   - **`Database::lookup`** gives `committed` with the receipt, `not_committed` after it has committed a fence, `pending` when its own deadline passes first, or `unknown`. A fence is a receipt record of another state, which the layout already has.
   - **Duplicates at the same moment** are served by the queue already: the second finds the receipt (T9). What is added: it waits for that outcome up to its own deadline, and not for a turn of 5 seconds.
   - **Pruning** takes the oldest receipts in batches of at most 1,000 and raises `receipt_floor` in the same commit; the same for the log and `log_floor`. It runs after a write when there is something to prune, and never holds the writer for more than one batch. `check` then knows that what is under a floor is gone on purpose, and stops making the records again from a log that no longer starts at the beginning: it says so.
   - **A clock that jumps** moves no floor past the newest receipt, and a clock set back revives nothing.
   - *Done when* the retry tests of RFC-0004 §13 pass with a restart between any two steps; 500 kills and 300 power cuts during pruning lose nothing that is still inside the window; and time is a step in the generator of T13, against the `time.rs` rules of `manjo-ref`.
+  - **Results:** the retries pass with a restart before each step, before all, and before none. 500 kills and 2,000 power cuts of the final code lost nothing, with a clean-up after every second or third write. The engine and `manjo-ref` agreed on 1.9 million random steps in which clocks jump, clients ask what became of a request, and the power fails in 52,372 writes. `tools/plant-faults.mjs` has five new faults, and finds all 31; 26 shrink to at most 5 steps, which is 84%.
+  - **Pruning waits until an hour's worth has piled up** (a 24th of the window). The plan did not say so. Otherwise nearly every write would have been followed by a second commit.
+  - **Found on the way:** a clock value too large for a request ID sent the search for the newest receipt round in circles, and `check` no longer missed a receipt in a database where nothing had been removed. The second was caught by a test of M3.
+  - **The random comparison was too thin in places.** Each change of the mix made it miss another old fault. It now makes five times as many paths and aims at searches by a whole number in a float index. For a while its power cuts tested nothing, because their requests had expired; the short run now counts the cuts that end well.
+  - **A run of more than 1,000 commits dated in the future** stays in the log until its date has passed. That needs a clock that was wrong for a long time.
 
 ### Wave 4h: operations
 

@@ -1,24 +1,40 @@
 //! Write documents (RFC-0002 §6, RFC-0004 §4).
 
 use std::collections::{BTreeSet, HashMap};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use manjo_core::Value;
 use manjo_graph::layout::{Properties, State};
 use manjo_graph::store;
-use manjo_graph::{Effect, Element, Transaction, unrecorded_id};
+use manjo_graph::{Effect, Element, Transaction, made, unrecorded_id};
 use manjo_mql::ir::{Bound, Constant, Expr, Property, PropertyUse, Statement, Term, WriteOp};
 use manjo_mql::{Code as Mql, Span, compile, request_fingerprint};
 
 use crate::database::{Database, Parameters};
 use crate::error::{Code, Error, Result};
 use crate::explain::Meter;
+use crate::flight::Held;
 use crate::receipt::{Created, Receipt, Row};
 use crate::value::{Scope, key_of, shown};
 
 /// The most steps in a document. Each can touch an object that ends as it began,
 /// and so is not counted as changed.
 const STEPS: usize = 1000;
+/// How far ahead of this clock that of a client may be, in milliseconds.
+const AHEAD: u64 = 5 * 60 * 1000;
+
+/// What became of a write (RFC-0004 §6).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Lookup {
+    /// It committed, and this is its receipt.
+    Committed(Box<Receipt>),
+    /// It did not, and from now on it never will.
+    NotCommitted,
+    /// It is still waiting or running.
+    Pending,
+    /// Nobody can tell, for this reason.
+    Unknown(Error),
+}
 
 impl Database {
     /// Runs a write document. A new request ID is made for it, so if its outcome is
@@ -35,25 +51,98 @@ impl Database {
 
     /// Runs a write document at most once for each request ID, which is a UUIDv7.
     /// The same request again, a layout or comments that differ included, gets the
-    /// first receipt.
+    /// first receipt. Two at the same moment run once: the second waits for the first.
+    ///
+    /// An ID can be used for as long as [`Options::receipts_kept`] says, counted from
+    /// the time in it.
     ///
     /// # Errors
     ///
-    /// `invalid_request_id`, `idempotency_conflict` for an ID that was used for
-    /// something else, or as for [`Database::write`].
+    /// `invalid_request_id`, `request_expired` for an ID that is too old,
+    /// `idempotency_conflict` for one that was used for something else or that
+    /// [`Database::lookup`] has fenced, or as for [`Database::write`].
+    ///
+    /// [`Options::receipts_kept`]: crate::Options::receipts_kept
     pub fn write_once(
         &self,
         request_id: &str,
         mql: &str,
         parameters: &Parameters,
     ) -> Result<Receipt> {
-        let id = parse_id(request_id).ok_or_else(|| {
-            Error::mql(Mql::InvalidRequestId, "a request ID is a UUID of version 7")
+        let id = self.admit(request_id)?;
+        let request = self.request(id, request_fingerprint(mql, parameters));
+        let wait = self.options.writer_wait;
+        let until = after(wait.saturating_add(self.options.write_time));
+        let flight = self.flights.start(id, request.fingerprint, until);
+        let _flight = flight.map_err(|held| match held {
+            Held::Late => Error::new(Code::WriterBusy, "the same request is still running"),
+            Held::Other => manjo_graph::Error::Conflict.into(),
         })?;
+        // One that has committed needs no turn to be answered.
+        if let Some(found) = self.graph.read()?.answer(&request)? {
+            return restore(id, &found);
+        }
         self.write_with(id, mql, parameters, &mut Meter::default())
     }
 
-    /// The receipt of a write that committed, or `None`.
+    /// Asks what became of a write whose answer was lost, and waits up to `wait` for
+    /// one that is still running. If it has not committed, it never will: a copy that
+    /// arrives later is refused. Whoever still wants the change sends it with a new ID.
+    pub fn lookup(&self, request_id: &str, wait: Duration) -> Lookup {
+        self.ask(request_id, after(wait))
+            .unwrap_or_else(|error| Lookup::Unknown(error.of_read()))
+    }
+
+    fn ask(&self, request_id: &str, until: Instant) -> Result<Lookup> {
+        let id = self.admit(request_id)?;
+        let request = self.request(id, [0; 32]);
+        if !self.flights.wait(&id, until) {
+            return Ok(Lookup::Pending);
+        }
+        if let Some(found) = self.graph.read()?.known(&request)? {
+            return match found.state {
+                State::Committed => Ok(Lookup::Committed(Box::new(restore(id, &found)?))),
+                State::Fence => Ok(Lookup::NotCommitted),
+            };
+        }
+        let left = until.saturating_duration_since(Instant::now());
+        let Some(_turn) = self.queue.wait(left) else {
+            return match self.flights.has(&id) {
+                true => Ok(Lookup::Pending),
+                false => {
+                    let message = "other writes are in the way of finding out";
+                    Err(Error::new(Code::WriterBusy, message))
+                }
+            };
+        };
+        let found = self.graph.fence(&request)?;
+        self.tidy();
+        match found {
+            Some(found) => Ok(Lookup::Committed(Box::new(restore(id, &found)?))),
+            None => Ok(Lookup::NotCommitted),
+        }
+    }
+
+    /// Reads a request ID, and refuses one that may not be used now (RFC-0004 §3).
+    fn admit(&self, request_id: &str) -> Result<[u8; 16]> {
+        let invalid = |message: &str| Error::mql(Mql::InvalidRequestId, message);
+        let id = parse_id(request_id);
+        let id = id.ok_or_else(|| invalid("a request ID is a UUID of version 7"))?;
+        let now = self.options.clock.now().max(0).cast_unsigned();
+        let window = self.options.receipts_kept.as_millis();
+        let window = u64::try_from(window).unwrap_or(u64::MAX);
+        match made(&id) {
+            made if made > now.saturating_add(AHEAD) => {
+                Err(invalid("the request ID is dated in the future"))
+            }
+            made if made < now.saturating_sub(window) => Err(manjo_graph::Error::Expired.into()),
+            _ => Ok(id),
+        }
+    }
+
+    /// The receipt of a write that committed, or `None`. Nothing follows from `None`:
+    /// the write may still be on its way, or so old that its receipt is gone.
+    /// [`Database::lookup`] finds out.
     ///
     /// # Errors
     ///
@@ -82,8 +171,9 @@ impl Database {
         let stored = self.graph.write_as(&request, |tx| {
             let receipt = self.document(tx, mql, parameters, meter)?;
             Ok::<_, Error>(receipt.encode())
-        });
-        restore(id, &stored?)
+        })?;
+        self.tidy();
+        restore(id, &stored)
     }
 
     /// Runs a write document and undoes it. Its receipt says what would have
@@ -157,6 +247,12 @@ impl Database {
         run.in_time(deadline)?;
         Ok(receipt)
     }
+}
+
+/// The moment after this long. "For ever" has no moment, and is a year here.
+fn after(wait: Duration) -> Instant {
+    let year = Duration::from_secs(365 * 24 * 60 * 60);
+    Instant::now() + wait.min(year)
 }
 
 /// The receipt as the client first got it.

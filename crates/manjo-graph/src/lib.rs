@@ -15,5 +15,5 @@ pub mod sum;
 
 pub use graph::{
     Effect, Element, Error, Graph, INDEXED_BYTES, Identity, Limits, Request, Result, Snapshot,
-    Transaction, unrecorded_id,
+    Transaction, Windows, made, unrecorded_id,
 };

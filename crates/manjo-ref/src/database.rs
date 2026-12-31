@@ -146,6 +146,8 @@ pub struct Database {
     pub(crate) receipt_floor: Option<u64>,
     /// Request IDs that must never commit.
     pub(crate) fences: BTreeSet<String>,
+    /// When the newest request with a receipt or a fence was made.
+    pub(crate) newest: Option<u64>,
     /// The checksum of each applied migration, in order.
     pub(crate) migrations: Vec<String>,
 }
@@ -164,6 +166,7 @@ impl Database {
             now: None,
             receipt_floor: None,
             fences: BTreeSet::new(),
+            newest: None,
         }
     }
 }

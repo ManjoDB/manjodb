@@ -8,10 +8,12 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use manjo_core::{Catalog, Migration, Value};
-use manjo_graph::{Graph, Identity, Limits, Request, unrecorded_id};
+use manjo_graph::check::Report;
+use manjo_graph::{Graph, Identity, Limits, Request, Windows, unrecorded_id};
 use manjo_store_redb::Redb;
 
 use crate::error::{Code, Error, Result};
+use crate::flight::Flights;
 use crate::queue::{Queue, Turn};
 use crate::snapshot::Snapshot;
 use crate::transaction::Transaction;
@@ -22,6 +24,8 @@ const DATA: &str = "data.redb";
 const LOCK: &str = "manjo.lock";
 /// Who writes, as long as there are no users.
 const PRINCIPAL: &str = "local";
+/// The most receipts, and the most log entries, that one commit removes.
+const BATCH: usize = 1000;
 
 /// Tells the time, in milliseconds since 1970.
 #[derive(Clone)]
@@ -33,7 +37,7 @@ impl Clock {
         Self(Arc::new(now))
     }
 
-    fn now(&self) -> i64 {
+    pub(crate) fn now(&self) -> i64 {
         (self.0)()
     }
 }
@@ -74,6 +78,12 @@ pub struct Options {
     pub examined_edges: u64,
     /// How large the rows of a read may be, as compact JSON.
     pub output_bytes: usize,
+    /// How long a request ID may be used, and its receipt is kept, counted from the
+    /// time in the ID. An older ID is refused, because nobody knows any more whether
+    /// it was used.
+    pub receipts_kept: Duration,
+    /// How long the log says what a commit changed.
+    pub log_kept: Duration,
     /// Where the time comes from.
     pub clock: Clock,
 }
@@ -87,6 +97,8 @@ impl Default for Options {
             read_time: Duration::from_secs(10),
             examined_edges: 100_000,
             output_bytes: 10 << 20,
+            receipts_kept: Duration::from_secs(24 * 60 * 60),
+            log_kept: Duration::from_secs(24 * 60 * 60),
             clock: Clock::default(),
         }
     }
@@ -98,6 +110,7 @@ pub struct Database {
     // Dropped before the lock, which says that nobody uses the files.
     pub(crate) graph: Graph<Redb>,
     pub(crate) queue: Queue,
+    pub(crate) flights: Flights,
     pub(crate) options: Options,
     _lock: Option<Lock>,
 }
@@ -172,6 +185,7 @@ impl Database {
         Ok(Self {
             graph,
             queue: Queue::default(),
+            flights: Flights::default(),
             options,
             _lock: lock,
         })
@@ -216,14 +230,16 @@ impl Database {
             id: unrecorded_id(random()?),
             ..self.request([0; 16], [0; 32])
         };
-        let done = self.graph.write_unrecorded(&request, |tx| {
+        let done: Result<_> = self.graph.write_unrecorded(&request, |tx| {
             let mut transaction = Transaction::new(tx);
             let done = work(&mut transaction)?;
             // Here, where the names in the error are those of this write.
             transaction.check()?;
             Ok(done)
         });
-        done.map(|(done, _)| done)
+        let (done, _) = done?;
+        self.tidy();
+        Ok(done)
     }
 
     /// Applies a migration file. `false` means that it was applied before, and
@@ -236,8 +252,9 @@ impl Database {
         let digest = Migration::parse(file)?.digest();
         let _turn = self.turn()?;
         let request = self.request(self.request_id()?, digest);
-        let done = self.graph.migrate(file, &request, Limits::default());
-        Ok(done?.is_some())
+        let done = self.graph.migrate(file, &request, Limits::default())?;
+        self.tidy();
+        Ok(done.is_some())
     }
 
     /// Makes the schema equivalent to this document, without a migration file. That
@@ -255,8 +272,9 @@ impl Database {
         let limits = Limits::default();
         let done = self
             .graph
-            .push(&desired, accept_data_loss, &request, limits);
-        Ok(done?.is_some())
+            .push(&desired, accept_data_loss, &request, limits)?;
+        self.tidy();
+        Ok(done.is_some())
     }
 
     /// Reads everything and describes what is wrong. A sound database gives an
@@ -267,12 +285,22 @@ impl Database {
     ///
     /// When the store cannot be read. What is stored in it never causes one.
     pub fn check(&self) -> Result<Vec<String>> {
-        let found = manjo_graph::check::check(&self.graph, true);
+        Ok(self.inspect()?.problems)
+    }
+
+    /// The same, and it also says what could not be checked. Once the first entries of
+    /// the log are gone, the data cannot be made again from it.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Database::check`].
+    pub fn inspect(&self) -> Result<Report> {
+        let found = manjo_graph::check::inspect(&self.graph, true);
         found.map_err(|error| Error::from(error).of_read())
     }
 
     /// When a commit happened, in milliseconds since 1970, or `None` if there is no
-    /// such commit in the log.
+    /// such commit in the log, or no longer.
     ///
     /// # Errors
     ///
@@ -281,6 +309,20 @@ impl Database {
         let entry = self.graph.read().and_then(|read| read.log(commit_seq));
         let entry = entry.map_err(|error| Error::from(error).of_read())?;
         Ok(entry.map(|entry| entry.time))
+    }
+
+    /// Removes old receipts and log entries, if there are some worth a commit. To be
+    /// called after a write, and before the next one gets its turn.
+    pub(crate) fn tidy(&self) {
+        let millis = |time: Duration| u64::try_from(time.as_millis()).unwrap_or(u64::MAX);
+        // The write is committed, whatever comes of this. A store that has failed says
+        // so to whoever uses it next, and what is left goes after the next write.
+        let _ = self.graph.prune(&Windows {
+            now: self.options.clock.now(),
+            receipts: millis(self.options.receipts_kept),
+            log: millis(self.options.log_kept),
+            batch: BATCH,
+        });
     }
 
     /// Waits for a turn to write.
@@ -301,10 +343,14 @@ impl Database {
         }
     }
 
-    /// A new request ID: a UUIDv7, which starts with the time.
+    /// A new request ID: a UUIDv7, which starts with the time. If the clock was set
+    /// back so far that this has expired, it starts with the first time that has not.
     pub(crate) fn request_id(&self) -> Result<[u8; 16]> {
         let mut id = random()?;
+        let floor = self.graph.read().and_then(|read| read.receipt_floor());
+        let floor = floor.map_err(|error| Error::from(error).of_read())?;
         let now = self.options.clock.now().max(0).cast_unsigned();
+        let now = now.max(floor + 1);
         id[..6].copy_from_slice(&now.to_be_bytes()[2..]);
         id[6] = 0x70 | id[6] & 0x0f;
         id[8] = 0x80 | id[8] & 0x3f;

@@ -2,6 +2,8 @@
 #![allow(dead_code, reason = "no test uses all of it")]
 
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use manjo_core::{value_from_json, value_to_json};
 use manjo_engine::{Catalog, Database, Error, Options, Parameters, Receipt, Snapshot, Value};
@@ -11,9 +13,14 @@ use serde_json::{Map, Value as Json, json};
 pub const SCHEMA: &str = include_str!("../../../../spec/corpus/reference/schema.json");
 pub const DATA: &str = include_str!("../../../../spec/corpus/reference/data.jsonl");
 
-/// A request ID for each number.
+/// A request ID for each number. All are made when the tests start.
 pub fn request(n: u64) -> String {
-    format!("0198c2f4-7b1a-7cc3-9d1e-{n:012x}")
+    static START: LazyLock<u128> = LazyLock::new(|| {
+        let since = SystemTime::now().duration_since(UNIX_EPOCH);
+        since.unwrap().as_millis()
+    });
+    let time = format!("{:012x}", *START);
+    format!("{}-{}-7cc3-9d1e-{n:012x}", &time[..8], &time[8..])
 }
 pub fn parameters(object: &Json) -> Parameters {
     let entries = object.as_object().into_iter().flatten();

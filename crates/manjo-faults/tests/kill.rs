@@ -56,6 +56,10 @@ fn write_documents_and_their_receipts_survive() {
     survives(Work::Mql);
 }
 #[test]
+fn receipts_survive_while_older_ones_go() {
+    survives(Work::Pruning);
+}
+#[test]
 fn reporting_before_the_commit_is_caught() {
     is_caught(Mode::Early, Work::Plain, "lost");
 }

@@ -1,6 +1,6 @@
 # RFC-0004: Transactions, receipts, and the fault model
 
-**Date:** 2026-12-13. **Status:** accepted 2026-12-13; §9 amended 2026-12-30 (M4, T1); §4 and §5.2 made exact the same day (T7, T8). **Milestone:** M0 (M0.4 in [`ManjoDB-Core-Plan.md`](../ManjoDB-Core-Plan.md)).
+**Date:** 2026-12-13. **Status:** accepted 2026-12-13; §9 amended 2026-12-30 (M4, T1); §4 and §5.2 made exact the same day (T7, T8); §4, §6, and §7 made exact 2026-12-31 (T14). **Milestone:** M0 (M0.4 in [`ManjoDB-Core-Plan.md`](../ManjoDB-Core-Plan.md)).
 **Builds on:** plan §10.2, §11, §13.5, §13.6, and §22 ([`ManjoDB-Grand-Plan.md`](../ManjoDB-Grand-Plan.md)), [RFC-0001](0001-model-ids-values-encodings.md), [RFC-0002](0002-mql-v0-1.md), and [RFC-0003](0003-schema-document-and-catalog.md).
 
 ## 1. Motivation and scope
@@ -31,10 +31,10 @@ A `request_expired` write is **never executed**. The client reconciles against i
 ## 4. The write path
 
 1. Check the request ID (§3), authentication, and role.
-2. If the ID is in flight with the same fingerprint, wait for that outcome, up to this request's deadline. With a different fingerprint, `idempotency_conflict`.
+2. If the ID is in flight with the same fingerprint, wait for that outcome, up to this request's deadline, and then answer from its receipt. If it left none, this one runs. If the deadline passes first, `writer_busy`. With a different fingerprint, `idempotency_conflict` at once.
 3. Join the writer queue. Waiting too long fails with `writer_busy`.
 4. Open a substrate write transaction.
-5. Look up the receipt. This check, inside the transaction, is the authoritative one (§6).
+5. Compare the ID with `receipt_floor`, and look up the receipt. This check, inside the transaction, is the authoritative one (§6). A receipt that is found before step 3 is final too, and saves the wait.
 6. Bind against the current catalog, execute the steps, run the deferred checks (RFC-0002 §6).
 7. In the same transaction, write the changes, the ID counters, the commit log entry, `commit_seq`, and the receipt.
 8. **Commit. A successful durable commit is the commit point.**
@@ -46,7 +46,7 @@ Any failure before step 8 aborts the transaction and leaves **no receipt**, so t
 
 **Cancellation and deadlines** can stop a write until the commit call starts. After that the write finishes, and a client that missed the response asks for it (§6).
 
-**Embedded Rust API.** MQL writes behave as above, with the principal `local`. A closure transaction (`db.write(|tx| …)`) has no fingerprint and therefore no receipt; it gets a generated request ID for its log entry. That ID is a UUID of **version 8**, so nobody takes it for a request, and a checker knows that no receipt is missing.
+**Embedded Rust API.** MQL writes behave as above, with the principal `local`. An ID that the database makes itself is dated after `receipt_floor`, even if its clock was set back further. Otherwise such a clock would stop all writes. A closure transaction (`db.write(|tx| …)`) has no fingerprint and therefore no receipt; it gets a generated request ID for its log entry. That ID is a UUID of **version 8**, so nobody takes it for a request, and a checker knows that no receipt is missing.
 
 ## 5. Receipts
 
@@ -108,12 +108,16 @@ An example, in epoch 3: one `T` created, two `R` updated and five removed, `x` w
 
 A fence makes `not_committed` final: a delayed copy of the request is rejected, also after a restart. The client that still wants the change uses a new ID.
 
+A lookup waits first for the request itself, if it is in flight, and then for its own turn to write. If other writes keep it from that turn, and the request is not in flight, the state is `unknown`: no fence was written.
+
 ## 7. Retention
 
 - **Receipts** are kept for a configurable window, proposed 24 hours, measured from the ID's timestamp.
-- **Pruning** removes the oldest receipts in bounded batches and, in the same transaction, raises `receipt_floor` to the cutoff. The floor only rises. IDs sort by time, so pruning is a scan from the start.
-- **The cutoff** is the window subtracted from the earlier of the server clock and the newest receipt's timestamp. A server clock jumping forward therefore cannot raise the floor past real requests, and a clock jumping back cannot revive pruned IDs.
-- **The commit log** keeps entries for its own window, proposed 24 hours until S3 measures the cost, and records `log_floor`. A consumer older than the floor must take a new copy.
+- **Pruning** removes the oldest receipts, fences included, in batches of at most 1,000 and, in the same transaction, raises `receipt_floor` to the cutoff. The floor only rises, and only when something is removed. IDs sort by time, so pruning is a scan from the start. What a batch leaves below the floor is refused already, and goes with the next one.
+- **When:** after a write, one batch at most, and only once the oldest receipt has been past the window for a 24th of it. Otherwise nearly every write would be followed by a second commit that removes one receipt. So a receipt is kept for up to 25 hours, and in a busy database about one write in 1,000 is followed by such a commit. It took about 5 ms on Windows, where a write takes 1.2 ms.
+- **The cutoff** is the window subtracted from the earlier of the server clock and the newest receipt's timestamp. A fence is a receipt here. A server clock jumping forward therefore cannot raise the floor past real requests, and a clock jumping back cannot revive pruned IDs.
+- **The commit log** keeps entries for its own window, proposed 24 hours until S3 measures the cost, and records `log_floor`, the oldest entry that is there. A consumer older than the floor must take a new copy. The cutoff is that of receipts, with the times of commits: the window before the earlier of the clock and the last commit. Commits are numbered in their true order, whatever a clock said. So if an entry is past the cutoff, all before it are, even one that is dated in the future. A batch looks at no more than 1,000 entries, or 16 MiB, and the last entry always stays.
+- **After pruning, `check`** knows that a receipt below the floor is gone on purpose. It can no longer make the data again from a log that does not begin at the first commit, and says that this was not checked.
 - **Imports** derive chunk IDs from the import ID, the chunk number, and the import's start time. After the window, a resume skips chunks the manifest records as committed and gives the rest new IDs; only the one chunk left uncertain must be checked by hand.
 
 ## 8. Dry runs
@@ -176,7 +180,7 @@ The fingerprint scheme byte and the record version bytes allow change. Receipts 
 ## 13. Test plan
 
 - The §9 tests.
-- **Retries:** lost response then retry; same ID with other parameters; concurrent duplicates; `GET` then delayed delivery; restart between each; expiry; a clock set forward and back.
+- **Retries** (`crates/manjo-engine/tests/requests.rs`)**:** lost response then retry; same ID with other parameters; concurrent duplicates; `GET` then delayed delivery; restart between each; expiry; a clock set forward and back.
 - A fault-injecting proxy for the protocol suite (plan §14.3).
 - Dry run leaves no key changed.
 

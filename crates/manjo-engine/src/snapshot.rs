@@ -97,6 +97,25 @@ impl Snapshot {
         self.0.commit_seq().map_err(read_error)
     }
 
+    /// Request IDs made at this time or before are refused, in milliseconds since
+    /// 1970. 0 if no receipt was ever removed.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Snapshot::commit_seq`].
+    pub fn receipt_floor(&self) -> Result<u64> {
+        self.0.receipt_floor().map_err(read_error)
+    }
+
+    /// The first commit that is still in the log.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Snapshot::commit_seq`].
+    pub fn log_floor(&self) -> Result<u64> {
+        self.0.log_floor().map_err(read_error)
+    }
+
     /// A node, or `None` if there is none with this ID.
     ///
     /// # Errors

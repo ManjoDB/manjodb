@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use manjo_core::{CatalogId, Corrupt};
 
 use crate::ends;
-use crate::graph::{Error, Graph, Result, is_unrecorded, number, sides};
+use crate::graph::{Error, Graph, Result, expired, is_unrecorded, number, sides};
 use crate::layout::{
     CATALOGS, CatalogRecord, EMPTY, EdgeRecord, Key, LogEntry, NodeRecord, Properties, PropertyKey,
     Receipt, State, after, decode_block, decode_next_catalog_id, decode_number,
@@ -18,19 +18,38 @@ use crate::sum;
 /// More than this many problems say no more than the first ones.
 const PROBLEMS: usize = 100;
 
-/// Reads everything once and describes what is wrong. An empty list means that
-/// the database is sound. `replay` also makes the records again from the log and
-/// compares them, which takes as much memory as the records.
+/// What a check has found.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Report {
+    /// What is wrong. A sound database has nothing here.
+    pub problems: Vec<String>,
+    /// What could not be checked.
+    pub unchecked: Vec<String>,
+}
+
+/// The problems that [`inspect`] finds.
+///
+/// # Errors
+///
+/// As for [`inspect`].
+pub fn check<S: Store>(graph: &Graph<S>, replay: bool) -> Result<Vec<String>> {
+    Ok(inspect(graph, replay)?.problems)
+}
+
+/// Reads everything once and describes what is wrong. `replay` also makes the
+/// records again from the log and compares them, which takes as much memory as the
+/// records. It cannot do that once the oldest log entries are gone.
 ///
 /// # Errors
 ///
 /// When the store cannot be read. What is stored in it never causes one.
-pub fn check<S: Store>(graph: &Graph<S>, replay: bool) -> Result<Vec<String>> {
+pub fn inspect<S: Store>(graph: &Graph<S>, replay: bool) -> Result<Report> {
     let read = graph.store().read()?;
     let mut check = Check {
         read: &read,
         problems: Vec::new(),
         epoch: None,
+        receipt_floor: 0,
     };
     let counters = [
         "next_node_id",
@@ -47,7 +66,15 @@ pub fn check<S: Store>(graph: &Graph<S>, replay: bool) -> Result<Vec<String>> {
             0
         }
     });
-    let [next_node, next_edge, epoch, commit_seq, log_floor, _] = numbers;
+    let [
+        next_node,
+        next_edge,
+        epoch,
+        commit_seq,
+        log_floor,
+        receipt_floor,
+    ] = numbers;
+    check.receipt_floor = receipt_floor;
     // Without a schema that makes sense, nothing can be held against it.
     let schema = check.schema(epoch)?;
     let rules = schema.as_ref().map(|schema| &schema.rules);
@@ -58,7 +85,13 @@ pub fn check<S: Store>(graph: &Graph<S>, replay: bool) -> Result<Vec<String>> {
     let (mut nodes, mut edges, mut values) = (0_u64, 0_u64, 0_u64);
     let mut next_log = log_floor;
     let mut last_index: Option<Vec<u8>> = None;
-    let mut records = replay.then(BTreeMap::new);
+    let mut records = (replay && log_floor == 1).then(BTreeMap::new);
+    let mut unchecked = Vec::new();
+    if replay && log_floor > 1 {
+        unchecked.push(format!(
+            "the records against the log, which begins at commit {log_floor}"
+        ));
+    }
 
     for entry in read.range(&[], None)? {
         let (key, value) = entry?;
@@ -197,14 +230,17 @@ pub fn check<S: Store>(graph: &Graph<S>, replay: bool) -> Result<Vec<String>> {
             check.problem(format!("there are {there} {what}, not {needed}"));
         }
     }
-    if let Some(records) = records.filter(|_| log_floor == 1) {
+    if let Some(records) = records {
         check.replayed(&records)?;
         let logged = check.epoch.unwrap_or(0);
         if logged != epoch {
             check.problem(format!("the log ends at epoch {logged}, not {epoch}"));
         }
     }
-    Ok(check.problems)
+    Ok(Report {
+        problems: check.problems,
+        unchecked,
+    })
 }
 
 /// What is wrong with the properties of an object, if anything is.
@@ -237,6 +273,8 @@ struct Check<'a, R> {
     problems: Vec<String>,
     /// The epoch after the log entries seen so far.
     epoch: Option<u64>,
+    /// Receipts of requests made until then may be gone.
+    receipt_floor: u64,
 }
 
 impl<R: Read> Check<'_, R> {
@@ -348,7 +386,7 @@ impl<R: Read> Check<'_, R> {
                 if receipt.state == State::Committed && receipt.commit_seq == number => {}
             Some(_) => self.problem(format!("the receipt of commit {number} is not its own")),
             None if is_unrecorded(&entry.request) => {}
-            // Nothing removes old receipts yet.
+            None if expired(&entry.request, self.receipt_floor) => {}
             None => self.problem(format!("commit {number} has no receipt")),
         }
         if let Some(records) = records {

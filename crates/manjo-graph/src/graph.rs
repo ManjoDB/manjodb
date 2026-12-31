@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use manjo_core::{
     Catalog, CatalogError, CatalogId, Corrupt, EdgeId, NodeId, Part, Value, encode_ordered,
@@ -20,8 +20,12 @@ use crate::store::{self, Read, Store, Write};
 use crate::sum::{self, Sound};
 
 mod migrate;
+mod requests;
+
+pub(crate) use requests::expired;
 
 pub use migrate::Limits;
+pub use requests::{Windows, made};
 
 /// The layout this code reads and writes. 0 was a prototype.
 const FORMAT: u32 = 1;
@@ -98,6 +102,10 @@ pub enum Error {
     TooMany,
     /// The request ID was used for something else.
     Conflict,
+    /// Somebody was told that this request never happened, so it never will.
+    Fenced,
+    /// The request ID is so old that nobody knows any more whether it was used.
+    Expired,
     /// There are no IDs left.
     Exhausted,
     /// One write changes more than a log entry can hold.
@@ -140,6 +148,10 @@ impl fmt::Display for Error {
             ),
             Self::TooMany => f.write_str("an object has at most 65,535 properties"),
             Self::Conflict => f.write_str("this request ID was used for another request"),
+            Self::Fenced => f.write_str("this request ID was fenced; use a new one"),
+            Self::Expired => {
+                f.write_str("this request ID has expired; check the data, then use a new one")
+            }
             Self::Exhausted => f.write_str("there are no IDs left"),
             Self::TooMuch => {
                 let limit = LogEntry::LIMIT >> 20;
@@ -180,6 +192,8 @@ pub struct Graph<S> {
     keeps: Keeps,
     /// The most bytes a log entry may take.
     limit: usize,
+    /// The number and the time of the oldest log entry, once it was looked at.
+    oldest: Mutex<Option<(u64, i64)>>,
 }
 
 /// The random IDs of a new database.
@@ -370,6 +384,7 @@ impl<S: Store> Graph<S> {
                 log: true,
             },
             limit: LogEntry::LIMIT,
+            oldest: Mutex::default(),
         })
     }
 
@@ -465,17 +480,11 @@ impl<S: Store> Graph<S> {
     ) -> Result<Receipt, E> {
         self.run(|transaction| {
             let found = match transaction.keeps.receipts {
-                true => receipt(transaction.write, request.id)?,
+                true => requests::answer(transaction.write, request)?,
                 false => None,
             };
             if let Some(found) = found {
-                // Another principal must not learn what this ID was used for.
-                let same = found.fingerprint == request.fingerprint
-                    && found.principal == request.principal;
-                return match found.state {
-                    State::Committed if same => Ok(Done::Before(found)),
-                    _ => Err(Error::Conflict.into()),
-                };
+                return Ok(Done::Before(found));
             }
             let body = work(transaction)?;
             let commit_seq = transaction.commit(request)?;
@@ -813,6 +822,36 @@ impl<R: Read> Snapshot<R> {
     /// What became of a request.
     pub fn receipt(&self, request: &[u8; 16]) -> Result<Option<Receipt>> {
         receipt(&self.read, *request)
+    }
+
+    /// The receipt of a request that has committed, or `None` if it may still run.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Expired`], [`Error::Fenced`], [`Error::Conflict`], or any error of the
+    /// store.
+    pub fn answer(&self, request: &Request) -> Result<Option<Receipt>> {
+        requests::answer(&self.read, request)
+    }
+
+    /// What is known of a request, whatever it asked for: its receipt, or its fence.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Expired`], [`Error::Conflict`] for the request of somebody else, or
+    /// any error of the store.
+    pub fn known(&self, request: &Request) -> Result<Option<Receipt>> {
+        requests::known(&self.read, request)
+    }
+
+    /// The time at or before which request IDs are refused, or 0.
+    pub fn receipt_floor(&self) -> Result<u64> {
+        number(&self.read, "receipt_floor")
+    }
+
+    /// The first commit that is still in the log.
+    pub fn log_floor(&self) -> Result<u64> {
+        number(&self.read, "log_floor")
     }
 
     /// What a commit changed.
