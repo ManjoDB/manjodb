@@ -59,12 +59,9 @@ impl Fault {
     }
 
     /// A mistake in ManjoDB itself.
-    pub fn internal(writes: bool) -> Self {
+    pub fn internal() -> Self {
         Self {
-            outcome: match writes {
-                true => Outcome::Unknown,
-                false => Outcome::NotApplicable,
-            },
+            outcome: Outcome::Unknown,
             ..Self::new("internal", "a mistake in ManjoDB")
         }
     }
@@ -76,15 +73,15 @@ impl Fault {
         }
     }
 
-    /// For an error before a write: the client can rely on it that nothing has changed.
-    pub fn of_write(self) -> Self {
-        Self {
-            outcome: match self.outcome {
-                Outcome::NotApplicable if self.name != "corrupt" => Outcome::NotCommitted,
-                outcome => outcome,
-            },
-            ..self
-        }
+    /// Says whether something was written, if this is about a write, and nothing about it
+    /// for anything else.
+    pub fn about(self, write: bool) -> Self {
+        let outcome = match self.outcome {
+            Outcome::NotApplicable if write && self.name != "corrupt" => Outcome::NotCommitted,
+            _ if !write => Outcome::NotApplicable,
+            outcome => outcome,
+        };
+        Self { outcome, ..self }
     }
 
     /// An error of the engine, perhaps in this document.

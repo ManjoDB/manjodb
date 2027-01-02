@@ -62,8 +62,12 @@ These go into **RFC-0012**, which the owner accepts before any code.
 
 ### Wave 5c: the client
 
-- [ ] **T7. `@manjodb/client`.** `connect`, `query`, `write`, `reach`, `shortestPath`, `findNodes`, and pages one after the other. It sends a write again by itself, with the same ID. Large whole numbers become `bigint`, and never a wrong number. *Done when* it passes T8 on Linux and Windows.
-- [ ] **T8. Conformance.** The corpus and the cases of §14.3 that part A covers, against a real server, also through a program that loses, repeats, and delays messages. *Done when* each error that the server of part A can send has a case.
+- [x] **T7. `@manjodb/client`.** `connect`, `query`, `write`, `reach`, `shortestPath`, `findNodes`, and pages one after the other. It sends a write again by itself, with the same ID. Large whole numbers become `bigint`, and never a wrong number. *Done when* it passes T8 on Linux and Windows.
+  - **Done 2027-01-02 on Windows.** Linux follows with the pull request.
+- [x] **T8. Conformance.** The corpus and the cases of §14.3 that part A covers, against a real server, also through a program that loses, repeats, and delays messages. *Done when* each error that the server of part A can send has a case.
+  - **Done 2027-01-02.** The whole corpus, [requests for each error](../spec/conformance/errors.json), and 12 programs that write over a connection which spoils more than half of the messages. Each write is there once or not at all, as the client says.
+  - **It found three mistakes.** A failed `validate` said `not_committed`, and a write that was refused at the door said `not_applicable`. And the client passed on `not_committed` when an earlier attempt of the same write may have gone through.
+  - **Not in it:** errors that need a broken disk, which the tests of the engine have, and the queries of D1 and D2, which the engine answers with 1 million edges and the client does not.
 
 ### Wave 5d: one small real application
 

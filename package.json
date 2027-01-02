@@ -9,6 +9,7 @@
   },
   "scripts": {
     "boundaries": "node tools/check-boundaries.mjs",
+    "format": "prettier --write \"{packages,editors,docs,examples}/**/*.ts\"",
     "check": "nx run-many -t lint test build && node tools/check-boundaries.mjs"
   },
   "devDependencies": {
@@ -19,6 +20,7 @@
     "eslint": "10.17.0",
     "nx": "24.1.1",
     "pg": "8.23.1",
+    "prettier": "^3.10.3",
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "typescript-7": "npm:typescript@7.0.2",
     "typescript-eslint": "8.75.0"

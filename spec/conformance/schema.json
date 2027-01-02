@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "nodeTypes": {
+    "Region": {},
+    "Service": {
+      "properties": {
+        "a b": { "kind": "string", "optional": true },
+        "key": { "kind": "string", "unique": true },
+        "name": { "kind": "string" },
+        "tier": { "kind": "int", "optional": true },
+        "weight": { "kind": "float", "optional": true }
+      }
+    },
+    "Team": { "properties": { "key": { "kind": "string", "unique": true }, "name": { "kind": "string" } } }
+  },
+  "relationshipTypes": {
+    "DEPENDS_ON": { "endpoints": [{ "from": "Service", "to": "Service" }] }
+  }
+}

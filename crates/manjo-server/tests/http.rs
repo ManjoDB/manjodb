@@ -291,6 +291,39 @@ fn a_mistake_in_a_request_is_named() {
     assert_eq!(error["error"]["request_id"], again["request_id"]);
 }
 
+/// `not_committed` is about a write, also if it is refused at the door. A read has no outcome.
+#[test]
+fn an_error_says_whether_it_is_about_a_write() {
+    let place = Place::new(Limits::default());
+    let wrong = json!({"mql": "find s: Service\nshow s.nam"});
+    let write = add(&request(1), "new").to_string();
+    let outcome = |answer: (u16, Json)| {
+        assert!(answer.0 >= 400, "{}", answer.1);
+        answer.1["error"]["commit_outcome"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    for path in ["/v1/query", "/v1/validate", "/v1/explain"] {
+        assert_eq!(
+            outcome(place.post(path, &wrong)),
+            "not_applicable",
+            "{path}"
+        );
+    }
+    let asked = place.get(&format!("/v1/writes/{}?wait=1", request(1)));
+    assert_eq!(outcome(asked), "not_applicable");
+    for (token, body) in [
+        (place.reader.as_str(), write.as_str()),
+        ("manjo_wrong", write.as_str()),
+        (place.writer.as_str(), "{"),
+        (place.writer.as_str(), "{}"),
+    ] {
+        let refused = place.send("POST", "/v1/write", token, Some(body));
+        assert_eq!(outcome(refused), "not_committed", "{body}");
+    }
+}
+
 #[test]
 fn a_write_happens_once() {
     let place = Place::new(Limits::default());
