@@ -1,0 +1,8 @@
+{"next_node_id": 6, "next_edge_id": 3}
+{"node": "1", "type": "Service", "properties": {"key": "billing", "name": "Billing", "tier": 1}}
+{"node": "2", "type": "Service", "properties": {"key": "gateway", "name": "API gateway"}}
+{"node": "3", "type": "Service", "properties": {"key": "search", "name": "Search"}}
+{"node": "4", "type": "Team", "properties": {"key": "payments", "name": "Payments"}}
+{"node": "5", "type": "Region"}
+{"edge": "1", "type": "DEPENDS_ON", "from": "2", "to": "1"}
+{"edge": "2", "type": "DEPENDS_ON", "from": "2", "to": "3"}

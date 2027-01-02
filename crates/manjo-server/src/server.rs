@@ -360,7 +360,9 @@ async fn handle(State(shared): State<Arc<Shared>>, request: Request<Body>) -> Re
     };
     let answer = match serve(&shared, request, &mut line).await {
         Ok(answer) => answer,
-        Err(fault) => fault.answer(None),
+        Err(fault) => fault
+            .about(line.address == Wish::Write.address())
+            .answer(None),
     };
     line.say(answer.status.as_str(), answer.error);
     answer.send()
@@ -546,7 +548,7 @@ struct Work {
 impl Work {
     async fn run(self, shared: &Arc<Shared>) -> Result<Answer, Fault> {
         let writes = self.wish.role() == Role::Writer;
-        let of_wish = |fault: Fault| if writes { fault.of_write() } else { fault };
+        let write = self.wish == Wish::Write;
         let id = self
             .fields
             .get("request_id")
@@ -555,7 +557,7 @@ impl Work {
         let turn = self.turn(shared, writes).await;
         let turn = match turn {
             Ok(turn) => turn,
-            Err(fault) => return Ok(of_wish(fault).answer(id.as_deref())),
+            Err(fault) => return Ok(fault.about(write).answer(id.as_deref())),
         };
         let stop = Stop::default();
         // Dropped when the client goes, and then the work ends too.
@@ -591,10 +593,10 @@ impl Work {
             }
         };
         // A panic. Nobody knows how far a write had come.
-        let done = done.unwrap_or_else(|_| Err(Fault::internal(writes)));
+        let done = done.unwrap_or_else(|_| Err(Fault::internal()));
         Ok(match done {
             Ok(body) => Answer::ok(body),
-            Err(fault) => of_wish(fault).answer(id.as_deref()),
+            Err(fault) => fault.about(write).answer(id.as_deref()),
         })
     }
 

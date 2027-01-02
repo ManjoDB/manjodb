@@ -8,14 +8,18 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "lint": "eslint src",
-    "test": "node --test \"src/**/*.test.ts\"",
-    "build": "tsc -p tsconfig.lib.json"
+    "lint": "eslint src conformance",
+    "test": "node --test --test-force-exit --test-timeout=120000 \"src/**/*.test.ts\" \"conformance/**/*.test.ts\"",
+    "build": "tsc -p tsconfig.lib.json && tsc -p conformance/tsconfig.json"
   },
   "nx": {
     "tags": [
       "seam:typescript",
       "type:lib"
+    ],
+    "implicitDependencies": [
+      "manjo",
+      "spec"
     ],
     "targets": {
       "lint": {
@@ -29,9 +33,19 @@
       },
       "test": {
         "cache": true,
+        "dependsOn": [
+          {
+            "projects": [
+              "manjo"
+            ],
+            "target": "build"
+          }
+        ],
         "inputs": [
           "default",
-          "^default"
+          "^default",
+          "{workspaceRoot}/crates/**/*",
+          "{workspaceRoot}/Cargo.lock"
         ]
       },
       "build": {
