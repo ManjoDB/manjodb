@@ -42,6 +42,7 @@ export default tseslint.config(
           'packages/*/tsconfig.lib.json',
           'packages/*/conformance/tsconfig.json',
           'editors/*/tsconfig.lib.json',
+          'examples/*/tsconfig.json',
         ],
         tsconfigRootDir: import.meta.dirname,
       },
