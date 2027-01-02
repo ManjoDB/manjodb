@@ -1,6 +1,6 @@
 # RFC-0012: The server
 
-**Date:** 2027-01-02. **Status:** draft, waits for the owner. **Milestone:** M5, part A (T1 in the [plan](m5-implementation-plan.md)).
+**Date:** 2027-01-02. **Status:** accepted 2027-01-02. **Milestone:** M5, part A (T1 in the [plan](m5-implementation-plan.md)).
 **Builds on:** §13 and §19 of the [spec](../ManjoDB-Grand-Plan.md), [RFC-0004](0004-transactions-receipts-faults.md) (writes that are sent twice), [RFC-0005](0005-protocol-v1-values-errors.md) (values and errors), and the requests of RFC-0007, 0009, 0010, and 0011.
 
 ## 1. Motivation and scope
@@ -128,7 +128,9 @@ One line for each request, to standard error: time, address, label, status, dura
 - 100 clients at once, with large counts among them: answers or `overloaded`, and memory stays within the limit.
 - An OpenAPI description in `spec/protocol/`, and a test that compares it with what the server takes and gives.
 
-## 11. Questions for the owner
+## 11. Questions, settled on acceptance
+
+The owner accepted each recommendation.
 
 | Question | Recommendation |
 | --- | --- |
