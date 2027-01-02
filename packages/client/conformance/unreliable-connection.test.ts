@@ -20,6 +20,7 @@ const SERVICES_OF_EACH_PROGRAM = 8;
 const ENOUGH_TIME = { timeoutMs: 30_000 };
 // So short that a write often gives up in the middle.
 const LITTLE_TIME = { timeoutMs: 30 };
+const MOST_QUESTIONS = 30;
 const LEAST_FAULTS_OF_EACH_KIND = 15;
 
 type KnownOutcome = 'committed' | 'not_committed';
@@ -35,10 +36,19 @@ async function writeAndFindOutcome(
     return outcome;
   }
 
-  const { state } = await client.lookup(requestId, { waitMs: 1000, ...ENOUGH_TIME });
-  assert.ok(state === 'committed' || state === 'not_committed', state);
+  return lookUpOutcome(client, requestId);
+}
 
-  return state;
+/** Asks until there is an answer, because a busy server can say that it does not know yet. */
+async function lookUpOutcome(client: Client, requestId: string): Promise<KnownOutcome> {
+  for (let question = 0; question < MOST_QUESTIONS; question++) {
+    const { state } = await client.lookup(requestId, { waitMs: 1000, ...ENOUGH_TIME });
+    if (state === 'committed' || state === 'not_committed') {
+      return state;
+    }
+  }
+
+  assert.fail(`nobody knows what became of ${requestId}`);
 }
 
 async function tryToWrite(

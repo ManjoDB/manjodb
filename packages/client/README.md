@@ -44,7 +44,7 @@ try {
 
 - **Values go into `${...}`.** They are sent apart from the query, so a value can never change what the query does. Names of types and properties, and the number after `take`, are part of the query and cannot be a `${...}`. A query from a file works too, as `{ text, parameters }`.
 - **Use it on your server.** A web page must not have a token, and ManjoDB refuses requests of web pages.
-- **A write happens at most once.** The client gives it an ID. If the connection breaks or the server is busy, it sends the same write again with the same ID, until `timeoutMs` is over. If an error has `commitOutcome: 'unknown'`, `lookup(error.requestId)` says what became of the write.
+- **A write happens at most once.** The client gives it an ID. If the connection breaks or the server is busy, it sends the same write again with the same ID, until `timeoutMs` is over. If an error has `commitOutcome: 'unknown'`, `lookup(error.requestId)` says what became of the write. A busy server can answer `unknown` to that too. Then ask again, or give it time with `waitMs`.
 - **Numbers keep their value.** An Int that is too large for a `number` arrives as a `bigint`. `1` is sent as an Int, and `float(1)` as 1.0.
 - **`pages()`** goes through all rows of a query.
 

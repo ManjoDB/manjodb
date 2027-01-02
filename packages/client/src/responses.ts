@@ -120,7 +120,11 @@ export const receiptSchema = z
 
 export type Receipt = z.output<typeof receiptSchema>;
 
-/** What became of a write. After `not_committed` it can never happen any more. */
+/**
+ * What became of a write.
+ * After `not_committed` it can never happen any more.
+ * `unknown` can mean that the server was too busy to find out, so it is worth asking again.
+ */
 export const writeStatusSchema = z.object({
   state: z.enum(['committed', 'not_committed', 'pending', 'unknown']),
   receipt: receiptSchema.nullable(),
