@@ -1,0 +1,15 @@
+d1: {"Service":950000,"Team":50000}, 10000000 edges
+D1-06, 07, 09     svc-0000000   9046321 edges  948366 results   1669 ms
+D1-08             svc-0000000   9984111 edges   49989 results   1798 ms
+D1-10             svc-0000000   8995192 edges  943068 results   1362 ms
+D1-06, 07, 09     svc-0000100   7715973 edges  945089 results   1110 ms
+D1-08             svc-0000100   9256328 edges   49989 results   1775 ms
+D1-10             svc-0000100   5314806 edges  895684 results    772 ms
+D1-06, 07, 09     svc-0000700   4522775 edges  906786 results    604 ms
+D1-08             svc-0000700   8368625 edges   49985 results   1496 ms
+D1-10             svc-0000700   1934924 edges  615757 results    303 ms
+D1-06, 07, 09     svc-0005000    337855 edges  194975 results     56 ms
+D1-08             svc-0005000   1258797 edges   43994 results    293 ms
+D1-10             svc-0005000     98616 edges   48833 results     21 ms
+D1-11             svc-0400000     50690 edges   14033 results      8 ms
+D1-11             svc-0900000     40433 edges   14250 results      5 ms

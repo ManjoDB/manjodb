@@ -70,6 +70,8 @@ The kills of copies and the planted faults ran on the code of T19. Since then, t
 
 Some of the wide searches ran out of time before they ran out of edges. The disk was busy with other work, and little of the file was in memory. The same search from the same start, run a little later for D1-07, was refused for its edges. For D1-10 that was not shown.
 
+**Corrected on 2027-01-02:** three of the 44 were not refused by ManjoDB. For one question each of D1-14, D1-15, and D2-11, the test program stopped after many pages, with the larger budgets. So 41 were refused, and nobody has read those three to the end. What the searches would need is now [measured](../large-graphs/), and there is a [plan](../../rfcs/large-graphs-plan.md).
+
 **What this means for gate P1.** It asks whether the tasks can be *written*, and all 27 can. RFC-0006 also wants the answers checked at this size, and does not say what a refusal counts. If a task had to answer at least one question here, 22 of 27 would pass, and 25 are needed. **So P1 is not decided by this,** and whoever decides it should know.
 
 **What could be done:** a count without the list, an answer that may be cut and says so, and a way to go on after a page without matches. All three are changes to RFC-0002 and RFC-0007, and none is planned.
