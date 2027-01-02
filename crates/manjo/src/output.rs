@@ -81,19 +81,35 @@ pub(crate) fn fixture_page(page: &Page) -> String {
         page.has_more,
         page.cursor.as_deref(),
         page.limit,
+        None,
     );
     records(&page.columns, &page.rows) + &more
 }
 
 /// What stands below the rows: their number, and how to get the next ones.
-pub(crate) fn more(count: usize, has_more: bool, cursor: Option<&str>, limit: u32) -> String {
+/// `early` says what ended the page before it was full.
+pub(crate) fn more(
+    count: usize,
+    has_more: bool,
+    cursor: Option<&str>,
+    limit: u32,
+    early: Option<&str>,
+) -> String {
     let plural = if count == 1 { "" } else { "s" };
     let mut out = format!("\n{count} row{plural}\n");
+    if let Some(early) = early {
+        let _ = writeln!(out, "These are not all: the page ended early, {early}.");
+    }
     match cursor {
         Some(cursor) => {
             let _ = writeln!(
                 out,
-                "More rows: end the query with `take {limit} after $cursor`, and add --param cursor={cursor}"
+                "{}: end the query with `take {limit} after $cursor`, and add --param cursor={cursor}",
+                if early.is_some() {
+                    "To go on"
+                } else {
+                    "More rows"
+                }
             );
         }
         None if has_more => out += "More rows exist, and `distinct` has no cursor yet.\n",

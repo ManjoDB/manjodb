@@ -7,7 +7,7 @@
 //!
 //! Each line of standard input is `{"query": "…", "params": {…}}`,
 //! `{"reach": {…}}`, or `{"shortest_path": {…}}`. Each line of standard output
-//! is the response, or `{"error": {"name": …, "message": …}}`.
+//! is the response, or `{"error": {"name": …, "message": …, "cursor": …}}`.
 
 use std::io::{BufRead, Write};
 use std::time::Duration;
@@ -40,17 +40,18 @@ fn main() -> Result<(), String> {
     let mut out = std::io::stdout().lock();
     for line in std::io::stdin().lock().lines() {
         let line = line.map_err(|e| e.to_string())?;
-        let response = answer(&database, &line)
-            .unwrap_or_else(|(name, message)| json!({"error": {"name": name, "message": message}}));
+        let response = answer(&database, &line).unwrap_or_else(|refused| refused);
         writeln!(out, "{response}").map_err(|e| e.to_string())?;
         out.flush().map_err(|e| e.to_string())?;
     }
     Ok(())
 }
 
-fn answer(database: &Database, line: &str) -> Result<Json, (&'static str, String)> {
-    let request = parse_strict(line).map_err(|e| ("invalid_request", e.to_string()))?;
-    let refused = |error: manjo_engine::Error| (error.code.name(), error.to_string());
+fn answer(database: &Database, line: &str) -> Result<Json, Json> {
+    let invalid =
+        |name: &str, message: String| json!({"error": {"name": name, "message": message}});
+    let request = parse_strict(line).map_err(|e| invalid("invalid_request", e.to_string()))?;
+    let refused = |error: manjo_engine::Error| json!({"error": {"name": error.code.name(), "message": error.to_string(), "cursor": error.cursor}});
     if let Some(reach) = request.get("reach") {
         return database.reach(reach).map_err(refused);
     }
@@ -58,10 +59,10 @@ fn answer(database: &Database, line: &str) -> Result<Json, (&'static str, String
         return database.shortest_path(shortest).map_err(refused);
     }
     let query = request["query"].as_str();
-    let query = query.ok_or(("invalid_request", "no request".to_owned()))?;
+    let query = query.ok_or_else(|| invalid("invalid_request", "no request".to_owned()))?;
     let mut params = Parameters::new();
     for (name, value) in request["params"].as_object().into_iter().flatten() {
-        let value = value_from_json(value).map_err(|e| ("invalid_value", e.to_string()))?;
+        let value = value_from_json(value).map_err(|e| invalid("invalid_value", e.to_string()))?;
         params.insert(name.clone(), Some(value));
     }
     let page = database.query(query, &params).map_err(refused)?;

@@ -46,6 +46,38 @@ fn a_query_prints_a_table() {
     assert_eq!(text(&output.stdout), expected);
 }
 
+/// What is printed must work, also for a query without `take`.
+#[test]
+fn the_advice_on_how_to_go_on_is_right() {
+    let folder = std::env::temp_dir().join(format!("manjo-advice-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let nodes = (1..=150).map(|n| format!("{{\"node\": \"{n}\", \"type\": \"T\"}}\n"));
+    let data = "{\"next_node_id\": 151, \"next_edge_id\": 1}\n".to_owned();
+    std::fs::write(folder.join("data.jsonl"), data + &nodes.collect::<String>()).unwrap();
+    let schema = r#"{"format": 1, "nodeTypes": {"T": {}}}"#;
+    std::fs::write(folder.join("schema.json"), schema).unwrap();
+    let query = folder.join("query.manjoql");
+    let ask = |mql: &str, more: &[&str]| {
+        std::fs::write(&query, mql).unwrap();
+        let [query, folder] = [&query, &folder].map(|path| path.to_str().unwrap());
+        let output = manjo(&[&["run", query, "--fixture", folder], more].concat());
+        assert!(output.status.success(), "{}", text(&output.stderr));
+        text(&output.stdout).to_owned()
+    };
+    let mql = "find t: T\nshow t._id\n";
+    let first = ask(mql, &[]);
+    let advice = first.lines().last().unwrap();
+    let clause = advice.split('`').nth(1).unwrap();
+    let cursor = advice.split("--param ").nth(1).unwrap();
+    let second = ask(&format!("{mql}{clause}\n"), &["--param", cursor]);
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert!(
+        second.contains("\n101 ") || second.contains("\n101\n"),
+        "{second}"
+    );
+    assert!(second.ends_with("\n50 rows\n"), "{second}");
+}
+
 #[test]
 fn a_long_result_says_how_to_go_on() {
     let source = "find p: User\nshow p._id\ntake 2\n";

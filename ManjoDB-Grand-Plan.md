@@ -1086,7 +1086,8 @@ These are proposed defaults to be tuned during M3–M5. They are policy, not per
 Other rules:
 
 - A final `take` does not cap exploration.
-- When degree statistics show that a `follow` *will* exceed the edge budget, the request fails early with `budget_exceeded_estimated` and names the clause and the observed degree. This is the hub-node guard.
+- A page of a read that reaches its limit of edges or time returns the rows it has, and a cursor. Without rows, or with `distinct`, it fails ([RFC-0011](rfcs/0011-large-answers.md) §4).
+- When degree statistics show that a `follow` *will* exceed the edge budget, the request fails early with `budget_exceeded_estimated` and names the clause and the observed degree. This is the hub-node guard. Since RFC-0011 it is only for reads with `distinct`: others read a hub over several pages.
 - There are no invisible per-hop limits.
 
 ## 10. Storage engine

@@ -145,6 +145,8 @@ impl Page {
                 "has_more": self.has_more,
                 "cursor": self.cursor,
                 "continuation": continuation,
+                // It reads all or fails, so it stops nowhere else (RFC-0011 §4).
+                "stopped_by": self.has_more.then_some("take"),
             },
             "meta": {
                 "commit_seq": number(self.commit_seq),

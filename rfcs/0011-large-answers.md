@@ -79,8 +79,9 @@ A page of a read may stop before it has `take` rows, if it has looked at its lim
 - **Every page gets on.** It looks at one new edge or more, whatever the limit. Edges that are read again to find the place of the cursor do not count.
 - **All pages together** give each row that one large page would give, in the same order and once. This holds if nothing is written in between, as for cursors now.
 - **A node with many edges is no longer refused before it is read,** except with `distinct`. Plan §9.8 wanted an early refusal there.
-- **Where a page stops is not part of the contract.** It depends on the implementation, and with the time limit on the machine.
+- **Where a page stops is not part of the contract.** It depends on the implementation, and with the time limit on the machine. `manjo-ref` works through whole clauses, so it never ends a page early, and fails as before.
 - The limit for the size of a page stays an error. A smaller `take` avoids it.
+- **A query without `take`** could not use its cursor until now: a cursor can only be sent after a `take`, and adding one made it another query. Such a query now counts as one with `take 100`, which it means (RFC-0002 §5.3). *Found while building this, and added on 2027-01-02.*
 
 This replaces the last sentence of the first rule of RFC-0002 §5.3, "if that cannot be done within budget, the request fails", and "none returns a partial result" of §7, for reads without `distinct`.
 

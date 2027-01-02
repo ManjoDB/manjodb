@@ -33,6 +33,8 @@ export async function openTools(program, folder, Refused) {
     const result = await ask('tools/call', { name, arguments: given });
     if (!result.isError) return result.structuredContent;
     const { error } = JSON.parse(result.content[0].text);
+    // It found nothing yet, and can go on.
+    if (error.cursor) return { rows: [], has_more: true, cursor: error.cursor };
     throw ['budget_exceeded', 'deadline_exceeded'].includes(error.name) ? new Refused(error.message) : new Error(error.message);
   };
   /** A path as the IDs of its edges. */
@@ -47,13 +49,13 @@ export async function openTools(program, folder, Refused) {
       // `distinct` has no next page.
       const mql = text.includes('show distinct') ? text : text.replace(/\ntake \d+$/, '') + `\ntake ${PAGE}`;
       const rows = [];
-      for (let cursor; ; ) {
+      for (let cursor, pages = 1; ; pages++) {
         const page = await call('run_read_query', cursor
           ? { mql: `${mql} after $page`, params: { ...params, page: cursor } }
           : { mql, params });
         for (const row of page.rows) rows.push(names.map((name) => row[name]));
         if (!page.has_more) return rows;
-        if (rows.length >= PAGE * PAGES) throw new Refused(`more than ${rows.length} rows`);
+        if (pages >= PAGES) throw new Refused(`more than ${rows.length} rows, in ${pages} pages`);
         if (!page.cursor) throw new Refused(page.hint);
         cursor = page.cursor;
       }

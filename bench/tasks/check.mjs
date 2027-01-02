@@ -42,7 +42,9 @@ function open(program, fixture, limits) {
     if (done) throw new Error('the evaluator stopped');
     const response = JSON.parse(value);
     if (!response.error) return response;
-    const { name, message } = response.error;
+    const { name, message, cursor } = response.error;
+    // It found nothing yet, and can go on.
+    if (cursor) return { rows: [], columns: [], page: { cursor, has_more: true } };
     // A key that nothing has is an empty answer for a query, but an error for a path.
     throw ['budget_exceeded', 'deadline_exceeded'].includes(name) ? new Refused(message) : new Error(message);
   };

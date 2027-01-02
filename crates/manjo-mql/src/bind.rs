@@ -19,7 +19,7 @@ use crate::{Code, Diagnostic, Span, parse, position};
 
 const PARAMETERS: usize = 256;
 /// The rows a read returns without `take` (RFC-0002 §5.1).
-const DEFAULT_TAKE: u32 = 100;
+pub(crate) const DEFAULT_TAKE: u32 = 100;
 
 type Result<T, E = Diagnostic> = std::result::Result<T, E>;
 

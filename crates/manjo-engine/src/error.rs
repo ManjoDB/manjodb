@@ -119,6 +119,8 @@ pub struct Error {
     pub ids: Vec<String>,
     /// Whether anything has changed.
     pub outcome: Outcome,
+    /// Where a read can go on that reached a limit before it found a row (RFC-0011 §4).
+    pub cursor: Option<Box<str>>,
 }
 
 /// The result of anything a database does.
@@ -149,6 +151,7 @@ impl Error {
             count: 0,
             ids: Vec::new(),
             outcome: code.outcome(),
+            cursor: None,
         }
     }
 

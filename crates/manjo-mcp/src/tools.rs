@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use manjo_core::{Property, value_from_json};
-use manjo_engine::{Catalog, Error, Operator, Parameters};
+use manjo_engine::{Catalog, Error, Operator, Parameters, StoppedBy};
 use manjo_mql::position;
 use serde_json::{Map, Value as Json, json};
 
@@ -32,7 +32,14 @@ fn refused(name: &str, message: impl Into<String>) -> Json {
 }
 
 fn failed(error: Error) -> Json {
-    refused(error.code.name(), error.message)
+    let mut body = refused(error.code.name(), error.message);
+    if let Some(cursor) = error.cursor {
+        body["cursor"] = json!(cursor);
+        body["hint"] = json!(
+            "This does not say that there is nothing. Go on with the cursor, or narrow the query."
+        );
+    }
+    body
 }
 
 /// The arguments, if the tool knows all of them.
@@ -148,12 +155,27 @@ impl Tools {
         let mut body = json!({"rows": rows, "has_more": page.has_more});
         if let Some(cursor) = page.cursor {
             body["cursor"] = json!(cursor);
+            let early = match page.stopped_by {
+                Some(StoppedBy::ExaminedEdges) => {
+                    Some(format!("after {} edges", page.examined_edges))
+                }
+                Some(StoppedBy::Time) => Some("when its time was over".to_owned()),
+                Some(StoppedBy::Take) | None => None,
+            };
+            if let Some(early) = early {
+                body["hint"] = json!(format!(
+                    "These are not all rows. The search stopped {early}. Go on with the cursor."
+                ));
+            }
         } else if page.has_more {
             let message = "There are more rows, and `distinct` has no next page. Use a larger \
                            `take`, at most 1000, or a narrower query.";
             body["hint"] = json!(message);
         }
-        if rows_are_missing(&body)
+        // After a cursor, an empty page is the end of the rows before it.
+        let goes_on = mql.split_whitespace().any(|word| word == "after");
+        if !goes_on
+            && rows_are_missing(&body)
             && let Some(why) = self.why_empty(mql, &parameters)
         {
             body["why_empty"] = json!(why);

@@ -5,7 +5,9 @@ mod common;
 use std::time::Duration;
 
 use common::*;
-use manjo_engine::{Continuation, Database, Error, Options, Outcome, Page, Parameters};
+use manjo_engine::{
+    Continuation, Database, Error, Options, Outcome, Page, Parameters, StoppedBy, Value,
+};
 use manjo_mql::position;
 use serde_json::{Value as Json, json};
 
@@ -205,7 +207,10 @@ fn each_budget_holds_on_both_sides_of_its_limit() {
     let (db, _) = fixture(small(|options| options.examined_edges = 5));
     assert_eq!(db.query(follow, &none).unwrap().examined_edges, 5);
     let (db, _) = fixture(small(|options| options.examined_edges = 4));
-    let refused = db.query(follow, &none).unwrap_err();
+    let page = db.query(follow, &none).unwrap();
+    assert_eq!((page.examined_edges, page.has_more), (4, true));
+    let refused = db.query(&follow.replace("show", "show distinct"), &none);
+    let refused = refused.unwrap_err();
     assert_eq!(refused.code.name(), "budget_exceeded");
     assert_eq!(
         position(follow, refused.span.unwrap().start).0,
@@ -222,8 +227,6 @@ fn each_budget_holds_on_both_sides_of_its_limit() {
     let fewer = format!("{users}\ntake 2");
     assert!(db.query(&fewer, &none).is_ok(), "a smaller page fits");
 
-    let (db, _) = fixture(small(|options| options.read_time = Duration::ZERO));
-    assert_eq!(code(db.query(users, &none)), "deadline_exceeded");
     let (db, _) = fixture(Options::default());
     assert!(db.query(users, &none).is_ok());
 
@@ -244,30 +247,282 @@ fn each_budget_holds_on_both_sides_of_its_limit() {
     assert_eq!(code(db.query(&many(9), &none)), "limit_exceeded");
 }
 
-#[test]
-fn a_hub_is_refused_before_its_edges_are_read() {
+/// A node with 701 edges, of which only the last ends at node 3.
+fn hub(limit: u64) -> Database {
     let schema = json!({"format": 1, "nodeTypes": {"T": {}}, "relationshipTypes": {
         "R": {"endpoints": [{"from": "T", "to": "T"}]}}});
-    let options = small(|options| options.examined_edges = 700);
-    let db = filled(&schema, options, "write\n  add a: T\n  add b: T\nend");
+    let options = small(|options| options.examined_edges = limit);
+    let db = filled(
+        &schema,
+        options,
+        "write\n  add a: T\n  add b: T\n  add c: T\nend",
+    );
     db.write_tx(|tx| {
-        let [hub, other] = ["1", "2"].map(|id| id.parse().unwrap());
-        (0..701).try_for_each(|_| tx.add_edge("R", hub, other, []).map(drop))
+        let [hub, other, last] = ["1", "2", "3"].map(|id| id.parse().unwrap());
+        (0..700).try_for_each(|_| tx.add_edge("R", hub, other, []).map(drop))?;
+        tx.add_edge("R", hub, last, []).map(drop)
     })
     .unwrap();
-    let mql = "find a: T\nwhere a._id = \"1\"\nfollow a through e: R to b: T\nshow e._id\ntake 5";
-    let refused = db.query(mql, &Parameters::new()).unwrap_err();
-    assert_eq!(refused.code.name(), "budget_exceeded");
-    assert_eq!(position(mql, refused.span.unwrap().start).0, 3);
-    assert!(refused.message.contains("701"), "{refused}");
-    db.write_tx(|tx| tx.remove_edge("9".parse().unwrap()))
+    db
+}
+const HUB: &str = "find a: T\nwhere a._id = \"1\"\nfollow a through e: R to b: T\n";
+
+#[test]
+fn a_hub_is_read_over_several_pages() {
+    let db = hub(300);
+    let first = format!("{HUB}show e._id\ntake 1000");
+    let mut given = Parameters::new();
+    let mut edges = Vec::new();
+    for (rows, stopped_by) in [
+        (300, Some(StoppedBy::ExaminedEdges)),
+        (300, Some(StoppedBy::ExaminedEdges)),
+        (101, None),
+    ] {
+        let mql = if given.is_empty() {
+            first.clone()
+        } else {
+            format!("{first} after $page")
+        };
+        let page = db.query(&mql, &given).unwrap();
+        assert_eq!((page.rows.len(), page.stopped_by), (rows, stopped_by));
+        assert_eq!(page.has_more, stopped_by.is_some());
+        assert_eq!(page.examined_edges, rows as u64, "no edge is counted twice");
+        edges.extend(page.rows_json());
+        let next = page
+            .cursor
+            .map(|cursor| ("page".to_owned(), Some(Value::String(cursor))));
+        given = next.into_iter().collect();
+    }
+    assert!(given.is_empty());
+    let all: Vec<Json> = (1..=701)
+        .map(|id| json!({"e_id": id.to_string()}))
+        .collect();
+    assert_eq!(edges, all);
+
+    // A page that is full says so, as before.
+    let page = db
+        .query(&format!("{HUB}show e._id\ntake 5"), &Parameters::new())
         .unwrap();
-    let page = db.query(mql, &Parameters::new()).unwrap();
-    assert_eq!((page.rows.len(), page.has_more), (5, true));
-    // From the other side it is the same hub.
-    let back =
-        "find b: T\nwhere b._id = \"2\"\nfollow b through e: R from a: T\nshow e._id\ntake 5";
-    assert!(db.query(back, &Parameters::new()).is_ok());
+    assert_eq!(
+        (page.stopped_by, page.has_more),
+        (Some(StoppedBy::Take), true)
+    );
+    // There is no going on with `distinct`, so the hub is refused before it is read.
+    let mql = format!("{HUB}show distinct e._id\ntake 5");
+    let refused = db.query(&mql, &Parameters::new()).unwrap_err();
+    assert_eq!(refused.code.name(), "budget_exceeded");
+    assert_eq!(position(&mql, refused.span.unwrap().start).0, 3);
+    assert!(
+        refused.message.contains("701") && refused.cursor.is_none(),
+        "{refused}"
+    );
+}
+
+/// Even without any time left, each page gets on a little.
+#[test]
+fn a_page_whose_time_is_over_can_go_on() {
+    let schema = json!({"format": 1, "nodeTypes": {"T": {}}, "relationshipTypes": {
+        "R": {"endpoints": [{"from": "T", "to": "T"}]}}});
+    let options = small(|options| options.read_time = Duration::ZERO);
+    let db = filled(&schema, options, "write\n  add a: T\nend");
+    db.write_tx(|tx| {
+        let first = "1".parse().unwrap();
+        for _ in 0..200 {
+            let node = tx.add_node("T", [])?;
+            tx.add_edge("R", first, node, [])?;
+            tx.add_edge("R", node, first, [])?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    // One goes through nodes, one through a hub, and one through many small lists.
+    for (mql, count) in [
+        ("find a: T\nshow a._id", 201),
+        (
+            "find a: T\nwhere a._id = \"1\"\nfollow a through e: R to b: T\nshow e._id",
+            200,
+        ),
+        (
+            "find a: T\nfollow a through e: R to b: T\nwhere b._id = \"1\"\nshow a._id",
+            200,
+        ),
+    ] {
+        let (mut rows, mut late, mut given) = (Vec::new(), 0, Parameters::new());
+        loop {
+            let text = match given.is_empty() {
+                true => mql.to_owned(),
+                false => format!("{mql}\ntake 100 after $page"),
+            };
+            let cursor = match db.query(&text, &given) {
+                Ok(page) => {
+                    late += u32::from(page.stopped_by == Some(StoppedBy::Time));
+                    rows.extend(page.rows_json());
+                    page.cursor
+                }
+                Err(error) => {
+                    assert_eq!(error.code.name(), "deadline_exceeded");
+                    Some(error.cursor.expect("a way to go on").into())
+                }
+            };
+            let Some(cursor) = cursor else { break };
+            given = Parameters::from([("page".to_owned(), Some(Value::String(cursor)))]);
+        }
+        assert!(late > 2, "{late} pages ended by the clock: {mql}");
+        assert_eq!(rows.len(), count, "{mql}");
+        let ids: std::collections::BTreeSet<String> = rows.iter().map(Json::to_string).collect();
+        assert_eq!(ids.len(), count, "each row once: {mql}");
+    }
+    let distinct = "find a: T\nshow distinct a._id";
+    let refused = db.query(distinct, &Parameters::new()).unwrap_err();
+    assert_eq!(refused.code.name(), "deadline_exceeded");
+    assert!(refused.cursor.is_none());
+}
+
+#[test]
+fn a_page_that_found_nothing_yet_is_an_error_with_a_cursor() {
+    let db = hub(300);
+    let first = format!("{HUB}where b._id = \"3\"\nshow e._id");
+    let next = format!("{first}\ntake 100 after $page");
+    let refused = db.query(&first, &Parameters::new()).unwrap_err();
+    assert_eq!(refused.code.name(), "budget_exceeded");
+    assert!(
+        refused.message.contains("nothing found") && refused.message.contains("300"),
+        "{refused}"
+    );
+    // `take` belongs to a cursor, and 100 is what it is without one.
+    let with = |cursor: Option<Box<str>>| {
+        let cursor = cursor.expect("a way to go on").into();
+        Parameters::from([("page".to_owned(), Some(Value::String(cursor)))])
+    };
+    let refused = db.query(&next, &with(refused.cursor)).unwrap_err();
+    assert_eq!(refused.code.name(), "budget_exceeded");
+    let page = db.query(&next, &with(refused.cursor)).unwrap();
+    assert_eq!(page.rows_json(), [json!({"e_id": "701"})]);
+    assert_eq!(
+        (page.has_more, page.stopped_by, page.cursor),
+        (false, None, None)
+    );
+
+    // An end without rows is an end, and no error.
+    let none = format!("{HUB}where b._id = \"9\"\nshow e._id");
+    let mut refused = db.query(&none, &Parameters::new()).unwrap_err();
+    let next = format!("{none}\ntake 100 after $page");
+    refused = db.query(&next, &with(refused.cursor)).unwrap_err();
+    let page = db.query(&next, &with(refused.cursor)).unwrap();
+    assert_eq!((page.rows.len(), page.has_more), (0, false));
+}
+
+/// Pages that end anywhere have the rows of one page that does not.
+#[test]
+fn all_pages_together_are_the_whole_answer() {
+    let schema = json!({"format": 1, "nodeTypes": {"T": {"undeclared": "allow"}, "U": {}},
+        "relationshipTypes": {
+            "A": {"endpoints": [{"from": "T", "to": "T"}, {"from": "T", "to": "U"}]},
+            "B": {"endpoints": [{"from": "T", "to": "T"}, {"from": "U", "to": "T"}]}}});
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut roll = move |sides: u64| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state % sides
+    };
+    let (mut early, mut empty, mut rows) = (0, 0, 0);
+    for round in 0..300 {
+        let limit = 1 + roll(20);
+        let mut write = "write\n  add n0: T\n  add n1: U".to_owned();
+        let count = 3 + roll(8);
+        for n in 2..count {
+            let of = if roll(3) == 0 { "U" } else { "T" };
+            write += &format!("\n  add n{n}: {of}");
+            if of == "T" {
+                write += &format!("\n  set n{n}.v = {}", roll(3));
+            }
+        }
+        let types: Vec<bool> = (0..count)
+            .map(|n| n != 1 && !write.contains(&format!("add n{n}: U")))
+            .collect();
+        for e in 0..count * 3 {
+            let (from, to) = (roll(count) as usize, roll(count) as usize);
+            let of = match (types[from], types[to]) {
+                (true, true) => ["A", "B"][roll(2) as usize],
+                (true, false) => "A",
+                (false, true) => "B",
+                (false, false) => continue,
+            };
+            write += &format!("\n  connect n{from} through e{e}: {of} to n{to}");
+        }
+        write += "\nend";
+        let [small, whole] = [limit, 1_000_000].map(|limit| {
+            filled(
+                &schema,
+                self::small(|options| options.examined_edges = limit),
+                &write,
+            )
+        });
+        for _ in 0..8 {
+            // `follow` can branch off from any name before it.
+            let mut mql = "find x0: T\n".to_owned();
+            let mut names = vec!["x0"];
+            let mut shown = "x0._id".to_owned();
+            for n in 1..=1 + roll(3) {
+                let from = names[roll(names.len() as u64) as usize];
+                let (of, way) = (
+                    ["A", "B"][roll(2) as usize],
+                    ["to", "from"][roll(2) as usize],
+                );
+                mql += &format!("follow {from} through e{n}: {of} {way} x{n}: T\n");
+                names.push(["x1", "x2", "x3"][n as usize - 1]);
+                shown += &format!(", e{n}._id, x{n}._id");
+                if roll(3) == 0 {
+                    mql += &format!("where x{n}.v = {}\n", roll(3));
+                }
+            }
+            let take = 1 + roll(12);
+            let all = whole.query(&format!("{mql}show {shown}\ntake 1000"), &Parameters::new());
+            let all = all.unwrap();
+            // A few queries have more than one page can show. They are not for this test.
+            if all.has_more {
+                continue;
+            }
+            let first = format!("{mql}show {shown}\ntake {take}");
+            let (mut found, mut given) = (Vec::new(), Parameters::new());
+            for turn in 0.. {
+                assert!(turn < 100_000, "it never ends");
+                let text = if given.is_empty() {
+                    first.clone()
+                } else {
+                    format!("{first} after $page")
+                };
+                let cursor = match small.query(&text, &given) {
+                    Ok(page) => {
+                        early += u32::from(page.stopped_by == Some(StoppedBy::ExaminedEdges));
+                        assert!(page.examined_edges <= limit);
+                        assert!(!page.has_more || !page.rows.is_empty(), "{mql}");
+                        found.extend(page.rows_json());
+                        page.cursor
+                    }
+                    Err(error) => {
+                        empty += 1;
+                        Some(error.cursor.expect("a way to go on").into())
+                    }
+                };
+                let Some(cursor) = cursor else { break };
+                let cursor = Some(Value::String(cursor));
+                assert_ne!(given.get("page"), Some(&cursor), "it does not get on");
+                given = Parameters::from([("page".to_owned(), cursor)]);
+            }
+            rows += found.len();
+            assert_eq!(
+                found,
+                all.rows_json(),
+                "round {round}, limit {limit}: {mql}"
+            );
+        }
+    }
+    assert!(
+        early > 1000 && empty > 1000 && rows > 5000,
+        "{early}, {empty}, {rows}"
+    );
 }
 
 #[test]
