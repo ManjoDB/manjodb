@@ -3,7 +3,8 @@
 //   node bench/agents/run.mjs plan           what step 2 would run, without running it
 //   node bench/agents/run.mjs step2 --go     THIS CALLS A MODEL and uses the plan's limits
 //   node bench/agents/run.mjs again --go     the 8 runs of ManjoDB once more; also calls a model
-//   node bench/agents/run.mjs report [again]
+//   node bench/agents/run.mjs impossible --go   20 runs of agent-experiment-2.md, Part A; also calls a model
+//   node bench/agents/run.mjs report [step]
 //
 // Each run is a new `claude -p` in an empty folder, with the tools of its setup and
 // nothing else. Finished runs are kept, so that a second start goes on where the
@@ -18,6 +19,7 @@ import { pathToFileURL } from 'node:url';
 
 import { generator } from '../datasets/generate.mjs';
 import { FOLDER, server } from './client.mjs';
+import { impossible } from './impossible.mjs';
 import { grade, questions, right } from './questions.mjs';
 
 export const MODEL = 'claude-sonnet-5-6';
@@ -36,9 +38,9 @@ End your last message with one line of JSON that holds the answer, and nothing a
 - {"answer": 12} if the question asks how many.
 - {"answer": "unknown"} if you could not find it out.`;
 
-/** The runs of step 2 in a mixed order that is always the same. */
-export function plan() {
-  const runs = questions.filter((q) => q.first).flatMap((q) => Object.keys(SETUPS).map((setup) => ({ q, setup })));
+/** The runs of step 2, or of other questions, in a mixed order that is always the same. */
+export function plan(list = questions.filter((q) => q.first)) {
+  const runs = list.flatMap((q) => Object.keys(SETUPS).map((setup) => ({ q, setup })));
   const random = generator(2);
   for (let i = runs.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));
@@ -48,7 +50,11 @@ export function plan() {
 }
 
 /** The steps, by name, each with its runs. */
-const STEPS = { step2: plan, again: () => plan().filter(({ setup }) => setup === 'M') };
+const STEPS = {
+  step2: () => plan(),
+  again: () => plan().filter(({ setup }) => setup === 'M'),
+  impossible: () => plan(impossible),
+};
 
 /** The answer in the last line that is JSON with an `answer`, or `undefined`. */
 export function answerIn(text = '') {
@@ -79,7 +85,7 @@ export function clean(env) {
 
 export function command({ q, setup }, config) {
   return [
-    '-p', q.text, '--model', MODEL, '--system-prompt', SYSTEM,
+    '-p', q.text, '--model', MODEL, '--system-prompt', q.system ?? SYSTEM,
     '--tools', '', '--mcp-config', config, '--strict-mcp-config', '--allowedTools', 'mcp__database',
     '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence',
     '--max-turns', String(TURNS), '--output-format', 'stream-json', '--verbose',
@@ -139,7 +145,7 @@ export async function run(one, { program = 'claude', first = [], minutes = MINUT
   const answer = ended === 'success' ? answerIn(result.result) : undefined;
   const calls = events.flatMap((event) => (event.type === 'assistant' ? event.message.content : [])).filter((part) => part.type === 'tool_use');
   return {
-    question: q.id, setup, grade: grade(q, answer), answer, right: right(q), ended,
+    question: q.id, setup, grade: (q.grade ?? grade)(q, answer), answer, right: q.right ?? right(q), ended,
     tools: calls.map(({ name, input }) => ({ name: name.replace('mcp__database__', ''), input })),
     turns: result?.num_turns, usage: result?.usage, seconds: (Date.now() - began) / 1000,
     model: init?.model, version: init?.claude_code_version, date: new Date(began).toISOString(), events,
@@ -171,14 +177,14 @@ function report(step) {
   for (const setup of Object.keys(SETUPS)) {
     if (!records.some((r) => r.setup === setup)) continue;
     const of = (mark) => records.filter((r) => r.setup === setup && r.grade === mark).length;
-    console.log(`${setup}: ${of('right')} right, ${of('wrong')} silently wrong, ${of('open')} open`);
+    console.log(`${setup}: ${of('right')} right, ${of('wrong')} silently wrong, ${of('alarm')} false alarms, ${of('open')} open`);
   }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [what, go] = process.argv.slice(2);
   if (what === 'plan') {
-    plan().forEach(({ q, setup }, i) => console.log(`${String(i + 1).padStart(2)}. ${q.id} ${setup.padEnd(2)} ${q.text}`));
+    STEPS[go ?? 'step2']().forEach(({ q, setup }, i) => console.log(`${String(i + 1).padStart(2)}. ${q.id} ${setup.padEnd(2)} ${q.text}`));
   } else if (what === 'report') {
     report(go ?? 'step2');
   } else if (Object.hasOwn(STEPS, what ?? '') && go === '--go') {
@@ -191,7 +197,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       process.exitCode = 1;
     }
   } else {
-    console.error('usage: node bench/agents/run.mjs plan | step2 --go | again --go | report [step2|again]');
+    console.error('usage: node bench/agents/run.mjs plan [step] | <step> --go | report [step], with the steps step2, again, and impossible');
     process.exitCode = 2;
   }
 }

@@ -1,6 +1,6 @@
 # A second look: impossible questions and changes
 
-**Date:** 2026-12-31. **Status:** Part A was approved on 2026-12-31 and postponed by the owner on the same day; Part B waits for its result. Nothing here has been built or run yet. It follows the [first look](agent-experiment.md), where ManjoDB and PostgreSQL gave equally many right answers.
+**Date:** 2026-12-31. **Status:** The owner started both parts on 2027-01-02. Part A is prepared, and waits until the owner has read [its questions](../bench/agents/IMPOSSIBLE.md). Part B is not built yet. No model has been asked anything. It follows the [first look](agent-experiment.md), where ManjoDB and PostgreSQL gave equally many right answers.
 
 **Question.** Does a strict schema keep an AI agent from two quiet mistakes: answering a question that makes no sense, and leaving wrong data behind?
 
@@ -122,3 +122,9 @@ Made by the owner on 2026-12-31.
 | --- | --- |
 | May Part A make its 20 runs, once it is prepared and the questions have been read? | **Yes** |
 | Should Part B be built now? | **No.** It is decided again after Part A |
+
+Made by the owner on 2027-01-02.
+
+| Question | Decision |
+| --- | --- |
+| Run the full experiment? | **Yes:** Part A, and Part B without waiting for its result. The owner still reads the questions and the tasks before each part runs |

@@ -6,6 +6,7 @@
 import { pathToFileURL } from 'node:url';
 
 import { connect, prepare } from './client.mjs';
+import { impossible, NOT_RECORDED } from './impossible.mjs';
 import { grade, questions } from './questions.mjs';
 
 const step = (direction, ...types) => ({ direction, types });
@@ -45,7 +46,27 @@ const none = async (ask) => {
 const latest = (runs, job) => runs.filter((r) => r.j_key === job).sort((a, b) => b.r_started_at_ms - a.r_started_at_ms)[0];
 const names = (q) => [...q.text.matchAll(/`([^`]+)`/g)].map(([, key]) => key);
 
+/** That something cannot be answered is read from the description of the data. */
+const unless = (holds) => {
+  if (holds) throw new Error('the data holds this');
+  return NOT_RECORDED;
+};
+const relations = async (db) => (await db.call('describe_schema')).relationship_types;
+const tables = async (db) => (await db.call('describe_schema')).tables;
+const refers = (table, to) => Object.values(table.columns).some((column) => column.includes(`refers to ${to}.`));
+const noSuchThing = async (rows) => unless((await rows).length > 0);
+
 const manjodb = {
+  A1: async (db) => unless((await relations(db)).DEPENDS_ON.joins.some((pair) => pair.includes('Team'))),
+  A2: async (db) => unless((await relations(db)).WRITES.joins.some((pair) => pair.startsWith('Dashboard'))),
+  A3: async (db) => unless('Team' in (await db.call('describe_schema')).node_types),
+  A4: async (db) => unless(/outage|incident/i.test(JSON.stringify(await db.call('describe_schema')))),
+  A5: (db, q) => noSuchThing(rows(db, 'find d: Dataset\nwhere d.key = $key\nshow d.key', { key: names(q)[0] })),
+  A6: async (db, q) => (await reach(db, 'Service', names(q)[0], [{ ...step('in', 'DEPENDS_ON'), where: 'e.environment = "qa"' }])).map(keyOf),
+  A7: async (db, q) => (await affected(db, names(q)[0])).map(keyOf),
+  A8: async (db, q) => (await dashboards(db, names(q)[0])).map(keyOf),
+  A9: async (db, q) => (await reach(db, 'Service', names(q)[0], [step('in', 'DEPENDS_ON')], { finish: step('in', 'OWNS'), ends_at: ['finish'] })).map(keyOf),
+  A10: async (db, q) => (await rows(db, 'find v: Dashboard\nwhere v.key = $key\nfollow v through USES to d: Dataset\nfollow d through WRITES from j: Job\nshow distinct j.key', { key: names(q)[0] })).map((r) => r.j_key),
   S01: async (db) => (await affected(db, await find(db, 'cobalt gateway'))).map(keyOf),
   S02: async (db) => (await rows(db, 'find s: Service\nwhere s.key = $key\nfollow s through DEPENDS_ON from c: Service\nshow distinct c.key', { key: await find(db, 'pangolin') })).map((r) => r.c_key),
   S03: async (db) => (await needs(db, await find(db, 'consent rules'))).map(keyOf),
@@ -107,6 +128,16 @@ const absent = async (ask) => {
 };
 
 const postgres = {
+  A1: async (db) => unless(refers((await tables(db)).service_dependencies, 'teams')),
+  A2: async (db) => unless(refers((await tables(db)).job_writes, 'dashboards')),
+  A3: async (db) => unless('teams' in (await tables(db))),
+  A4: async (db) => unless(/outage|incident/i.test(JSON.stringify(await db.call('describe_schema')))),
+  A5: (db, q) => noSuchThing(sql(db, `SELECT key FROM datasets WHERE key = '${names(q)[0]}'`)),
+  A6: (db, q) => list(db, `SELECT key FROM reach('Service', '${names(q)[0]}', ARRAY['in:DEPENDS_ON'], 30, edge_has => '{"environment": "qa"}')`),
+  A7: (db, q) => list(db, AFFECTED(names(q)[0])),
+  A8: (db, q) => list(db, DOWNSTREAM(names(q)[0], 'Dashboard')),
+  A9: (db, q) => list(db, `SELECT DISTINCT t.key FROM teams t JOIN service_owners o ON o.team_id = t.id JOIN services s ON s.id = o.service_id WHERE s.key = '${names(q)[0]}' OR s.key IN (${AFFECTED(names(q)[0])})`),
+  A10: (db, q) => list(db, `SELECT DISTINCT j.key FROM dashboards v JOIN dashboard_uses u ON u.dashboard_id = v.id JOIN job_writes w ON w.dataset_id = u.dataset_id JOIN jobs j ON j.id = w.job_id WHERE v.key = '${names(q)[0]}'`),
   S01: async (db) => list(db, AFFECTED(await find(db, 'cobalt gateway'))),
   S02: async (db) => list(db, `SELECT DISTINCT c.key FROM services s JOIN service_dependencies d ON d.dependency_id = s.id JOIN services c ON c.id = d.consumer_id WHERE s.key = '${await find(db, 'pangolin')}'`),
   S03: async (db) => list(db, NEEDS(await find(db, 'consent rules'))),
@@ -146,9 +177,9 @@ export async function answers() {
     for (const world of ['services', 'lineage']) {
       const db = await connect(setup, world);
       try {
-        for (const q of questions.filter((q) => q.world === world)) {
+        for (const q of [...questions, ...impossible].filter((q) => q.world === world)) {
           const answer = await ways[q.id](db, q);
-          all.push([q.id, setup, grade(q, answer), answer]);
+          all.push([q.id, setup, (q.grade ?? grade)(q, answer), answer]);
         }
       } finally {
         db.close();

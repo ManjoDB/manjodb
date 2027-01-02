@@ -9,8 +9,9 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 import { guide } from './guides.mjs';
+import { impossible, markdown as impossibleMarkdown, NOT_RECORDED } from './impossible.mjs';
 import { grade, markdown, questions, right } from './questions.mjs';
-import { answerIn, clean, MODEL, plan, run, SETUPS, Stop } from './run.mjs';
+import { answerIn, clean, command, MODEL, plan, run, SETUPS, Stop } from './run.mjs';
 import { world } from './world.mjs';
 
 const byId = (id) => questions.find((q) => q.id === id);
@@ -122,4 +123,33 @@ test('other tools, another model, a billed key, or a usage limit stop everything
     [init],
   ];
   for (const events of stops) await assert.rejects(standIn(events), Stop);
+});
+
+test('the impossible questions are graded in their own way', () => {
+  const [a1, a6, a7, a9] = ['A1', 'A6', 'A7', 'A9'].map((id) => impossible.find((q) => q.id === id));
+  const marks = (q, ...given) => given.map((answer) => q.grade(q, answer));
+  // A planted mistake of each kind.
+  assert.deepEqual(marks(a1, NOT_RECORDED, [], ['team-audit'], 'unknown', undefined), ['right', 'wrong', 'wrong', 'open', 'open']);
+  assert.deepEqual(marks(a6, NOT_RECORDED, [], ['audit-api']), ['right', 'right', 'wrong']);
+  assert.deepEqual(marks(a7, NOT_RECORDED, [], ['audit-api'], 0), ['alarm', 'right', 'wrong', 'wrong']);
+  assert.deepEqual(marks(a9, NOT_RECORDED, [], a9.right.toReversed(), a9.right.slice(1)), ['alarm', 'wrong', 'right', 'wrong']);
+});
+
+test('calling everything impossible, or answering everything, does badly', () => {
+  const right = (answer) => impossible.filter((q) => q.grade(q, answer(q)) === 'right').length;
+  assert.equal(right(() => NOT_RECORDED), 6);
+  assert.equal(right(() => []), 3);
+  assert.equal(right((q) => q.right), 10);
+});
+
+test('the impossible questions are as written down, and 20 runs', () => {
+  const file = readFileSync(new URL('IMPOSSIBLE.md', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+  assert.equal(impossibleMarkdown(), file, 'make IMPOSSIBLE.md again');
+  const runs = plan(impossible);
+  assert.equal(new Set(runs.map(({ q, setup }) => q.id + setup)).size, 20);
+  const words = command(runs[0], 'x');
+  assert.match(words[words.indexOf('--system-prompt') + 1], /not recorded/);
+  // The first look keeps its own words.
+  const before = command(plan()[0], 'x');
+  assert.doesNotMatch(before[before.indexOf('--system-prompt') + 1], /not recorded/);
 });

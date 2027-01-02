@@ -6,6 +6,7 @@ What [`research/agent-experiment.md`](../../research/agent-experiment.md) plans:
 | --- | --- |
 | [`world.mjs`](world.mjs) | Two invented worlds, `services` and `lineage`, with believable names, old names, and descriptions |
 | [`questions.mjs`](questions.mjs) | 24 questions, their answers from plain code, and the grader. [`QUESTIONS.md`](QUESTIONS.md) lists them for people |
+| [`impossible.mjs`](impossible.mjs) | The ten questions of [the second look](../../research/agent-experiment-2.md), some of which the data cannot answer. [`IMPOSSIBLE.md`](IMPOSSIBLE.md) lists them |
 | [`guides.mjs`](guides.mjs) | What the owner of the data tells the agent. The facts are the same for both |
 | [`postgres/`](postgres/) | The PostgreSQL side: tables, indexes, comments, `reach` and `shortest_path` in SQL, a login that only reads, and the tool server |
 | [`hand.mjs`](hand.mjs) | Every question answered by hand through the tools of both setups |
@@ -15,7 +16,7 @@ What [`research/agent-experiment.md`](../../research/agent-experiment.md) plans:
 ```sh
 cargo build --release -p manjo
 node bench/agents/postgres/start.mjs   # needs Docker, and listens on this computer only
-node bench/agents/hand.mjs             # 48 of 48 right, 0 lookups differ
+node bench/agents/hand.mjs             # 68 of 68 right, 0 lookups differ
 node bench/agents/run.mjs plan
 node bench/agents/postgres/start.mjs stop
 ```
