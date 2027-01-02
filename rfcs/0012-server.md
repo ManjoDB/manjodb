@@ -79,10 +79,14 @@ A request may ask for **less** than the server allows, and never for more.
 | --- | --- | --- |
 | Reads that run | 16 | They wait |
 | Reads that wait | 64 | `overloaded`, 429 |
+| Counts with `nearest` that run, beside the reads | 4 | They wait |
+| Counts that wait | 32 | `overloaded`, 429 |
 | Writes that wait | 64 | `overloaded`, 429 |
 | Memory of searches (RFC-0011 §3) | 1 GiB | The search that needs more is `overloaded` |
 
 `overloaded` and `writer_busy` say in `retry_after_ms` when to try again.
+
+*The places for counts were added on 2027-01-02, after a measurement: 16 large counts took all places, and a small read beside them waited for seconds.*
 
 ## 6. When the connection breaks
 

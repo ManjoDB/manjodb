@@ -30,6 +30,14 @@ pub struct Place {
 
 impl Place {
     pub fn new(limits: Limits) -> Self {
+        Self::with(limits, |db| {
+            db.push(SCHEMA, false).unwrap();
+            fill(db);
+        })
+    }
+
+    /// On a new database that `make` has filled.
+    pub fn with(limits: Limits, make: impl FnOnce(&Database)) -> Self {
         static NUMBER: AtomicU64 = AtomicU64::new(0);
         let name = format!(
             "server-{}-{}",
@@ -40,21 +48,7 @@ impl Place {
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
         let db = Database::open(&folder).unwrap();
-        db.push(SCHEMA, false).unwrap();
-        // `s0` calls `s1`, which calls `s2`, and so on. All call `hub`.
-        db.write_tx(|tx| {
-            let hub = tx.add_node("Service", [("name", Value::String("hub".into()))])?;
-            let mut last = None;
-            for n in 0..50 {
-                let node = tx.add_node("Service", [("name", Value::String(format!("s{n}")))])?;
-                tx.add_edge("CALLS", node, hub, [])?;
-                if let Some(last) = last.replace(node) {
-                    tx.add_edge("CALLS", last, node, [])?;
-                }
-            }
-            Ok(())
-        })
-        .unwrap();
+        make(&db);
         drop(db);
         let reader = manjo_server::create(&folder, "reader", Role::Reader).unwrap();
         let writer = manjo_server::create(&folder, "writer", Role::Writer).unwrap();
@@ -140,6 +134,23 @@ impl Place {
         ];
         self.open("POST", path, &head, &body.to_string())
     }
+}
+
+fn fill(db: &Database) {
+    // `s0` calls `s1`, which calls `s2`, and so on. All call `hub`.
+    db.write_tx(|tx| {
+        let hub = tx.add_node("Service", [("name", Value::String("hub".into()))])?;
+        let mut last = None;
+        for n in 0..50 {
+            let node = tx.add_node("Service", [("name", Value::String(format!("s{n}")))])?;
+            tx.add_edge("CALLS", node, hub, [])?;
+            if let Some(last) = last.replace(node) {
+                tx.add_edge("CALLS", last, node, [])?;
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
 }
 
 impl Drop for Place {

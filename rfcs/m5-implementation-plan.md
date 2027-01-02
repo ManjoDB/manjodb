@@ -46,17 +46,19 @@ These go into **RFC-0012**, which the owner accepts before any code.
 
 ### Wave 5a: the rules
 
-- [ ] **T1. RFC-0012: the server.** Addresses, requests and responses, logins and roles, deadlines, limits, and the list of capabilities, with an OpenAPI description in `spec/protocol/`. *Done when* the owner has accepted it. **Accepted 2027-01-02;** the OpenAPI description is still to be written.
+- [x] **T1. RFC-0012: the server.** Addresses, requests and responses, logins and roles, deadlines, limits, and the list of capabilities, with an OpenAPI description in `spec/protocol/`. *Done when* the owner has accepted it. **Accepted 2027-01-02.** The [description](../spec/protocol/openapi.json) is held against a real server by a test.
 
 ### Wave 5b: the server
 
 - [x] **T2. Deadlines, limits, and cancelling in the engine.** *Done when* a cancelled read stops within 100 ms on 1 million edges, and a write that is cancelled at any moment is either whole with its receipt, or not there, in random tests with kills.
 - [x] **T3. Logins.** `manjo init` makes an admin token in a file that only its owner can read. `manjo token create`, `list`, and `revoke`, with the roles reader, writer, and admin. *Done when* no token is ever in a log, an error, or the database, and a test looks for that.
-- [ ] **T4. `manjo serve`, reading.** Every address of part A except `write`. It listens **on this computer only, and has no switch to change that.** A token is needed here too, because any website open in a browser can send requests to this computer. `Host` and `Origin` are checked. *Done when* each answer is the same JSON as that of the engine, in the random comparison through the server, and a request from a foreign website is refused.
-  - **So far:** every address answers as the engine does in fixed examples, and web pages are refused. The random comparison through the server is missing.
+- [x] **T4. `manjo serve`, reading.** Every address of part A except `write`. It listens **on this computer only, and has no switch to change that.** A token is needed here too, because any website open in a browser can send requests to this computer. `Host` and `Origin` are checked. *Done when* each answer is the same JSON as that of the engine, in the random comparison through the server, and a request from a foreign website is refused.
+  - **Done 2027-01-02.** 120 random histories gave no difference, and 30 run with every change.
 - [x] **T5. Writing.** With a request ID from the client, and the login's name in receipt and log. *Done when* the connection is cut at random moments, the client sends again, and each write is there exactly once.
-- [ ] **T6. Many at once, and stopping.** Limits on reads at a time, on the queue of writers, and on memory. On stop it takes no new requests, and ends the running ones. *Done when* 100 clients at once get answers or `overloaded`, never anything else, and a kill at any moment leaves a database that passes `check`.
-  - **So far:** all of that, with up to 50 nodes. Large counts together, which the limit on memory is for, were not measured.
+- [x] **T6. Many at once, and stopping.** Limits on reads at a time, on the queue of writers, and on memory. On stop it takes no new requests, and ends the running ones. *Done when* 100 clients at once get answers or `overloaded`, never anything else, and a kill at any moment leaves a database that passes `check`.
+  - **Done 2027-01-02.** Measured with [`load.mjs`](../bench/server/load.mjs) on 1 million edges, on Windows, beside other programs. With 200 counts of 900,000 edges at once, the server had at most 140 MB, and answered small lookups beside them in 1.1 ms at the median and 2 ms at p99. Of the counts, 28 were answered, 165 were told at once to come back, and 7 ran out of time.
+  - **This needed a change.** At first, 16 large counts took all places for reads, and a small lookup waited for seconds. They have places of their own now (RFC-0012 §5).
+  - **What the server costs:** a lookup takes 0.6 ms through it, and 0.2 ms without it. 12 clients get about 3,700 lookups a second.
 
 ### Wave 5c: the client
 

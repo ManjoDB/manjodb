@@ -42,6 +42,11 @@ pub struct Limits {
     pub reads: usize,
     /// How many more may wait for that.
     pub waiting_reads: usize,
+    /// How many searches that count all they reach run at the same time. They can take
+    /// seconds, so they have places of their own, and others do not wait for them.
+    pub counts: usize,
+    /// How many more may wait for that.
+    pub waiting_counts: usize,
     /// How many writes may run or wait.
     pub writes: usize,
     /// How long reads have when the server stops.
@@ -58,6 +63,8 @@ impl Default for Limits {
             memory: 1 << 30,
             reads: 16,
             waiting_reads: 64,
+            counts: 4,
+            waiting_counts: 32,
             writes: 65,
             last_call: Duration::from_secs(5),
         }
@@ -86,11 +93,51 @@ struct Shared {
     log: Log,
     port: u16,
     memory: Memory,
-    reads: Arc<Semaphore>,
-    waiting_reads: AtomicUsize,
+    reads: Places,
+    counts: Places,
     writes: Arc<Semaphore>,
     /// Turns true when whatever still runs has to end.
     hurry: watch::Sender<bool>,
+}
+
+/// A number of places, and a line of those who wait for one.
+struct Places {
+    free: Arc<Semaphore>,
+    waiting: AtomicUsize,
+    most_waiting: usize,
+}
+
+impl Places {
+    fn new(places: usize, most_waiting: usize) -> Self {
+        Self {
+            free: Arc::new(Semaphore::new(places)),
+            waiting: AtomicUsize::new(0),
+            most_waiting,
+        }
+    }
+
+    /// Waits for a place until then. Whoever leaves the line makes room in it.
+    async fn take(&self, until: Instant) -> Result<OwnedSemaphorePermit, Fault> {
+        struct Waiting<'p>(&'p AtomicUsize);
+        impl Drop for Waiting<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::Relaxed);
+            }
+        }
+        if let Ok(place) = Arc::clone(&self.free).try_acquire_owned() {
+            return Ok(place);
+        }
+        let before = self.waiting.fetch_add(1, Ordering::Relaxed);
+        let _waiting = Waiting(&self.waiting);
+        if before >= self.most_waiting {
+            return Err(Fault::overloaded("too many requests like this are waiting"));
+        }
+        let place = Arc::clone(&self.free).acquire_owned();
+        match tokio::time::timeout_at(until.into(), place).await {
+            Ok(Ok(place)) => Ok(place),
+            _ => Err(Fault::overloaded("others took all of the time")),
+        }
+    }
 }
 
 /// Why a server did not start, or ended badly.
@@ -127,8 +174,8 @@ impl Server {
             log,
             port,
             memory: Memory::new(limits.memory),
-            reads: Arc::new(Semaphore::new(limits.reads)),
-            waiting_reads: AtomicUsize::new(0),
+            reads: Places::new(limits.reads, limits.waiting_reads),
+            counts: Places::new(limits.counts, limits.waiting_counts),
             writes: Arc::new(Semaphore::new(limits.writes)),
             hurry: watch::channel(false).0,
             limits,
@@ -562,25 +609,13 @@ impl Work {
             let turn = Arc::clone(&shared.writes).try_acquire_owned();
             return turn.map_err(|_| Fault::overloaded("too many writes are waiting"));
         }
-        if let Ok(turn) = Arc::clone(&shared.reads).try_acquire_owned() {
-            return Ok(turn);
-        }
-        struct Waiting<'s>(&'s AtomicUsize);
-        impl Drop for Waiting<'_> {
-            fn drop(&mut self) {
-                self.0.fetch_sub(1, Ordering::Relaxed);
-            }
-        }
-        let before = shared.waiting_reads.fetch_add(1, Ordering::Relaxed);
-        let _waiting = Waiting(&shared.waiting_reads);
-        if before >= shared.limits.waiting_reads {
-            return Err(Fault::overloaded("too many reads are waiting"));
-        }
-        let turn = Arc::clone(&shared.reads).acquire_owned();
-        match tokio::time::timeout_at(self.until.into(), turn).await {
-            Ok(Ok(turn)) => Ok(turn),
-            _ => Err(Fault::overloaded("other reads took all of the time")),
-        }
+        let counts = self.wish == Wish::Reach && self.fields.contains_key("nearest");
+        let places = if counts {
+            &shared.counts
+        } else {
+            &shared.reads
+        };
+        places.take(self.until).await
     }
 
     fn work(&self, shared: &Shared, db: &Within<'_>) -> Result<Json, Fault> {

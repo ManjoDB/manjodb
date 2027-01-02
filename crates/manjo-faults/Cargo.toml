@@ -19,5 +19,9 @@ manjo-store-redb = { path = "../manjo-store-redb" }
 redb = "5.0.1"
 serde_json.workspace = true
 
+[dev-dependencies]
+manjo-server.workspace = true
+tokio = { version = "1", features = ["sync"] }
+
 [package.metadata.nx]
 tags = ["seam:engine", "type:crate"]

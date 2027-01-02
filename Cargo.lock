@@ -566,9 +566,11 @@ dependencies = [
  "manjo-graph",
  "manjo-mql",
  "manjo-ref",
+ "manjo-server",
  "manjo-store-redb",
  "redb",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]
