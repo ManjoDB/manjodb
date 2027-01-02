@@ -8,14 +8,17 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "lint": "eslint src",
-    "test": "node --test \"src/**/*.test.ts\"",
+    "lint": "eslint src && prettier --check src",
+    "test": "node --test --test-force-exit --test-timeout=60000 \"src/**/*.test.ts\"",
     "build": "tsc -p tsconfig.lib.json"
   },
   "nx": {
     "tags": [
       "seam:typescript",
       "type:lib"
+    ],
+    "implicitDependencies": [
+      "manjo"
     ],
     "targets": {
       "lint": {
@@ -24,14 +27,25 @@
           "default",
           "^default",
           "{workspaceRoot}/eslint.config.mjs",
-          "{workspaceRoot}/tools/boundaries.json"
+          "{workspaceRoot}/tools/boundaries.json",
+          "{workspaceRoot}/.prettierrc.json"
         ]
       },
       "test": {
         "cache": true,
+        "dependsOn": [
+          {
+            "projects": [
+              "manjo"
+            ],
+            "target": "build"
+          }
+        ],
         "inputs": [
           "default",
-          "^default"
+          "^default",
+          "{workspaceRoot}/crates/**/*",
+          "{workspaceRoot}/Cargo.lock"
         ]
       },
       "build": {
@@ -46,5 +60,8 @@
         ]
       }
     }
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
   }
 }

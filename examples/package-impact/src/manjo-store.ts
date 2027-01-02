@@ -1,20 +1,13 @@
 import { type Client, ManjoError, mql } from '@manjodb/client';
-import { z } from 'zod';
 import type { Package, PackageList } from './package-list.ts';
 import type { Impact, ImportSummary, PackageStore } from './package-store.ts';
+import { PackageNode } from './schema.ts';
 
 const MOST_SEARCH_RESULTS = 30;
 const MOST_AFFECTED_PACKAGES = 5000;
 const LONGEST_CHAIN = 32;
-const SHOWN_PROPERTIES = { Package: ['key', 'name', 'version', 'registry'] };
-const PACKAGE_BY_KEY = { type: 'Package', key: 'key' };
-
-const packageSchema = z.object({
-  key: z.string(),
-  name: z.string(),
-  version: z.string(),
-  registry: z.enum(['npm', 'cargo', 'ours']),
-});
+const SHOWN_PROPERTIES = { [PackageNode.name]: PackageNode.propertyNames };
+const PACKAGE_BY_KEY = { type: PackageNode.name, key: 'key' };
 
 /** Keeps the packages in ManjoDB. */
 export class ManjoStore implements PackageStore {
@@ -32,7 +25,7 @@ export class ManjoStore implements PackageStore {
       limit: MOST_SEARCH_RESULTS,
     });
 
-    return result.candidates.map((candidate) => packageSchema.parse(candidate.properties));
+    return result.candidates.map((candidate) => PackageNode.rowSchema.parse(candidate.properties));
   }
 
   async findImpact(key: string): Promise<Impact | undefined> {
@@ -56,7 +49,8 @@ export class ManjoStore implements PackageStore {
       includeStart: true,
       show: { nodes: SHOWN_PROPERTIES },
     });
-    const readPackage = (id: string) => packageSchema.parse(result.objects.nodes[id].properties);
+    const readPackage = (id: string) =>
+      PackageNode.rowSchema.parse(result.objects.nodes[id].properties);
     // The nearest result is the package itself.
     const [start, ...affected] = result.results;
 

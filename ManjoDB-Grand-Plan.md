@@ -519,6 +519,8 @@ Shape (illustrative):
 
 ### 7.4 Code-first TypeScript schema
 
+*Built on 2027-01-02 as [`@manjodb/schema`](packages/schema/README.md), with two differences from the sketch below. Options are arguments, as in `string({ unique: true })` and `optional(int())`, because each property is a Zod schema. And `rowSchema` takes the place of `InferNode`.*
+
 The design goal is Drizzle-like ergonomics [R15] (the schema lives in application code, and types are inferred), without relational concepts. Endpoints are part of a relationship type's definition, not a foreign-key afterthought.
 
 ```ts

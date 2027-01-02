@@ -228,6 +228,9 @@ importers:
       '@manjodb/client':
         specifier: workspace:*
         version: link:../../packages/client
+      '@manjodb/schema':
+        specifier: workspace:*
+        version: link:../../packages/schema
       pg:
         specifier: 8.23.1
         version: 8.23.1
@@ -253,7 +256,11 @@ importers:
 
   packages/embedded: {}
 
-  packages/schema: {}
+  packages/schema:
+    dependencies:
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
 packages:
 
