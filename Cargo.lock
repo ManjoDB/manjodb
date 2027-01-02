@@ -525,6 +525,7 @@ dependencies = [
  "manjo-mcp",
  "manjo-mql",
  "manjo-ref",
+ "manjo-server",
  "serde_json",
 ]
 
