@@ -148,6 +148,55 @@
     }
    }
   },
+  "/v1/count": {
+   "post": {
+    "summary": "Count the rows that all pages of a query have together",
+    "x-role": "reader",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Count"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/400"
+     },
+     "401": {
+      "$ref": "#/components/responses/401"
+     },
+     "403": {
+      "$ref": "#/components/responses/403"
+     },
+     "413": {
+      "$ref": "#/components/responses/413"
+     },
+     "422": {
+      "$ref": "#/components/responses/422"
+     },
+     "429": {
+      "$ref": "#/components/responses/429"
+     },
+     "500": {
+      "$ref": "#/components/responses/500"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Query"
+       }
+      }
+     }
+    }
+   }
+  },
   "/v1/validate": {
    "post": {
     "summary": "Check a document against the schema",
@@ -452,6 +501,65 @@
     }
    }
   },
+  "/v1/sync": {
+   "post": {
+    "summary": "Make the nodes and edges of some types equal to lists, completely or not at all",
+    "x-role": "writer",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Receipt"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/400"
+     },
+     "401": {
+      "$ref": "#/components/responses/401"
+     },
+     "403": {
+      "$ref": "#/components/responses/403"
+     },
+     "409": {
+      "$ref": "#/components/responses/409"
+     },
+     "413": {
+      "$ref": "#/components/responses/413"
+     },
+     "422": {
+      "$ref": "#/components/responses/422"
+     },
+     "429": {
+      "$ref": "#/components/responses/429"
+     },
+     "500": {
+      "$ref": "#/components/responses/500"
+     },
+     "503": {
+      "$ref": "#/components/responses/503"
+     },
+     "507": {
+      "$ref": "#/components/responses/507"
+     }
+    },
+    "description": "RFC-0013. If the answer is lost, send the same request again with the same ID.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Sync"
+       }
+      }
+     }
+    }
+   }
+  },
   "/v1/writes/{request_id}": {
    "get": {
     "summary": "What became of a write",
@@ -699,6 +807,128 @@
      }
     }
    },
+   "Sync": {
+    "type": "object",
+    "additionalProperties": false,
+    "description": "RFC-0013. It names at least one type",
+    "properties": {
+     "nodes": {
+      "type": "object",
+      "description": "By node type",
+      "additionalProperties": {
+       "type": "object",
+       "required": [
+        "key",
+        "rows"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "key": {
+         "type": "string",
+         "description": "The unique property by which a row finds its node"
+        },
+        "rows": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "description": "All properties of one node. One that is null is missing"
+         }
+        }
+       }
+      }
+     },
+     "edges": {
+      "type": "object",
+      "description": "By relationship type",
+      "additionalProperties": {
+       "type": "object",
+       "required": [
+        "from",
+        "to",
+        "rows"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "from": {
+         "type": "object",
+         "required": [
+          "type",
+          "key"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "type": {
+           "type": "string"
+          },
+          "key": {
+           "type": "string",
+           "description": "A unique property"
+          }
+         }
+        },
+        "to": {
+         "type": "object",
+         "required": [
+          "type",
+          "key"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "type": {
+           "type": "string"
+          },
+          "key": {
+           "type": "string",
+           "description": "A unique property"
+          }
+         }
+        },
+        "rows": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "required": [
+           "from",
+           "to"
+          ],
+          "additionalProperties": false,
+          "properties": {
+           "from": {
+            "$ref": "../paths.schema.json#/$defs/value"
+           },
+           "to": {
+            "$ref": "../paths.schema.json#/$defs/value"
+           },
+           "properties": {
+            "type": "object"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "remove_others": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether to remove what is of these types and in no list"
+     },
+     "request_id": {
+      "type": "string",
+      "description": "A UUID of version 7. Send the same one again if the answer is lost. Only a dry run goes without"
+     },
+     "dry_run": {
+      "type": "boolean",
+      "default": false
+     },
+     "timeout_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 10000,
+      "description": "Milliseconds, waiting included. More than the server allows counts as what it allows"
+     }
+    }
+   },
    "Reach": {
     "type": "object",
     "required": [
@@ -830,6 +1060,16 @@
       "maximum": 50,
       "default": 10
      },
+     "show": {
+      "type": "object",
+      "description": "The properties to give, by type",
+      "additionalProperties": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
      "timeout_ms": {
       "type": "integer",
       "minimum": 1,
@@ -927,6 +1167,37 @@
         ]
        }
       }
+     },
+     "meta": {
+      "type": "object",
+      "required": [
+       "commit_seq",
+       "catalog_epoch",
+       "examined_edges"
+      ],
+      "properties": {
+       "commit_seq": {
+        "$ref": "../paths.schema.json#/$defs/value"
+       },
+       "catalog_epoch": {
+        "$ref": "../paths.schema.json#/$defs/value"
+       },
+       "examined_edges": {
+        "$ref": "../paths.schema.json#/$defs/value"
+       }
+      }
+     }
+    }
+   },
+   "Count": {
+    "type": "object",
+    "required": [
+     "count",
+     "meta"
+    ],
+    "properties": {
+     "count": {
+      "$ref": "../paths.schema.json#/$defs/value"
      },
      "meta": {
       "type": "object",
@@ -1096,6 +1367,10 @@
         },
         "keys": {
          "type": "object"
+        },
+        "properties": {
+         "type": "object",
+         "description": "Only if the request has `show`"
         }
        }
       }

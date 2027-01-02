@@ -39,6 +39,7 @@ mod queue;
 mod read;
 mod receipt;
 mod snapshot;
+mod sync;
 mod transaction;
 mod value;
 mod write;

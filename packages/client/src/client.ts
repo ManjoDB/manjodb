@@ -6,9 +6,14 @@ import {
 } from './errors.ts';
 import type { MqlQuery } from './mql.ts';
 import { createNextPageText, CURSOR_PARAMETER } from './next-page.ts';
-import { createQueryBody, createReachBody, createShortestPathBody } from './request-bodies.ts';
+import {
+  createQueryBody,
+  createReachBody,
+  createShortestPathBody,
+  createSyncBody,
+} from './request-bodies.ts';
 import { createRequestId } from './request-id.ts';
-import { RequestSender, type ServerRequest } from './request-sender.ts';
+import { RequestSender } from './request-sender.ts';
 import type {
   FindNodesRequest,
   LookupOptions,
@@ -16,11 +21,13 @@ import type {
   ReadOptions,
   RequestOptions,
   ShortestPathRequest,
+  SyncRequest,
   WriteOptions,
 } from './requests.ts';
 import {
   type Capabilities,
   capabilitiesSchema,
+  countSchema,
   type DatabaseSchema,
   databaseSchemaSchema,
   type FindNodesResult,
@@ -134,17 +141,33 @@ export class Client {
     }
   }
 
+  /** Counts the rows that all pages of a query have together. */
+  async count(query: MqlQuery, options: ReadOptions = {}): Promise<number> {
+    const body = { ...createQueryBody(query), max_examined_edges: options.maxExaminedEdges };
+    const answer = await this.sender.send({ method: 'POST', path: '/v1/count', body }, options);
+
+    return countSchema.parse(answer).count;
+  }
+
   /** Changes the database, and never does it twice, even if the connection breaks. */
   async write(query: MqlQuery, options: WriteOptions = {}): Promise<Receipt> {
+    return this.sendWrite('/v1/write', createQueryBody(query), options);
+  }
+
+  /** Makes the database equal to lists, completely or not at all. */
+  async sync(request: SyncRequest, options: WriteOptions = {}): Promise<Receipt> {
+    return this.sendWrite('/v1/sync', createSyncBody(request), options);
+  }
+
+  private async sendWrite(
+    path: string,
+    change: Record<string, unknown>,
+    options: WriteOptions,
+  ): Promise<Receipt> {
     // A dry run writes nothing, so it needs no ID.
     const requestId = options.dryRun ? undefined : (options.requestId ?? createRequestId());
-    const body = {
-      ...createQueryBody(query),
-      request_id: requestId,
-      dry_run: options.dryRun,
-    };
-    const request: ServerRequest = { method: 'POST', path: '/v1/write', body, requestId };
-    const answer = await this.sender.send(request, options);
+    const body = { ...change, request_id: requestId, dry_run: options.dryRun };
+    const answer = await this.sender.send({ method: 'POST', path, body, requestId }, options);
 
     return receiptSchema.parse(answer);
   }

@@ -14,7 +14,7 @@ mod meet;
 use std::collections::{BTreeSet, HashSet};
 use std::rc::Rc;
 
-use manjo_core::{CatalogId, EdgeId, NodeId, Value, value_to_json};
+use manjo_core::{Catalog, CatalogId, EdgeId, NodeId, Value, value_to_json};
 use manjo_graph::layout::{Direction, Properties, PropertyKey};
 use manjo_graph::{Element, Snapshot};
 use manjo_mql::Code as Mql;
@@ -389,23 +389,6 @@ impl Search<'_> {
         json!({"nodes": nodes, "edges": edges})
     }
 
-    /// The properties that were asked for. One that an object lacks is null.
-    fn shown(&self, shown: &Shown, of: CatalogId, properties: &Properties) -> Json {
-        let declared = declared(self.snapshot.catalog(), of);
-        let shown = shown.get(&of).into_iter().flatten().map(|name| {
-            let id = declared
-                .and_then(|all| all.get(name))
-                .map(|property| property.id);
-            let key = id.map_or_else(
-                || PropertyKey::Undeclared(name.clone()),
-                PropertyKey::Declared,
-            );
-            let value = properties.get(&key).map_or(Json::Null, value_to_json);
-            (name.clone(), value)
-        });
-        Json::Object(shown.collect())
-    }
-
     /// Adds the objects that the answer names, and the numbers every answer has.
     fn respond(&self, mut body: Json, request: &Request) -> Result<Json> {
         let (snapshot, catalog) = (self.snapshot, self.snapshot.catalog());
@@ -419,7 +402,7 @@ impl Search<'_> {
             let node = snapshot
                 .node(*id)?
                 .ok_or_else(|| gone(format!("node {id}")))?;
-            let shown = self.shown(&request.nodes, node.type_id, &node.properties);
+            let shown = shown(catalog, &request.nodes, node.type_id, &node.properties);
             let of = catalog.node_type_name(node.type_id);
             nodes.insert(id.to_string(), json!({"type": of, "properties": shown}));
         }
@@ -430,7 +413,7 @@ impl Search<'_> {
             let edge = snapshot
                 .edge(*id)?
                 .ok_or_else(|| gone(format!("edge {id}")))?;
-            let shown = self.shown(&request.edges, edge.type_id, &edge.properties);
+            let shown = shown(catalog, &request.edges, edge.type_id, &edge.properties);
             let of = catalog.relationship_type_name(edge.type_id);
             edges.insert(id.to_string(), json!({"type": of, "properties": shown}));
         }
@@ -448,4 +431,26 @@ impl Search<'_> {
         });
         Ok(body)
     }
+}
+
+/// The properties that were asked for. One that an object lacks is null.
+pub(crate) fn shown(
+    catalog: &Catalog,
+    shown: &Shown,
+    of: CatalogId,
+    properties: &Properties,
+) -> Json {
+    let declared = declared(catalog, of);
+    let shown = shown.get(&of).into_iter().flatten().map(|name| {
+        let id = declared
+            .and_then(|all| all.get(name))
+            .map(|property| property.id);
+        let key = id.map_or_else(
+            || PropertyKey::Undeclared(name.clone()),
+            PropertyKey::Declared,
+        );
+        let value = properties.get(&key).map_or(Json::Null, value_to_json);
+        (name.clone(), value)
+    });
+    Json::Object(shown.collect())
 }

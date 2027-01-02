@@ -86,6 +86,8 @@ A request may ask for **less** than the server allows, and never for more.
 
 `overloaded` and `writer_busy` say in `retry_after_ms` when to try again.
 
+A `count` ([RFC-0013](0013-sync-count-show.md)) takes one of the places for counts too.
+
 *The places for counts were added on 2027-01-02, after a measurement: 16 large counts took all places, and a small read beside them waited for seconds.*
 
 ## 6. When the connection breaks

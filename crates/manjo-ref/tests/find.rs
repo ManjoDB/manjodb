@@ -34,6 +34,10 @@ fn the_corpus_cases_hold() {
         assert_eq!(body["total"], expect["total"], "{name}");
         assert_eq!(body["has_more"], expect["has_more"] == true, "{name}");
         assert_eq!(body["words"], expect["words"], "{name}");
+        let shown = body["candidates"].as_array().unwrap().iter();
+        let shown: Vec<&Json> = shown.filter_map(|c| c.get("properties")).collect();
+        let wanted = expect["properties"].as_array().into_iter().flatten();
+        assert_eq!(shown, wanted.collect::<Vec<_>>(), "{name}");
     }
 }
 

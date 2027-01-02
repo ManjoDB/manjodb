@@ -9,6 +9,7 @@ use manjo_graph::store;
 use manjo_graph::{Effect, Element, Transaction, made, unrecorded_id};
 use manjo_mql::ir::{Bound, Constant, Expr, Property, PropertyUse, Statement, Term, WriteOp};
 use manjo_mql::{Code as Mql, Span, compile, request_fingerprint};
+use serde_json::Value as Json;
 
 use crate::bounds::{Going, Watch, Within, cancelled};
 use crate::database::{Database, Parameters};
@@ -35,6 +36,17 @@ pub enum Lookup {
     Pending,
     /// Nobody can tell, for this reason.
     Unknown(Error),
+}
+
+/// What a write does.
+pub(crate) enum Work<'w> {
+    /// The steps of a document.
+    Document {
+        mql: &'w str,
+        parameters: &'w Parameters,
+    },
+    /// What a `sync` asks for.
+    Lists(&'w Json),
 }
 
 impl Database {
@@ -157,8 +169,19 @@ impl Within<'_> {
         mql: &str,
         parameters: &Parameters,
     ) -> Result<Receipt> {
+        let work = Work::Document { mql, parameters };
+        self.once(request_id, request_fingerprint(mql, parameters), &work)
+    }
+
+    /// Does a write under this ID, unless it has been done before.
+    pub(crate) fn once(
+        &self,
+        request_id: &str,
+        fingerprint: [u8; 32],
+        work: &Work<'_>,
+    ) -> Result<Receipt> {
         let id = self.db.admit(request_id)?;
-        let request = self.request(id, request_fingerprint(mql, parameters));
+        let request = self.request(id, fingerprint);
         let options = &self.db.options;
         let watch = self.watch(options.writer_wait.saturating_add(options.write_time));
         let flight = self.db.flights.start(id, request.fingerprint, &watch);
@@ -171,7 +194,7 @@ impl Within<'_> {
         if let Some(found) = self.db.graph.read()?.answer(&request)? {
             return restore(id, &found);
         }
-        self.write_with(id, mql, parameters, &mut Meter::default())
+        self.commit(id, fingerprint, work, &mut Meter::default())
     }
 
     /// As [`Database::lookup`], within the bounds.
@@ -227,10 +250,21 @@ impl Within<'_> {
         parameters: &Parameters,
         meter: &mut Meter,
     ) -> Result<Receipt> {
-        let request = self.request(id, request_fingerprint(mql, parameters));
+        let work = Work::Document { mql, parameters };
+        self.commit(id, request_fingerprint(mql, parameters), &work, meter)
+    }
+
+    fn commit(
+        &self,
+        id: [u8; 16],
+        fingerprint: [u8; 32],
+        work: &Work<'_>,
+        meter: &mut Meter,
+    ) -> Result<Receipt> {
+        let request = self.request(id, fingerprint);
         let _turn = self.turn()?;
         let stored = self.db.graph.write_as(&request, |tx| {
-            let receipt = self.document(tx, mql, parameters, meter)?;
+            let receipt = self.perform(tx, work, meter)?;
             Ok::<_, Error>(receipt.encode())
         })?;
         self.db.tidy();
@@ -243,11 +277,32 @@ impl Within<'_> {
         parameters: &Parameters,
         meter: &mut Meter,
     ) -> Result<Receipt> {
+        self.undone(&Work::Document { mql, parameters }, meter)
+    }
+
+    /// Does a write and undoes it.
+    pub(crate) fn try_out(&self, work: &Work<'_>) -> Result<Receipt> {
+        self.undone(work, &mut Meter::default())
+    }
+
+    fn undone(&self, work: &Work<'_>, meter: &mut Meter) -> Result<Receipt> {
         let _turn = self.turn()?;
         let request = self.request(unrecorded_id([0; 16]), [0; 32]);
         self.db
             .graph
-            .dry_run(&request, |tx| self.document(tx, mql, parameters, meter))
+            .dry_run(&request, |tx| self.perform(tx, work, meter))
+    }
+
+    fn perform<W: store::Write>(
+        &self,
+        tx: &mut Transaction<'_, W>,
+        work: &Work<'_>,
+        meter: &mut Meter,
+    ) -> Result<Receipt> {
+        match work {
+            Work::Document { mql, parameters } => self.document(tx, mql, parameters, meter),
+            Work::Lists(request) => self.lists(tx, request),
+        }
     }
 
     /// All of a write but its commit. The operators are the steps, the checks after
@@ -561,33 +616,13 @@ impl<W: store::Write> Run<'_, '_, W> {
 
     /// Counts what differs from before the document.
     fn count(&self, most: usize) -> Result<Receipt> {
-        let effects = self.tx.effects().map_err(|error| self.failed(error))?;
-        if effects.len() > most {
-            let message = format!("more than {most} objects changed");
-            return Err(self.error(Mql::BudgetExceeded, message));
-        }
-        let catalog = self.tx.catalog();
-        let mut receipt = Receipt {
-            request_id: None,
-            commit_seq: None,
-            catalog_epoch: self.tx.catalog_epoch(),
-            nodes: Default::default(),
-            edges: Default::default(),
-            created: Vec::new(),
-            row: None,
-        };
-        for (element, type_id, effect) in effects {
-            let (types, name) = match element {
-                Element::Node(_) => (&mut receipt.nodes, catalog.node_type_name(type_id)),
-                Element::Edge(_) => (&mut receipt.edges, catalog.relationship_type_name(type_id)),
-            };
-            let of = types.entry(name.unwrap_or("?").to_owned()).or_default();
-            match effect {
-                Effect::Created => of.created += 1,
-                Effect::Updated => of.updated += 1,
-                Effect::Removed => of.removed += 1,
-            }
-        }
+        let mut receipt = changes(self.tx, most).map_err(|error| match error.code {
+            Code::Mql(_) => Error {
+                span: Some(self.span),
+                ..error
+            },
+            _ => error,
+        })?;
         for &slot in &self.created {
             let Some(element) = self.slots[slot] else {
                 continue;
@@ -625,6 +660,39 @@ impl<W: store::Write> Run<'_, '_, W> {
         }
         Ok(row)
     }
+}
+
+/// Counts what differs from before the write, for its receipt.
+pub(crate) fn changes<W: store::Write>(tx: &Transaction<'_, W>, most: usize) -> Result<Receipt> {
+    let catalog = tx.catalog();
+    let effects = tx.effects();
+    let effects = effects.map_err(|error| Error::of_graph(error, Some(catalog)))?;
+    if effects.len() > most {
+        let message = format!("more than {most} objects changed");
+        return Err(Error::mql(Mql::BudgetExceeded, message));
+    }
+    let mut receipt = Receipt {
+        request_id: None,
+        commit_seq: None,
+        catalog_epoch: tx.catalog_epoch(),
+        nodes: Default::default(),
+        edges: Default::default(),
+        created: Vec::new(),
+        row: None,
+    };
+    for (element, type_id, effect) in effects {
+        let (types, name) = match element {
+            Element::Node(_) => (&mut receipt.nodes, catalog.node_type_name(type_id)),
+            Element::Edge(_) => (&mut receipt.edges, catalog.relationship_type_name(type_id)),
+        };
+        let of = types.entry(name.unwrap_or("?").to_owned()).or_default();
+        match effect {
+            Effect::Created => of.created += 1,
+            Effect::Updated => of.updated += 1,
+            Effect::Removed => of.removed += 1,
+        }
+    }
+    Ok(receipt)
 }
 
 /// The variables that a predicate reads.

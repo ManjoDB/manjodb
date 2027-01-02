@@ -194,6 +194,10 @@ fn seen_diagnostic(found: &manjo_mql::Diagnostic) -> Json {
         found.span.end
     ])
 }
+/// An error without a place in a document.
+fn seen_path_error(error: &manjo_ref::PathError) -> Json {
+    json!([error.code, error.name, 0, 0])
+}
 /// The engine has made a commit for the schema, so its numbers are ahead.
 fn without_commit(mut receipt: Json) -> Json {
     receipt
@@ -221,6 +225,16 @@ fn agree(ours: &Json, theirs: &Json) -> Answer {
             "answer",
             format!("the engine: {ours}\nthe reference: {theirs}"),
         )),
+    }
+}
+
+/// The kind of a step, for the tally. A write of lists is one of its own.
+fn kind(step: &Json) -> String {
+    let kind = text(step, "do");
+    match (kind, step.get("lists")) {
+        ("write", Some(_)) => "sync".to_owned(),
+        (_, Some(_)) => format!("sync_{kind}"),
+        (_, None) => kind.to_owned(),
     }
 }
 
@@ -488,25 +502,37 @@ impl Pair {
 
     fn write(&mut self, step: &Json) -> Answer<Json> {
         let id = request_id(step);
-        let (mql, given) = (text(step, "mql"), parameters(step));
-        let ours = self.db().write_once(&id, mql, &given);
-        self.written(&id, mql, &given, ours)
+        let ours = self.send(&id, step);
+        self.written(&id, step, ours)
+    }
+
+    /// Gives a write to the engine: a document, or lists.
+    fn send(&self, id: &str, step: &Json) -> Result<Receipt, Error> {
+        match step.get("lists") {
+            Some(lists) => self.db().sync(id, lists),
+            None => {
+                let (mql, given) = (text(step, "mql"), parameters(step));
+                self.db().write_once(id, mql, &given)
+            }
+        }
     }
 
     /// Lets the reference do a write that the engine has done.
-    fn written(
-        &mut self,
-        id: &str,
-        mql: &str,
-        given: &Parameters,
-        ours: Result<Receipt, Error>,
-    ) -> Answer<Json> {
+    fn written(&mut self, id: &str, step: &Json, ours: Result<Receipt, Error>) -> Answer<Json> {
         let limits = Limits::default();
-        let theirs = self.reference.write(id, mql, given, limits);
-        let theirs = match &theirs {
-            Ok(receipt) => without_commit(receipt.to_json()),
-            Err(error) => seen_diagnostic(error),
+        let theirs = match step.get("lists") {
+            Some(lists) => {
+                let theirs = self.reference.sync(id, lists, limits);
+                theirs.map_err(|error| seen_path_error(&error))
+            }
+            None => {
+                let (mql, given) = (text(step, "mql"), parameters(step));
+                let theirs = self.reference.write(id, mql, &given, limits);
+                theirs.map_err(|error| seen_diagnostic(&error))
+            }
         };
+        let theirs = theirs.map(|receipt| without_commit(receipt.to_json()));
+        let theirs = theirs.unwrap_or_else(|error| error);
         match ours {
             Ok(receipt) => {
                 let seen = without_commit(receipt.to_json());
@@ -524,9 +550,8 @@ impl Pair {
 
     fn cut(&mut self, step: &Json) -> Answer<Json> {
         let id = &request_id(step);
-        let (mql, given) = (text(step, "mql"), parameters(step));
         let start = self.life.events();
-        let reported = self.db().write_once(id, mql, &given);
+        let reported = self.send(id, step);
         let number = |key: &str| step[key].as_u64().expect("a number");
         // The client hears of it only if the power outlasts the write.
         let end = self.life.events();
@@ -539,29 +564,41 @@ impl Pair {
         // The number can have been used before, and then this is the old receipt.
         let is_new = !self.receipts.contains_key(id);
         if let Some(receipt) = kept.as_ref().filter(|_| is_new) {
-            self.written(id, mql, &given, Ok(receipt.clone()))?;
+            self.written(id, step, Ok(receipt.clone()))?;
         }
         if at == end && reported.is_ok() && kept.is_none() {
             return Err(("answer", "a write that was reported is lost".to_owned()));
         }
         // It cannot know, and asks again.
-        let ours = self.db().write_once(id, mql, &given);
-        self.written(id, mql, &given, ours)
+        let ours = self.send(id, step);
+        self.written(id, step, ours)
     }
 
     fn dry(&mut self, step: &Json) -> Answer<Json> {
-        let (mql, given) = (text(step, "mql"), parameters(step));
-        let theirs = self.reference.dry_run(mql, &given, Limits::default());
-        let (theirs, failed) = match &theirs {
-            Ok(receipt) => (receipt.to_json(), false),
-            Err(error) => (seen_diagnostic(error), true),
+        let limits = Limits::default();
+        let (theirs, ours) = match step.get("lists") {
+            Some(lists) => {
+                let theirs = self.reference.dry_run_sync(lists, limits);
+                let theirs = theirs.map_err(|error| seen_path_error(&error));
+                (theirs, self.db().dry_run_sync(lists))
+            }
+            None => {
+                let (mql, given) = (text(step, "mql"), parameters(step));
+                let theirs = self.reference.dry_run(mql, &given, limits);
+                let theirs = theirs.map_err(|error| seen_diagnostic(&error));
+                (theirs, self.db().dry_run(mql, &given))
+            }
         };
-        let ours = match self.db().dry_run(mql, &given) {
-            Ok(receipt) => receipt.to_json(),
-            Err(error) => seen_error(&error),
-        };
-        agree(&ours, &theirs)?;
-        Ok(if failed { ours } else { json!({}) })
+        let theirs = theirs.map(|receipt| receipt.to_json());
+        let theirs = theirs.unwrap_or_else(|error| error);
+        match ours {
+            Ok(receipt) => agree(&receipt.to_json(), &theirs).map(|()| json!({})),
+            Err(error) => {
+                let ours = seen_error(&error);
+                agree(&ours, &theirs)?;
+                Ok(ours)
+            }
+        }
     }
 
     fn read(
@@ -596,6 +633,9 @@ impl Pair {
             Err(error) => seen_diagnostic(error),
         };
         agree(&seen, &expected)?;
+        if after.is_none() {
+            self.count(&mql, &with(0))?;
+        }
         let (Ok(ours), Ok(theirs)) = (ours, theirs) else {
             return Ok(seen);
         };
@@ -614,6 +654,19 @@ impl Pair {
         } else {
             json!({})
         })
+    }
+
+    /// How many rows a query has in all.
+    fn count(&self, mql: &str, given: &Parameters) -> Answer {
+        let ours = match self.db().count(mql, given) {
+            Ok(body) => body["count"].clone(),
+            Err(error) => seen_error(&error),
+        };
+        let theirs = match self.reference.count(mql, given, Limits::default()) {
+            Ok(count) => json!(count),
+            Err(error) => seen_diagnostic(&error),
+        };
+        agree(&ours, &theirs)
     }
 
     fn next(&mut self, step: &Json) -> Answer<Json> {
@@ -825,7 +878,7 @@ pub fn replay(history: &Json) -> Result<Tally, Difference> {
         .map_err(|found| differ(0, "schema", found))?;
     let steps = history["steps"].as_array().expect("a history has steps");
     for (number, step) in steps.iter().enumerate() {
-        let kind = text(step, "do");
+        let kind = &kind(step);
         let answer = guarded(|| pair.step(step)).map_err(|found| differ(number, kind, found))?;
         *tally
             .entry(format!("{kind} {}", name(&answer)))
@@ -857,7 +910,7 @@ pub fn explore(seed: u64, steps: usize) -> (Json, Result<Tally, Difference>) {
     let mut maker = generate::Maker::default();
     for number in 0..steps {
         let step = maker.step(&mut dice, &pair.now());
-        let kind = text(&step, "do").to_owned();
+        let kind = kind(&step);
         let answer = guarded(|| pair.step(&step));
         history["steps"]
             .as_array_mut()

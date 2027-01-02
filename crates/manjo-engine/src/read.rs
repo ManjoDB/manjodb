@@ -8,12 +8,13 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use manjo_core::{EdgeId, NodeId, Value, encode_ordered, encode_value};
+use manjo_core::{EdgeId, NodeId, Value, encode_ordered, encode_value, value_to_json};
 use manjo_graph::layout::{EdgeRecord, NodeRecord};
 use manjo_graph::{Element, INDEXED_BYTES, Snapshot};
 use manjo_mql::ir::{Bound, Constant, Statement, Term};
 use manjo_mql::{Code as Mql, Span, compile};
 use manjo_store_redb::Reader;
+use serde_json::{Value as Json, json};
 
 use crate::bounds::{Going, Watch, Within, cancelled};
 use crate::database::{Database, Options, Parameters};
@@ -50,6 +51,17 @@ impl Database {
     pub fn query(&self, mql: &str, parameters: &Parameters) -> Result<Page> {
         self.freely().query(mql, parameters)
     }
+
+    /// How many rows all pages of a read document have together (RFC-0013 §3). Gives the
+    /// JSON described there.
+    ///
+    /// # Errors
+    ///
+    /// Any error of the document, `budget_exceeded`, `deadline_exceeded`,
+    /// `storage_failed`, or `corrupt`. There is never a part of the number.
+    pub fn count(&self, mql: &str, parameters: &Parameters) -> Result<Json> {
+        self.freely().count(mql, parameters)
+    }
 }
 
 impl Within<'_> {
@@ -73,8 +85,36 @@ impl Within<'_> {
             .graph
             .read()
             .map_err(|error| Error::from(error).of_read())?;
-        let page = query(&snapshot, mql, parameters, self, meter);
-        page.map_err(Error::of_read)
+        let page = query(&snapshot, mql, parameters, self, meter, false);
+        page.map(|(page, _)| page).map_err(Error::of_read)
+    }
+
+    /// As [`Database::count`], within the bounds.
+    ///
+    /// # Errors
+    ///
+    /// As there, and `cancelled`.
+    pub fn count(&self, mql: &str, parameters: &Parameters) -> Result<Json> {
+        let snapshot = self.db.graph.read();
+        let snapshot = snapshot.map_err(|error| Error::from(error).of_read())?;
+        let counted = query(
+            &snapshot,
+            mql,
+            parameters,
+            self,
+            &mut Meter::default(),
+            true,
+        );
+        let (page, count) = counted.map_err(Error::of_read)?;
+        let number = |n: u64| value_to_json(&Value::Int(i64::try_from(n).unwrap_or(i64::MAX)));
+        Ok(json!({
+            "count": number(count.unwrap_or_default()),
+            "meta": {
+                "commit_seq": number(page.commit_seq),
+                "catalog_epoch": number(page.catalog_epoch),
+                "examined_edges": number(page.examined_edges),
+            },
+        }))
     }
 }
 
@@ -84,7 +124,8 @@ fn query(
     parameters: &Parameters,
     within: &Within<'_>,
     meter: &mut Meter,
-) -> Result<Page> {
+    counting: bool,
+) -> Result<(Page, Option<u64>)> {
     let options = &within.db.options;
     let watch = within.watch(options.read_time);
     let catalog = snapshot.catalog();
@@ -94,6 +135,13 @@ fn query(
         let message = "a write document is not a read";
         return Err(Error::mql(Mql::UnsupportedCapability, message));
     };
+    if let Some(cursor) = read.after.filter(|_| counting) {
+        let message = "a count is of all rows, so leave out `after`";
+        return Err(Error {
+            span: Some(bound.parameters[cursor].span),
+            ..Error::mql(Mql::UnsupportedCapability, message)
+        });
+    }
     let plan = Plan::new(&bound, read, catalog);
 
     // A cursor is checked before any work is done for it.
@@ -118,7 +166,11 @@ fn query(
         bound: &bound,
         arguments: &arguments,
         options,
-        most: within.edges(options.examined_edges),
+        most: within.edges(match counting {
+            true => options.counted_edges,
+            false => options.examined_edges,
+        }),
+        counted: counting.then_some(0),
         watch,
         after: after.unwrap_or_default(),
         slots: vec![None; bound.variables.len()],
@@ -148,7 +200,7 @@ fn query(
         (true, false) => Continuation::Cursor,
         (true, true) => Continuation::UnsupportedDistinct,
     };
-    Ok(Page {
+    let page = Page {
         cursor: (continuation == Continuation::Cursor).then(|| origin.seal(&run.last)),
         columns: run.columns,
         rows: run.rows,
@@ -159,7 +211,8 @@ fn query(
         limit: read.limit,
         commit_seq: snapshot.commit_seq()?,
         catalog_epoch: epoch,
-    })
+    };
+    Ok((page, run.counted))
 }
 
 /// The position in the cursor that was sent.
@@ -264,6 +317,8 @@ struct Run<'r> {
     last: Vec<u64>,
     /// Why it ended before the last row.
     stopped_by: Option<StoppedBy>,
+    /// How many rows there were, if that is all that was asked for.
+    counted: Option<u64>,
     meter: &'r mut Meter,
 }
 
@@ -308,6 +363,20 @@ impl Run<'_> {
     /// past its cursor: no limit is reached by then. With rows this is a page like others, and
     /// without any it must not look like an end.
     fn stop(&mut self, why: StoppedBy, span: Span, at: usize, done: Option<u64>) -> Result<GoOn> {
+        if let Some(counted) = self.counted {
+            let so_far = format!("counted {counted} rows so far");
+            let (code, message) = match why {
+                StoppedBy::Time => (
+                    Mql::DeadlineExceeded,
+                    format!("the count takes too long; {so_far}"),
+                ),
+                _ => (
+                    Mql::BudgetExceeded,
+                    format!("the count looked at {} edges; {so_far}", self.examined),
+                ),
+            };
+            return Err(self.error(code, span, message));
+        }
         let stages = self.plan.stages.len();
         let mut position = self.ids(at);
         match done {
@@ -528,6 +597,10 @@ impl Run<'_> {
     fn found(&mut self) -> Result<GoOn> {
         let (read, project) = (self.plan.read, self.plan.project);
         self.enter(project);
+        if let Some(counted) = self.counted.as_mut().filter(|_| !read.distinct) {
+            *counted += 1;
+            return Ok(true);
+        }
         let scope = self.scope();
         let cells = read.columns.iter();
         let cells = cells.map(|column| Ok(scope.value(&column.property)?.map(shown)));
@@ -535,10 +608,24 @@ impl Run<'_> {
         self.meter.row(project);
         if read.distinct {
             self.enter(project + 1);
-            if !self.seen.insert(same_form(&row)) {
+            let form = same_form(&row);
+            let bytes = form.len();
+            if !self.seen.insert(form) {
                 return Ok(true);
             }
             self.meter.row(project + 1);
+            if let Some(counted) = &mut self.counted {
+                *counted += 1;
+                // It has to remember each row, to know it again.
+                self.bytes += bytes;
+                return match self.bytes <= self.options.output_bytes {
+                    true => Ok(true),
+                    false => {
+                        let message = "too many different rows to count; narrow the query";
+                        Err(self.error(Mql::BudgetExceeded, read.show, message))
+                    }
+                };
+            }
         }
         let limit = project + 1 + usize::from(read.distinct);
         self.enter(limit);

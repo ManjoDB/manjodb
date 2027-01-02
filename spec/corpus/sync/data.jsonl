@@ -1,0 +1,11 @@
+{"next_node_id": 6, "next_edge_id": 6}
+{"node": "1", "type": "Service", "properties": {"key": "a", "slug": "x", "tier": 1}}
+{"node": "2", "type": "Service", "properties": {"key": "b", "tier": 2}}
+{"node": "3", "type": "Service", "properties": {"key": "c"}}
+{"node": "4", "type": "Team", "properties": {"key": "t", "name": "T"}}
+{"node": "5", "type": "Team", "properties": {"key": "u", "name": "U"}}
+{"edge": "1", "type": "DEPENDS_ON", "from": "2", "to": "1", "properties": {"since": 2020}}
+{"edge": "2", "type": "DEPENDS_ON", "from": "2", "to": "1", "properties": {"since": 2020}}
+{"edge": "3", "type": "DEPENDS_ON", "from": "2", "to": "3"}
+{"edge": "4", "type": "OWNS", "from": "4", "to": "1"}
+{"edge": "5", "type": "OWNS", "from": "4", "to": "5"}

@@ -154,8 +154,10 @@ impl Maker {
     pub fn step(&mut self, dice: &mut Dice, now: &Now<'_>) -> Json {
         let catalog = now.catalog;
         let mut joined = Vec::new();
-        let lines = now.objects.lines().map(|line| {
-            let line: Json = serde_json::from_str(line).expect("the reference writes JSON");
+        let objects = now.objects.lines();
+        let objects = objects.map(|line| serde_json::from_str(line).expect("it writes JSON"));
+        let objects: Vec<Json> = objects.collect();
+        let lines = objects.iter().map(|line| {
             let ends = [&line["from"], &line["to"]];
             joined.extend(
                 ends.iter()
@@ -169,6 +171,7 @@ impl Maker {
         let mut document = Document {
             there,
             joined,
+            objects,
             dice,
             catalog,
             aliases: Vec::new(),
@@ -202,8 +205,9 @@ impl Maker {
                 step
             }
             50..54 => {
-                let mql = document.write();
-                json!({"do": "dry", "mql": mql, "params": document.given})
+                let mut step = document.change();
+                step["do"] = json!("dry");
+                step
             }
             54 => {
                 let asked = match self.sent.is_empty() || document.dice.chance(3) {
@@ -246,19 +250,18 @@ impl Maker {
                 return again;
             }
             // Another request with the same number.
-            let mql = document.write();
-            return json!({"do": "write", "id": again["id"], "made": again["made"], "mql": mql,
-                          "params": document.given});
+            let mut step = document.change();
+            (step["id"], step["made"]) = (again["id"].clone(), again["made"].clone());
+            return step;
         }
         self.request(document, now)
     }
 
     /// A new request, which is remembered.
     fn request(&mut self, document: &mut Document<'_>, now: i64) -> Json {
-        let mql = document.write();
-        let made = made(document.dice, now);
-        let step = json!({"do": "write", "id": self.sent.len(), "made": made, "mql": mql,
-                          "params": document.given});
+        let mut step = document.change();
+        step["id"] = json!(self.sent.len());
+        step["made"] = json!(made(document.dice, now));
         self.sent.push(step.clone());
         step
     }
@@ -283,6 +286,8 @@ struct Document<'d> {
     there: Vec<(String, String)>,
     /// The IDs of nodes at the ends of edges.
     joined: Vec<String>,
+    /// What there is, as `manjo-ref` dumps it.
+    objects: Vec<Json>,
 }
 
 impl Document<'_> {
@@ -358,8 +363,8 @@ impl Document<'_> {
         (!all.is_empty()).then(|| self.dice.pick(&all))
     }
 
-    /// A value of a kind, or of any if it is `None`: a literal or a parameter.
-    fn value(&mut self, kind: Option<Kind>) -> String {
+    /// A value of a kind, or of any if it is `None`.
+    fn json_value(&mut self, kind: Option<Kind>) -> Json {
         let any = [
             Kind::Int,
             Kind::Int,
@@ -373,7 +378,7 @@ impl Document<'_> {
             Some(kind) if !self.dice.chance(60) => kind,
             _ => self.dice.pick(&any),
         };
-        let value = match kind {
+        match kind {
             Kind::Int if self.dice.chance(30) => json!({"$int": "9007199254740993"}),
             Kind::Int => json!(self.dice.roll(6) as i64 - 1),
             Kind::Float => json!({"$float": self.dice.pick(&["0.5", "1", "-2.25", "3"])}),
@@ -389,7 +394,12 @@ impl Document<'_> {
                 "repayments",
             ])),
             Kind::String => json!(self.dice.pick(&["a", "b", "c", "d\"\n", "é", "", "a\0"])),
-        };
+        }
+    }
+
+    /// The same, as a literal or a parameter.
+    fn value(&mut self, kind: Option<Kind>) -> String {
+        let value = self.json_value(kind);
         let long = value
             .as_str()
             .is_some_and(|text| text.len() > 100 || text.contains('\0'));
@@ -653,6 +663,167 @@ impl Document<'_> {
         Some(format!("{field} as c{n}"))
     }
 
+    /// A write: mostly a document, and otherwise lists.
+    fn change(&mut self) -> Json {
+        if self.dice.chance(6)
+            && let Some(lists) = self.lists()
+        {
+            return json!({"do": "write", "lists": lists});
+        }
+        let mql = self.write();
+        json!({"do": "write", "mql": mql, "params": self.given})
+    }
+
+    /// A unique property of a node type, if it has one.
+    fn key_of(&mut self, of: &str) -> Option<String> {
+        let (declared, _) = self.declared(of, false);
+        let unique = declared.into_iter().filter(|(_, property)| property.unique);
+        let unique: Vec<String> = unique.map(|(name, _)| name).collect();
+        (!unique.is_empty()).then(|| self.dice.pick(&unique))
+    }
+
+    /// A request for `sync`: what there is, with some of it left out, changed, or added.
+    fn lists(&mut self) -> Option<Json> {
+        let names = self.catalog.node_types().map(|(name, _)| name.to_owned());
+        let names: Vec<String> = names.collect();
+        let mut keys: BTreeMap<String, String> = BTreeMap::new();
+        for of in names {
+            if let Some(key) = self.key_of(&of) {
+                keys.insert(of, key);
+            }
+        }
+        if keys.is_empty() {
+            return None;
+        }
+        // The values that name nodes, old and new, by type.
+        let mut values: BTreeMap<String, Vec<Json>> = BTreeMap::new();
+        for node in self.objects.iter().filter(|line| line["node"].is_string()) {
+            let of = node["type"].as_str().unwrap_or_default();
+            if let Some(value) = keys.get(of).and_then(|key| node["properties"].get(key)) {
+                values.entry(of.to_owned()).or_default().push(value.clone());
+            }
+        }
+        let mut nodes = Map::new();
+        for (of, key) in &keys {
+            if self.dice.chance(3) {
+                continue;
+            }
+            let rows = self.node_rows(of, key);
+            let named = rows.iter().filter_map(|row| row.get(key));
+            let all = values.entry(of.clone()).or_default();
+            all.extend(named.filter(|value| !value.is_null()).cloned());
+            nodes.insert(of.clone(), json!({"key": key, "rows": rows}));
+        }
+        let mut edges = Map::new();
+        for (of, from, to) in self.joins() {
+            let (Some(from_key), Some(to_key)) = (keys.get(&from), keys.get(&to)) else {
+                continue;
+            };
+            if edges.contains_key(&of) || self.dice.chance(4) {
+                continue;
+            }
+            let rows = self.edge_rows(&of, [&from, &to], [from_key, to_key], &values);
+            edges.insert(
+                of,
+                json!({"from": {"type": from, "key": from_key},
+                       "to": {"type": to, "key": to_key}, "rows": rows}),
+            );
+        }
+        let mut lists = json!({"nodes": nodes, "edges": edges});
+        if self.dice.roll(3) > 0 {
+            lists["remove_others"] = json!(self.dice.roll(4) > 0);
+        }
+        Some(lists)
+    }
+
+    fn node_rows(&mut self, of: &str, key: &str) -> Vec<Json> {
+        let objects = self.objects.iter();
+        let old = objects.filter(|line| line["node"].is_string() && line["type"] == of);
+        let old: Vec<Json> = old.map(|node| node["properties"].clone()).collect();
+        let mut rows = Vec::new();
+        for mut row in old {
+            if row.get(key).is_none() || self.dice.chance(5) {
+                continue;
+            }
+            if self.dice.chance(4) {
+                let name = self.name_of(of, false);
+                row[name.as_str()] = self.plain(of, &name, false);
+            }
+            rows.push(row);
+        }
+        for _ in 0..self.dice.roll(3) {
+            let mut row = json!({});
+            let (declared, _) = self.declared(of, false);
+            for (name, property) in declared {
+                if name == key || !property.optional || self.dice.chance(2) {
+                    row[name.as_str()] = self.plain(of, &name, false);
+                }
+            }
+            rows.push(row);
+        }
+        // Mostly each key once.
+        if !self.dice.chance(25) {
+            let mut known = Vec::new();
+            rows.retain(|row| {
+                let new = row[key] != Json::Null && !known.contains(&row[key]);
+                known.push(row[key].clone());
+                new
+            });
+        }
+        rows
+    }
+
+    fn edge_rows(
+        &mut self,
+        of: &str,
+        types: [&String; 2],
+        keys: [&String; 2],
+        values: &BTreeMap<String, Vec<Json>>,
+    ) -> Vec<Json> {
+        let value_of = |objects: &[Json], id: &Json, key: &str| {
+            let node = objects.iter().find(|line| line["node"] == *id);
+            node.and_then(|node| node["properties"].get(key)).cloned()
+        };
+        let mut rows = Vec::new();
+        for edge in self.objects.clone() {
+            if !edge["edge"].is_string() || edge["type"] != of || self.dice.chance(5) {
+                continue;
+            }
+            let ends = [
+                value_of(&self.objects, &edge["from"], keys[0]),
+                value_of(&self.objects, &edge["to"], keys[1]),
+            ];
+            if let [Some(from), Some(to)] = ends {
+                let properties = edge.get("properties").cloned().unwrap_or(json!({}));
+                rows.push(json!({"from": from, "to": to, "properties": properties}));
+            }
+        }
+        let [from, to] = types.map(|of| values.get(of).cloned().unwrap_or_default());
+        for _ in 0..self.dice.roll(3) {
+            if from.is_empty() || to.is_empty() {
+                break;
+            }
+            let mut row = json!({"from": self.dice.pick(&from), "to": self.dice.pick(&to)});
+            if self.dice.chance(2) {
+                let name = self.name_of(of, true);
+                row["properties"] = json!({name.clone(): self.plain(of, &name, true)});
+            }
+            rows.push(row);
+        }
+        rows
+    }
+
+    /// A value for a property, as JSON. Now and then null, or one of another kind.
+    fn plain(&mut self, of: &str, name: &str, is_edge: bool) -> Json {
+        if self.dice.chance(12) {
+            return Json::Null;
+        }
+        let (declared, _) = self.declared(of, is_edge);
+        let found = declared.iter().find(|(known, _)| known == name);
+        let kind = found.map(|(_, property)| property.kind);
+        self.json_value(kind)
+    }
+
     fn write(&mut self) -> String {
         let mut lines = vec!["write".to_owned()];
         while lines.len() < 2 || !self.dice.chance(5) {
@@ -786,6 +957,11 @@ impl Document<'_> {
                 false => json!([self.name_of(&of, false)]),
             };
             request["in"] = json!({of: names});
+        }
+        if self.dice.chance(3)
+            && let Some(nodes) = self.shown().get("nodes")
+        {
+            request["show"] = nodes.clone();
         }
         if self.dice.chance(40) {
             request["text"] = json!(self.dice.pick(&["", "--", " "]));

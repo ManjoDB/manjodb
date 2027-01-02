@@ -83,5 +83,48 @@ export interface FindNodesRequest {
   text: string;
   /** Which properties to search, for each type. */
   in?: Record<string, string[]>;
+  /** Which properties to return, for each type. */
+  show?: Record<string, string[]>;
   limit?: number;
+}
+
+/** The properties of one node or edge. One that is `null` is missing. */
+export type PropertyRow = Record<string, Parameter | null>;
+
+/** All nodes of one type, as they should be. */
+export interface NodeList {
+  /** The unique property by which a row finds its node. */
+  key: string;
+  /** Each row has all properties of one node. */
+  rows: PropertyRow[];
+}
+
+/** How the rows of edges name the nodes at one end. */
+export interface EdgeEnd {
+  type: string;
+  /** A unique property of this type. */
+  key: string;
+}
+
+export interface EdgeRow {
+  from: Parameter;
+  to: Parameter;
+  properties?: PropertyRow;
+}
+
+/** All edges of one type, as they should be. */
+export interface EdgeList {
+  from: EdgeEnd;
+  to: EdgeEnd;
+  rows: EdgeRow[];
+}
+
+/** What the database should contain. */
+export interface SyncRequest {
+  /** For each node type. */
+  nodes?: Record<string, NodeList>;
+  /** For each relationship type. */
+  edges?: Record<string, EdgeList>;
+  /** Removes the nodes and edges of these types that are in no list. */
+  removeOthers?: boolean;
 }

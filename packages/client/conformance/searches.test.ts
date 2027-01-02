@@ -42,6 +42,7 @@ const findCaseSchema = z.object({
     candidates: z.array(z.unknown()).optional(),
     total: z.int().optional(),
     has_more: z.boolean().default(false),
+    properties: z.array(z.unknown()).optional(),
   }),
 });
 
@@ -128,6 +129,11 @@ async function checkFindCase(client: Client, { name, request, expect }: FindCase
   assert.deepEqual(candidates, expect.candidates, name);
   assert.equal(result.total, expect.total, name);
   assert.equal(result.hasMore, expect.has_more, name);
+
+  if (expect.properties) {
+    const properties = result.candidates.map((found) => found.properties);
+    assert.deepEqual(properties, expect.properties, name);
+  }
 }
 
 async function checkPathCase(server: TestServer, example: PathCase): Promise<void> {

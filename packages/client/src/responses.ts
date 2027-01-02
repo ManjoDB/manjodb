@@ -83,6 +83,9 @@ export const pageSchema = z
 
 export type Page = z.output<typeof pageSchema>;
 
+/** How many rows a query has. */
+export const countSchema = z.object({ count: z.int() });
+
 const changeCountsSchema = z.record(
   z.string(),
   z.object({ created: z.int(), updated: z.int(), removed: z.int() }),
@@ -197,6 +200,8 @@ export const findNodesResultSchema = z
         text: z.string(),
         /** The unique properties of the node. */
         keys: rowSchema,
+        /** Only if the request has `show`. */
+        properties: rowSchema.optional(),
       }),
     ),
     total: z.int(),

@@ -1,5 +1,14 @@
 import type { MqlQuery } from './mql.ts';
-import type { NodeReference, PathRequest, ReachRequest, ShortestPathRequest } from './requests.ts';
+import type {
+  EdgeList,
+  NodeList,
+  NodeReference,
+  PathRequest,
+  PropertyRow,
+  ReachRequest,
+  ShortestPathRequest,
+  SyncRequest,
+} from './requests.ts';
 import { encodeParameters, encodeValue } from './values.ts';
 
 type Body = Record<string, unknown>;
@@ -50,4 +59,42 @@ function encodeNodeReference(reference: NodeReference): unknown {
   }
 
   return { ...reference, value: encodeValue(reference.value) };
+}
+
+/** Writes a request for `sync` with the names of the protocol. */
+export function createSyncBody(request: SyncRequest): Body {
+  const nodes: Body = {};
+  for (const [type, list] of Object.entries(request.nodes ?? {})) {
+    nodes[type] = encodeNodeList(list);
+  }
+
+  const edges: Body = {};
+  for (const [type, list] of Object.entries(request.edges ?? {})) {
+    edges[type] = encodeEdgeList(list);
+  }
+
+  return { nodes, edges, remove_others: request.removeOthers };
+}
+
+function encodeNodeList(list: NodeList): Body {
+  return { key: list.key, rows: list.rows.map(encodePropertyRow) };
+}
+
+function encodeEdgeList(list: EdgeList): Body {
+  const rows = list.rows.map((row) => ({
+    from: encodeValue(row.from),
+    to: encodeValue(row.to),
+    properties: row.properties && encodePropertyRow(row.properties),
+  }));
+
+  return { from: list.from, to: list.to, rows };
+}
+
+function encodePropertyRow(row: PropertyRow): Body {
+  const encoded: Body = {};
+  for (const [name, value] of Object.entries(row)) {
+    encoded[name] = value === null ? null : encodeValue(value);
+  }
+
+  return encoded;
 }
