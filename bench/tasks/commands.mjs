@@ -16,7 +16,7 @@ const hop = (name, { direction, types, where }) => [name, `${direction}:${types.
 const given = (params) => Object.entries(params).flatMap(([name, value]) => ['--param', `${name}=${value}`]);
 
 /** A path request as options. A field without one is a mistake here. */
-function options({ start, target, steps, finish, max_depth, max_nodes, min_depth, include_start, ends_at, show = {}, params = {}, ...rest }) {
+function options({ start, target, steps, finish, max_depth, max_nodes, nearest, min_depth, include_start, ends_at, show = {}, params = {}, ...rest }) {
   const unknown = Object.keys(rest);
   if (unknown.length) throw new Error(`no option for ${unknown}`);
   const shown = [show.nodes, show.edges].flatMap((all = {}) =>
@@ -27,6 +27,7 @@ function options({ start, target, steps, finish, max_depth, max_nodes, min_depth
     ...(finish ? hop('--finish', finish) : []),
     ...(target ? ['--target', place(target)] : []),
     ...(max_nodes === undefined ? [] : ['--max-nodes', `${max_nodes}`]),
+    ...(nearest === undefined ? [] : ['--nearest', `${nearest}`]),
     ...(min_depth === undefined ? [] : ['--min-depth', `${min_depth}`]),
     ...(include_start ? ['--include-start'] : []),
     ...(ends_at ? ['--ends-at', ends_at.join(',')] : []),

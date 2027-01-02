@@ -1,0 +1,27 @@
+{
+  "scale": "medium",
+  "release": true,
+  "tools": false,
+  "engine": true,
+  "only": "D1-09",
+  "tasks": [
+    {
+      "task": "D1-09",
+      "inputs": 8,
+      "client": [],
+      "wholeType": false,
+      "wrong": [],
+      "refused": 2,
+      "stillRefused": 0,
+      "reasons": [
+        "{\"service\":\"svc-0000000\"}, default budgets: MANJO-Q4003 deadline_exceeded: the search takes too long",
+        "{\"service\":\"svc-0000100\"}, default budgets: MANJO-Q4003 deadline_exceeded: the search takes too long"
+      ],
+      "requests": [
+        1
+      ],
+      "seconds": 6.203383700000006,
+      "slowestInMs": 2588
+    }
+  ]
+}

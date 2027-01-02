@@ -1,0 +1,297 @@
+{
+  "scale": "medium",
+  "release": true,
+  "tools": false,
+  "engine": true,
+  "tasks": [
+    {
+      "task": "D1-01",
+      "inputs": 8,
+      "client": [],
+      "wholeType": false,
+      "wrong": [],
+      "refused": 0,
+      "stillRefused": 0,
+      "reasons": [],
+      "requests": [
+        1
+      ],
+      "seconds": 0.012780700000002981,
+      "slowestInMs": 13
+    },
+    {
+      "task": "D1-02",
+      "inputs": 8,
+      "client": [],
+      "wholeType": false,
+      "wrong": [],
+      "refused": 1,
+      "stillRefused": 1,
+      "reasons": [
+        "{\"service\":\"svc-0000000\"}, default budgets: MANJO-Q4001 budget_exceeded: 61245 results, and at most 10000 were asked for; narrow the request, or ask for the `nearest`",
+        "{\"service\":\"svc-0000000\"}, larger budgets: MANJO-Q4001 budget_exceeded: 61245 results, and at most 10000 were asked for; narrow the request, or ask for the `nearest`"
+      ],
+      "requests": [
+        1
+      ],
+      "seconds": 0.31471790000000327,
+      "slowestInMs": 315
+    },
+    {
+      "task": "D1-03",
+      "inputs": 8,
+      "client": [],
+      "wholeType": false,
+      "wrong": [],
+      "refused": 0,
+      "stillRefused": 0,
+      "reasons": [],
+      "requests": [
+        1
+      ],
+      "seconds": 5.432823100000001,
+      "slowestInMs": 5433
+    },
+    {
+      "task": "D1-04",
+      "inputs": 8,
+      "client": [
+        "distinct"
+      ],
+      "wholeType": false,
+      "wrong": [],
+      "refused": 0,
+      "stillRefused": 0,
+      "reasons": [],
+      "requests": [
+        1
+      ],
+      "seconds": 1.5012380000000047,
+      "slowestInMs": 1501
+    },
+    {
+      "task": "D1-05",
+      "inputs": 8,
+      "client": [
+        "subtract"
+      ],
+      "wholeType": false,
+      "wrong": [],
+      "refused": 1,
+      "stillRefused": 1,
+      "reasons": [
+        "{\"service\":\"svc-0000000\"}, default budgets: MANJO-Q4001 budget_exceeded: 61245 results, and at most 10000 were asked for; narrow the request, or ask for the `nearest`",
+        "{\"service\":\"svc-0000000\"}, larger budgets: MANJO-Q4001 budget_exceeded: 61245 results, and at most 10000 were asked for; narrow the request, or ask for the `nearest`"
+      ],
+      "requests": [
+        2
+      ],
+      "seconds": 0.026275300000001153,
+      "slowestInMs": 26
+    },
+    {
+      "task": "D1-06",
+      "inputs": 8,
+      "client": [],
+      "wholeType": false,
+      "wrong": [],
+      "refused": 4,
+      "stillRefused": 4,
+      "reasons": [
+        "{\"service\":\"svc-0000000\"}, default budgets: MANJO-Q4001 budget_exceeded: node 2 has 25101 edges for one step, and this search may look at 4380 more of its 100000; narrow the request",
+        "{\"service\":\"svc-0000100\"}, default budgets: MANJO-Q4001 budget_exceeded: node 624081 has 5 edges for one step, and this search may look at 3 more of its 100000; narrow the request",
+        "{\"service\":\"svc-0000700\"}, default budgets: MANJO-Q4001 budget_exceeded: node 96541 has more than 0 edges for one step, and this search may look at 0 more of its 100000; narrow the request",
+        "{\"service\":\"svc-0005000\"}, default budgets: MANJO-Q4001 budget_exceeded: node 101991 has 22 edges for one step, and this search may look at 16 more of its 100000; narrow the request",
+        "{\"service\":\"svc-0000000\"}, larger budgets: MANJO-Q4001 budget_exceeded: node 12335 has 46 edges for one step, and this search may look at 39 more of its 2000000; narrow the request",
+        "{\"service\":\"svc-0000100\"}, larger budgets: MANJO-Q4001 budget_exceeded: node 409522 has 7 edges for one step, and this search may look at 5 more of its 2000000; narrow the request",
+        "{\"service\":\"svc-0000700\"}, larger budgets: MANJO-Q4001 budget_exceeded: node 228669 has 4 edges for one step, and this search may look at 1 more of its 2000000; narrow the request",
+        "{\"service\":\"svc-0005000\"}, larger budgets: MANJO-Q4001 budget_exceeded: 194975 results, and at most 10000 were asked for; narrow the request, or ask for the `nearest`"
+      ],
+      "requests": [
+        1
+      ],
+      "seconds": 0.37857220000000236,
+      "slowestInMs": 379
+    },
+    {
+      "task": "D1-07",
+      "inputs": 8,
+      "client": [],
+      "wholeType": false,
+      "wrong": [],
+      "refused": 4,
+      "stillRefused": 4,
+      "reasons": [
+        "{\"service\":\"svc-0000000\"}, default budgets: MANJO-Q4001 budget_exceeded: node 2 has 25101 edges for one step, and this search may look at 4380 more of its 100000; narrow the request",
+        "{\"service\":\"svc-0000100\"}, default budgets: MANJO-Q4001 budget_exceeded: node 624081 has 5 edges for one step, and this search may look at 3 more of its 100000; narrow the request",
+        "{\"service\":\"svc-0000700\"}, default budgets: MANJO-Q4001 budget_exceeded: node 96541 has more than 0 edges for one step, and this search may look at 0 more of its 100000; narrow the request",
+        "{\"service\":\"svc-0005000\"}, default budgets: MANJO-Q4001 budget_exceeded: node 101991 has 22 edges for one step, and this search may look at 16 more of its 100000; narrow the request",
+        "{\"service\":\"svc-0000000\"}, larger budgets: MANJO-Q4001 budget_exceeded: node 12335 has 46 edges for one step, and this search may look at 39 more of its 2000000; narrow the request",
+        "{\"service\":\"svc-0000100\"}, larger budgets: MANJO-Q4001 budget_exceeded: node 409522 has 7 edges for one step, and this search may look at 5 more of its 2000000; narrow the request",
+        "{\"service\":\"svc-0000700\"}, larger budgets: MANJO-Q4001 budget_exceeded: node 228669 has 4 edges for one step, and this search may look at 1 more of its 2000000; narrow the request",
+        "{\"service\":\"svc-0005000\"}, larger budgets: MANJO-Q4001 budget_exceeded: 194975 results, and at most 10000 were asked for; narrow the request, or ask for the `nearest`"
+      ],
+      "requests": [
+        1
+      ],
+      "seconds": 0.08473199999999634,
+      "slowestInMs": 85
+    },
+    {
+      "task": "D1-08",
+      "inputs": 8,
+      "client": [],
+      "wholeType": false,
+      "wrong": [],
+      "refused": 4,
+      "stillRefused": 4,
+      "reasons": [
+        "{\"service\":\"svc-0000000\"}, default budgets: MANJO-Q4001 budget_exceeded: node 2 has 25101 edges for one step, and this search may look at 4378 more of its 100000; narrow the request",
+        "{\"service\":\"svc-0000100\"}, default budgets: MANJO-Q4001 budget_exceeded: node 304296 has 13 edges for one step, and this search may look at 7 more of its 100000; narrow the request",
+        "{\"service\":\"svc-0000700\"}, default budgets: MANJO-Q4001 budget_exceeded: node 331522 has 9 edges for one step, and this search may look at 6 more of its 100000; narrow the request",
+        "{\"service\":\"svc-0005000\"}, default budgets: MANJO-Q4001 budget_exceeded: node 126104 has 17 edges for one step, and this search may look at 7 more of its 100000; narrow the request",
+        "{\"service\":\"svc-0000000\"}, larger budgets: MANJO-Q4001 budget_exceeded: node 1301 has 257 edges for one step, and this search may look at 104 more of its 2000000; narrow the request",
+        "{\"service\":\"svc-0000100\"}, larger budgets: MANJO-Q4001 budget_exceeded: node 506307 has more than 0 edges for one step, and this search may look at 0 more of its 2000000; narrow the request",
+        "{\"service\":\"svc-0000700\"}, larger budgets: MANJO-Q4001 budget_exceeded: node 94272 has 28 edges for one step, and this search may look at 19 more of its 2000000; narrow the request",
+        "{\"service\":\"svc-0005000\"}, larger budgets: MANJO-Q4001 budget_exceeded: 43994 results, and at most 10000 were asked for; narrow the request, or ask for the `nearest`"
+      ],
+      "requests": [
+        1
+      ],
+      "seconds": 0.5823840000000055,
+      "slowestInMs": 582
+    },
+    {
+      "task": "D1-09",
+      "inputs": 8,
+      "client": [
+        "count"
+      ],
+      "wholeType": false,
+      "wrong": [],
+      "refused": 4,
+      "stillRefused": 4,
+      "reasons": [
+        "{\"service\":\"svc-0000000\"}, default budgets: MANJO-Q4001 budget_exceeded: node 2 has 25101 edges for one step, and this search may look at 4380 more of its 100000; narrow the request",
+        "{\"service\":\"svc-0000100\"}, default budgets: MANJO-Q4001 budget_exceeded: node 624081 has 5 edges for one step, and this search may look at 3 more of its 100000; narrow the request",
+        "{\"service\":\"svc-0000700\"}, default budgets: MANJO-Q4001 budget_exceeded: node 96541 has more than 0 edges for one step, and this search may look at 0 more of its 100000; narrow the request",
+        "{\"service\":\"svc-0005000\"}, default budgets: MANJO-Q4001 budget_exceeded: node 101991 has 22 edges for one step, and this search may look at 16 more of its 100000; narrow the request",
+        "{\"service\":\"svc-0000000\"}, larger budgets: MANJO-Q4001 budget_exceeded: node 12335 has 46 edges for one step, and this search may look at 39 more of its 2000000; narrow the request",
+        "{\"service\":\"svc-0000100\"}, larger budgets: MANJO-Q4001 budget_exceeded: node 409522 has 7 edges for one step, and this search may look at 5 more of its 2000000; narrow the request",
+        "{\"service\":\"svc-0000700\"}, larger budgets: MANJO-Q4001 budget_exceeded: node 228669 has 4 edges for one step, and this search may look at 1 more of its 2000000; narrow the request",
+        "{\"service\":\"svc-0005000\"}, larger budgets: MANJO-Q4001 budget_exceeded: 194975 results, and at most 10000 were asked for; narrow the request, or ask for the `nearest`"
+      ],
+      "requests": [
+        1
+      ],
+      "seconds": 0.08961329999999726,
+      "slowestInMs": 90
+    },
+    {
+      "task": "D1-10",
+      "inputs": 8,
+      "client": [],
+      "wholeType": false,
+      "wrong": [],
+      "refused": 4,
+      "stillRefused": 4,
+      "reasons": [
+        "{\"service\":\"svc-0000000\"}, default budgets: MANJO-Q4001 budget_exceeded: node 2 has 25101 edges for one step, and this search may look at 4380 more of its 100000; narrow the request",
+        "{\"service\":\"svc-0000100\"}, default budgets: MANJO-Q4001 budget_exceeded: node 544501 has 12 edges for one step, and this search may look at 9 more of its 100000; narrow the request",
+        "{\"service\":\"svc-0000700\"}, default budgets: MANJO-Q4001 budget_exceeded: node 67574 has 23 edges for one step, and this search may look at 5 more of its 100000; narrow the request",
+        "{\"service\":\"svc-0005000\"}, default budgets: MANJO-Q4001 budget_exceeded: 48833 results, and at most 10000 were asked for; narrow the request, or ask for the `nearest`",
+        "{\"service\":\"svc-0000000\"}, larger budgets: MANJO-Q4003 deadline_exceeded: the search takes too long",
+        "{\"service\":\"svc-0000100\"}, larger budgets: MANJO-Q4003 deadline_exceeded: the search takes too long",
+        "{\"service\":\"svc-0000700\"}, larger budgets: MANJO-Q4003 deadline_exceeded: the search takes too long",
+        "{\"service\":\"svc-0005000\"}, larger budgets: MANJO-Q4001 budget_exceeded: 48833 results, and at most 10000 were asked for; narrow the request, or ask for the `nearest`"
+      ],
+      "requests": [
+        1
+      ],
+      "seconds": 0.03780870000000868,
+      "slowestInMs": 38
+    },
+    {
+      "task": "D1-11",
+      "inputs": 8,
+      "client": [],
+      "wholeType": false,
+      "wrong": [],
+      "refused": 2,
+      "stillRefused": 2,
+      "reasons": [
+        "{\"service\":\"svc-0400000\"}, default budgets: MANJO-Q4001 budget_exceeded: 14033 results, and at most 10000 were asked for; narrow the request, or ask for the `nearest`",
+        "{\"service\":\"svc-0900000\"}, default budgets: MANJO-Q4001 budget_exceeded: 14250 results, and at most 10000 were asked for; narrow the request, or ask for the `nearest`",
+        "{\"service\":\"svc-0400000\"}, larger budgets: MANJO-Q4001 budget_exceeded: 14033 results, and at most 10000 were asked for; narrow the request, or ask for the `nearest`",
+        "{\"service\":\"svc-0900000\"}, larger budgets: MANJO-Q4001 budget_exceeded: 14250 results, and at most 10000 were asked for; narrow the request, or ask for the `nearest`"
+      ],
+      "requests": [
+        1
+      ],
+      "seconds": 0.6672320000000036,
+      "slowestInMs": 667
+    },
+    {
+      "task": "D1-12",
+      "inputs": 5,
+      "client": [],
+      "wholeType": false,
+      "wrong": [],
+      "refused": 0,
+      "stillRefused": 0,
+      "reasons": [],
+      "requests": [
+        1
+      ],
+      "seconds": 0.0068420999999943884,
+      "slowestInMs": 7
+    },
+    {
+      "task": "D1-13",
+      "inputs": 5,
+      "client": [],
+      "wholeType": false,
+      "wrong": [],
+      "refused": 0,
+      "stillRefused": 0,
+      "reasons": [],
+      "requests": [
+        1
+      ],
+      "seconds": 0.016263200000001234,
+      "slowestInMs": 16
+    },
+    {
+      "task": "D1-14",
+      "inputs": 2,
+      "client": [],
+      "wholeType": false,
+      "wrong": [],
+      "refused": 0,
+      "stillRefused": 0,
+      "reasons": [],
+      "requests": [
+        1
+      ],
+      "seconds": 364.1509003,
+      "slowestInMs": 364151
+    },
+    {
+      "task": "D1-15",
+      "inputs": 4,
+      "client": [
+        "distinct"
+      ],
+      "wholeType": false,
+      "wrong": [],
+      "refused": 0,
+      "stillRefused": 0,
+      "reasons": [],
+      "requests": [
+        1
+      ],
+      "seconds": 40.04218649999995,
+      "slowestInMs": 40042
+    }
+  ]
+}

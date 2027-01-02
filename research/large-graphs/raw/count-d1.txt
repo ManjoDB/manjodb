@@ -1,0 +1,26 @@
+the usual limits: 10 million edges, 10 seconds
+  services affected (D1-09)  svc-0000000  7008 ms, then 4748 ms    948366 results, 50 shown, 9046321 edges
+  teams to tell (D1-08)      svc-0000000  8018 ms, then 6305 ms    49989 results, 50 shown, 9984111 edges
+  only prod (D1-10)          svc-0000000  10003 ms, then 10004 ms  refused: the search takes too long
+  services affected (D1-09)  svc-0000100  4865 ms, then 4360 ms    945089 results, 50 shown, 7715973 edges
+  teams to tell (D1-08)      svc-0000100  9151 ms, then 7176 ms    49989 results, 50 shown, 9256328 edges
+  only prod (D1-10)          svc-0000100  10003 ms, then 10003 ms  refused: the search takes too long
+  services affected (D1-09)  svc-0000700  2969 ms, then 2347 ms    906786 results, 50 shown, 4522775 edges
+  teams to tell (D1-08)      svc-0000700  7248 ms, then 6788 ms    49985 results, 50 shown, 8368625 edges
+  only prod (D1-10)          svc-0000700  10002 ms, then 10003 ms  refused: the search takes too long
+  services affected (D1-09)  svc-0005000  438 ms, then 261 ms      194975 results, 50 shown, 337855 edges
+  teams to tell (D1-08)      svc-0005000  1768 ms, then 1152 ms    43994 results, 50 shown, 1258797 edges
+  only prod (D1-10)          svc-0005000  628 ms, then 227 ms      48833 results, 50 shown, 98616 edges
+20 million edges, 120 seconds
+  services affected (D1-09)  svc-0000000  5869 ms, then 5156 ms    948366 results, 50 shown, 9046321 edges
+  teams to tell (D1-08)      svc-0000000  7389 ms, then 7475 ms    49989 results, 50 shown, 9984111 edges
+  only prod (D1-10)          svc-0000000  55082 ms, then 49645 ms  943068 results, 50 shown, 8995192 edges
+  services affected (D1-09)  svc-0000100  5731 ms, then 4709 ms    945089 results, 50 shown, 7715973 edges
+  teams to tell (D1-08)      svc-0000100  6872 ms, then 7143 ms    49989 results, 50 shown, 9256328 edges
+  only prod (D1-10)          svc-0000100  32355 ms, then 33698 ms  895684 results, 50 shown, 5314806 edges
+  services affected (D1-09)  svc-0000700  3854 ms, then 2822 ms    906786 results, 50 shown, 4522775 edges
+  teams to tell (D1-08)      svc-0000700  6918 ms, then 7071 ms    49985 results, 50 shown, 8368625 edges
+  only prod (D1-10)          svc-0000700  11916 ms, then 12107 ms  615757 results, 50 shown, 1934924 edges
+  services affected (D1-09)  svc-0005000  377 ms, then 232 ms      194975 results, 50 shown, 337855 edges
+  teams to tell (D1-08)      svc-0005000  1516 ms, then 1136 ms    43994 results, 50 shown, 1258797 edges
+  only prod (D1-10)          svc-0005000  530 ms, then 235 ms      48833 results, 50 shown, 98616 edges

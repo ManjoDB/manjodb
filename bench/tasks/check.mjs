@@ -1,7 +1,7 @@
 // Runs the reference tasks in MQL and compares every answer with expected.mjs.
 //
 //   node bench/tasks/check.mjs [adversarial|small|medium] [--release] [--tools | --engine] [--only d1|d2]
-//       [--database folder] [--out results.json] [--patience seconds]
+//       [--database folder] [--out results.json] [--patience seconds] [--task D1-09]
 //
 // A task that a budget refuses is run again with larger budgets, and both
 // outcomes are reported. With `--tools` the questions go through the tools for
@@ -86,7 +86,7 @@ export function compare(g, task, input, answer) {
 }
 
 /** Runs one application's tasks on one dataset. */
-export async function check(app, scale, { release = false, tools = false, engine = false, database: given } = {}) {
+export async function check(app, scale, { release = false, tools = false, engine = false, database: given, only } = {}) {
   const profile = release ? ['--release'] : [];
   const run = promisify(execFile);
   const cargo = (...what) => run('cargo', ['build', '-q', ...what, ...profile], { cwd: root });
@@ -112,7 +112,7 @@ export async function check(app, scale, { release = false, tools = false, engine
     const report = new Map();
     // First all of it with the usual budgets, and then what was refused with larger
     // ones: only one program at a time can have a database open.
-    let left = Object.keys(tasks).filter((task) => task.startsWith(app.toUpperCase()))
+    let left = Object.keys(tasks).filter((task) => task.startsWith(app.toUpperCase()) && (!only || task === only))
       .flatMap((task) => inputs[task][scale].map((input) => ({ task, input })));
     for (const { task } of left) {
       const { client = [], wholeType = false } = tasks[task];
@@ -157,9 +157,9 @@ export async function check(app, scale, { release = false, tools = false, engine
 async function main(argv) {
   const has = (name) => argv.includes(name);
   const value = (name) => (has(name) ? argv.splice(argv.indexOf(name), 2)[1] : undefined);
-  const [only, database, out, seconds] = ['--only', '--database', '--out', '--patience'].map(value);
+  const [only, database, out, seconds, task] = ['--only', '--database', '--out', '--patience', '--task'].map(value);
   if (seconds) patience = Number(seconds) * 1000;
-  const options = { release: has('--release'), tools: has('--tools'), engine: has('--engine'), database };
+  const options = { release: has('--release'), tools: has('--tools'), engine: has('--engine'), database, only: task };
   const scale = argv.find((arg) => !arg.startsWith('--')) ?? 'adversarial';
   const apps = only ? [only] : ['d1', 'd2'];
   const reports = await Promise.all(apps.map((app) => check(app, scale, options)));

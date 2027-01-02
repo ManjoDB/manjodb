@@ -1,6 +1,6 @@
 # Plan: questions on large graphs
 
-**Date:** 2027-01-02. **Status:** accepted 2027-01-02, with all recommendations of §5; nothing here is built. **Follows** the [report on the core](../research/core/report.md) §3, where 44 of 155 questions on 10 million edges got no answer.
+**Date:** 2027-01-02. **Status:** accepted and built on 2027-01-02. §6 has the results. **Follows** the [report on the core](../research/core/report.md) §3, where 44 of 155 questions on 10 million edges got no answer.
 
 **In one sentence:** answer what has a short answer, say how large the rest is, and never cut an answer without saying so.
 
@@ -96,3 +96,25 @@ The owner accepted each recommendation.
 | Build all of L1 to L4? | **Yes.** If only one, then L1 |
 | How many edges may a search with `nearest` pass? | *Raised to 10 million by the owner on the same day, after counts of 7 to 8 million edges had taken about 4 seconds.* Before: **2 million,** if L4 shows that it stays within 10 seconds. In plain arrays in memory, 2 million took 0.3 seconds; the engine will be slower, and slower still right after a start |
 | May a page return fewer rows than asked for, and say so? | **Yes.** It is the only change here to a rule that programs may rely on, and nobody relies on it yet |
+
+## 6. Results
+
+Measured on 2027-01-02 on Windows, with the same 155 questions, on a database that was read from the disk at first. Raw: [d1](../research/large-graphs/raw/tasks-d1.json), [D1-09](../research/large-graphs/raw/tasks-d1-09.json), [d2](../research/large-graphs/raw/tasks-d2.json).
+
+| | T21 | Now |
+| --- | --- | --- |
+| Wrong answers | 0 | 0 |
+| Refused, with the larger limits of the test | 44 (3 of them by the test itself) | **33** |
+| Refused, with the usual limits | 45 | **35** |
+| Tasks that answered none of their questions | 5 | 2: D2-05 and D2-08 |
+
+- **L1. One path:** all 200 pairs are answered, and have the right length ([raw](../research/large-graphs/raw/ask.txt)). 7.5 ms at the median, 30 ms at p95. The widest search looked at 75,706 edges, and not at 33,450 as the script of §2 had said: the engine also counts the edges of `finish` on the side of the start. The usual limit is 100,000, so a denser graph can still reach it.
+- **L2. Counts:** without a condition, each count of 0.3 to 10 million edges took 0.2 to 9 seconds ([d1](../research/large-graphs/raw/count-d1.txt), [d2](../research/large-graphs/raw/count-d2.txt)). The owner then raised the limit from 2 to 10 million edges.
+  - **With a condition it is much slower,** because each edge has to be read. Three of four counts of only `prod` records ran into the 10 seconds. They take 12 to 55.
+  - **Right after a start it can be too slow too.** Two of eight counts of D1-09 ran out of time at first, and took at most 6 seconds with the data in memory.
+- **L3. Pages:** D1-14, D1-15, D2-11, and D2-12 are answered with the usual limits. They read much of the graph: D1-14 took 6 minutes, and the others 3 to 40 seconds.
+- **Nothing got slower.** The engine before and after, with the same requests on 1 million edges: lookups 0.05 ms, one hop 0.05 ms, three hops 0.26 and 0.20 ms, `reach` 0.91 and 0.87 ms at the median. At p99, `reach` took 6.8 and 7.2 ms, which is within what repeated runs differ by. One path went from 0.27 to 0.12 ms, and from 2.8 to 0.2 ms at p99. **The gates S2 to S5 were not run again:** they need the large set on the Linux machine.
+
+**D1-09 is asked differently now.** It asks how many, and uses `nearest: 0` instead of counting a list. The other 33 ask for complete lists.
+
+**Found on the way:** the cursor of a query without `take` was refused, although the printed advice said to use it. And no test noticed one kind of wrong path. Both are repaired.

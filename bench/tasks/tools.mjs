@@ -60,12 +60,13 @@ export async function openTools(program, folder, Refused) {
         cursor = page.cursor;
       }
     },
-    async reach(request) {
+    async reach({ nearest, ...request }) {
       db.requests += 1;
+      // The tool always counts, and shows at least one.
+      if (nearest === 0) return { results: [], total: (await call('reach', { ...request, limit: 1 })).total };
       const found = await call('reach', { ...request, limit: 1000, with_paths: true });
       const cut = found.truncated ? await call('reach', { ...request, limit: 1000 }) : found;
-      // The number of results is exact even then, and one task asks only for that.
-      if (cut.truncated) return { results: { length: cut.total, map() { throw new Refused(cut.hint); } }, objects: {} };
+      if (cut.truncated) throw new Refused(cut.hint);
       const nodes = Object.fromEntries(cut.results.map(({ node, type, properties }) => [node, { type, properties }]));
       // Without paths more results fit, so they are missing only for a task that needs them.
       const missing = { get edges() { throw new Refused(found.hint); } };
