@@ -29,11 +29,14 @@ Then open <http://localhost:7422>. The database is in `target/package-impact`.
 
 Written down while building, on 2027-01-02, for the report of the [M5 plan](../../rfcs/m5-implementation-plan.md) §5.
 
-1. **A large import is many writes.** One query takes at most 256 parameters, so 570 packages and 1,287 dependencies need about 20 writes. They are not one change: a visitor can see a half-finished import, and an import that stops in the middle stays like that until the next one. It also needs a class of its own, [`write-batch.ts`](src/write-batch.ts).
-2. **`findNodes` cannot show other properties.** The search needs one more query for each result, up to 30.
-3. **`reach` cannot filter its results.** "Only the packages of this project" means asking for all of them and filtering in the program.
-4. **MQL cannot count.** To show the number of packages, the program reads all of their keys.
+The first three are closed since the same day ([RFC-0013](../../rfcs/0013-sync-count-show.md)), and this application uses what came of it.
+
+1. ~~**A large import is many writes.**~~ One query takes at most 256 parameters, so 570 packages and 1,287 dependencies needed about 20 writes. They were not one change, so a visitor could see a half-finished import. Now it is one `sync`.
+2. ~~**`findNodes` cannot show other properties.**~~ The search needed one more query for each result. Now it has `show`.
+3. ~~**MQL cannot count.**~~ The program read all keys to get one number. Now there is `count`.
+4. **`reach` cannot filter its results.** "Only the packages of this project" means asking for all of them and filtering in the program.
 5. **`from` and `to` cannot be names of columns,** because they are words of MQL. The error said so, and where.
-6. **`take` does not accept a parameter,** and `mql` queries cannot be put together from parts.
+6. **Each clause needs a line of its own.** A query on one line is an error.
+7. **`take` does not accept a parameter,** and `mql` queries cannot be put together from parts.
 
 What went well: the impact with its reasons is one call of `reach`, and nothing about it had to be written or tuned. Errors named the exact place.

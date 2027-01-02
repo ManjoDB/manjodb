@@ -1,10 +1,11 @@
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@manjodb/client';
 import { PROJECT_FOLDER } from './project-packages.ts';
+import { settings } from './settings.ts';
 
 const SCHEMA_FILE = fileURLToPath(new URL('../schema.json', import.meta.url));
 const PROGRAM_NAME = process.platform === 'win32' ? 'manjo.exe' : 'manjo';
@@ -49,15 +50,24 @@ export class ManjoServer {
 }
 
 function findProgram(): string {
-  const program = ['release', 'debug']
-    .map((kind) => join(PROJECT_FOLDER, 'target', kind, PROGRAM_NAME))
-    .find((path) => existsSync(path));
+  if (settings.MANJO_PROGRAM) {
+    return settings.MANJO_PROGRAM;
+  }
 
-  if (!program) {
+  const [newest] = ['release', 'debug']
+    .map((kind) => join(PROJECT_FOLDER, 'target', kind, PROGRAM_NAME))
+    .filter((path) => existsSync(path))
+    .toSorted((first, second) => findBuildTime(second) - findBuildTime(first));
+
+  if (!newest) {
     throw new ManjoServerError('build ManjoDB first: cargo build --release -p manjo');
   }
 
-  return program;
+  return newest;
+}
+
+function findBuildTime(path: string): number {
+  return statSync(path).mtimeMs;
 }
 
 // The first line of its log says: listening on http://127.0.0.1:7421

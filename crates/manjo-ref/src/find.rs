@@ -57,7 +57,7 @@ impl Database {
     /// Any error of RFC-0009 §5.
     pub fn find_nodes(&self, request: &Json, limits: Limits) -> Result<Json> {
         let fields = object(request, "the request")?;
-        known(fields, &["text", "in", "limit"])?;
+        known(fields, &["text", "in", "limit", "show"])?;
         let text = fields.get("text").and_then(Json::as_str);
         let text = text.filter(|text| text.len() <= TEXT_BYTES && !words(text).is_empty());
         let text = text.ok_or_else(|| {
@@ -65,6 +65,11 @@ impl Database {
         })?;
         let limit = whole(fields, "limit", 1, MOST)?.unwrap_or(10) as usize;
         let places = fields.get("in").map(|json| self.places(json)).transpose()?;
+        let show = match fields.get("show") {
+            None => None,
+            // As for the nodes of a path.
+            Some(types) => Some(self.show(Some(&json!({"nodes": types})))?.nodes),
+        };
 
         let mut candidates: Vec<(usize, usize, NodeId, &str, &str)> = Vec::new();
         let mut counts: BTreeMap<String, u64> =
@@ -125,14 +130,23 @@ impl Database {
                         Some((name.clone(), value_to_json(value)))
                     })
                     .collect();
-                json!({
+                let mut candidate = json!({
                     "node": id.to_string(),
                     "type": node_type,
                     "match": KINDS[*kind],
                     "property": name,
                     "text": line.chars().take(SHOWN).collect::<String>(),
                     "keys": keys,
-                })
+                });
+                if let Some(show) = &show {
+                    let names = show.get(&node.type_id).into_iter().flatten();
+                    let shown = names.map(|name| {
+                        let value = node.properties.get(name);
+                        (name.clone(), value.map_or(Json::Null, value_to_json))
+                    });
+                    candidate["properties"] = Json::Object(shown.collect());
+                }
+                candidate
             });
         let shown: Vec<Json> = shown.collect();
         let number = |n: u64| value_to_json(&Value::Int(i64::try_from(n).unwrap_or(i64::MAX)));

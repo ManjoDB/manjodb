@@ -161,6 +161,10 @@ fn the_server_does_what_the_description_says() {
             "/v1/query",
             json!({"mql": format!("{all}\ntake 5"), "params": {}, "timeout_ms": 5000, "max_examined_edges": 50}),
         ),
+        (
+            "/v1/count",
+            json!({"mql": all, "params": {}, "timeout_ms": 5000, "max_examined_edges": 5000}),
+        ),
         ("/v1/validate", json!({"mql": all, "timeout_ms": 5000})),
         ("/v1/explain", json!({"mql": all, "timeout_ms": 5000})),
         (
@@ -176,12 +180,20 @@ fn the_server_does_what_the_description_says() {
         ),
         (
             "/v1/nodes/find",
-            json!({"text": "hu", "in": {"Service": ["name"]}, "limit": 3, "timeout_ms": 5000}),
+            json!({"text": "hu", "in": {"Service": ["name"]}, "limit": 3, "show": {"Service": ["name"]}, "timeout_ms": 5000}),
         ),
         (
             "/v1/write",
             json!({"request_id": id, "params": {"name": "new"}, "dry_run": false, "timeout_ms": 5000,
             "mql": "write\n  add s: Service\n  set s.name = $name\n  show s._id\nend"}),
+        ),
+        (
+            "/v1/sync",
+            json!({"request_id": request(2), "dry_run": false, "timeout_ms": 5000, "remove_others": false,
+                "nodes": {"Service": {"key": "name", "rows": [{"name": "listed"}]}},
+                "edges": {"CALLS": {"from": {"type": "Service", "key": "name"},
+                    "to": {"type": "Service", "key": "name"},
+                    "rows": [{"from": "listed", "to": "hub", "properties": {}}]}}}),
         ),
         ("/v1/writes/{request_id}", Json::Null),
     ];
@@ -235,7 +247,12 @@ fn the_server_does_what_the_description_says() {
 
         // A field that nobody knows, one that is missing, and one that is no such thing.
         if let Some(fields) = body.as_object() {
-            let mut more = body.clone();
+            let mut fresh = body.clone();
+            // The ID was used above, and that would be another mistake.
+            if fields.contains_key("request_id") {
+                fresh["request_id"] = json!(request(50));
+            }
+            let mut more = fresh.clone();
             more["surprise"] = json!(1);
             assert_eq!(
                 answer(&place.writer, Some(&more.to_string())).0,
@@ -243,7 +260,7 @@ fn the_server_does_what_the_description_says() {
                 "{path}"
             );
             for name in fields.keys() {
-                let mut wrong = body.clone();
+                let mut wrong = fresh.clone();
                 wrong[name] = json!([[]]);
                 let (status, _) = answer(&place.writer, Some(&wrong.to_string()));
                 assert!(

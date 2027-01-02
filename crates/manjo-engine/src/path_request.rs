@@ -379,7 +379,7 @@ impl Parser<'_> {
         Error::mql(Mql::EndpointNotAllowed, message)
     }
 
-    fn show(&self, json: Option<&Json>) -> Result<(Shown, Shown)> {
+    pub fn show(&self, json: Option<&Json>) -> Result<(Shown, Shown)> {
         let mut shown = (Shown::new(), Shown::new());
         let Some(json) = json else {
             return Ok(shown);
@@ -494,7 +494,7 @@ fn ends(json: Option<&Json>, steps: usize, finish: bool) -> Result<Vec<bool>> {
 }
 
 /// The value as this kind. An int stands for the same float, as in a document.
-fn as_kind(value: Value, kind: Kind) -> Option<Value> {
+pub(crate) fn as_kind(value: Value, kind: Kind) -> Option<Value> {
     match (kind, value) {
         (Kind::Float, Value::Int(int)) => exact_float(int).map(Value::Float),
         (Kind::Boolean, value @ Value::Bool(_))

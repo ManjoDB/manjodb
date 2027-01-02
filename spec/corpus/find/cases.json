@@ -651,6 +651,10 @@
       "expect": {
         "error": "type_mismatch"
       }
-    }
+    },
+    {"name": "properties that are asked for, with null for one that is missing", "request": {"text": "billing api", "show": {"Service": ["name", "tier", "note"]}}, "expect": {"candidates": [["9", "exact", "name", "billing api"], ["1", "same_words", "key", "billing-api"], ["3", "start", "key", "billing-api-v2"], ["5", "part", "name", "Prebilling-APIs"]], "total": 4, "properties": [{}, {"name": "Billing API", "tier": null, "note": null}, {"name": "Billing API v2", "tier": 1, "note": null}, {"name": "Prebilling-APIs", "tier": null, "note": null}]}},
+    {"name": "show names a type that is not there", "request": {"text": "a", "show": {"Servce": ["name"]}}, "expect": {"error": "unknown_type"}},
+    {"name": "show names a property that is not there", "request": {"text": "a", "show": {"Team": ["nam"]}}, "expect": {"error": "unknown_property"}},
+    {"name": "show names a property twice", "request": {"text": "a", "show": {"Team": ["name", "name"]}}, "expect": {"error": "invalid_request"}}
   ]
 }

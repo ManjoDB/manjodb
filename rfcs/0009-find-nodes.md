@@ -27,6 +27,8 @@ It never picks one silently. A perfect path from the wrong node is a convincing 
 
 **Old names** live in an ordinary property, one name on each line, because v0.1 has no lists. Each line of a text is compared on its own.
 
+*Since 2027-01-02, `show` asks for properties of the candidates ([RFC-0013](0013-sync-count-show.md) §4).*
+
 ## 3. What matches
 
 A line and the text are put in lower case, and then cut into **words**: runs of letters and digits. Everything else only separates, so `billing-api`, `Billing API`, and `billing.api` have the same words.

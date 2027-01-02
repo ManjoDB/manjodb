@@ -15,7 +15,10 @@ import {
 const WRITE = mql`write
   add t: T
 end`;
-const QUERY = mql`find t: T show t.a`;
+const QUERY = mql`
+  find t: T
+  show t.a
+`;
 
 async function catchManjoError(promise: Promise<unknown>): Promise<ManjoError> {
   try {

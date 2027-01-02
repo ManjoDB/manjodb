@@ -48,6 +48,14 @@
   {"error": "unknown_type", "call": "find_nodes", "body": {"text": "a", "in": {"Nobody": []}}},
   {"error": "unknown_property", "call": "validate", "body": {"mql": "find t: Team\nshow t.nam"}, "line": 2},
   {"error": "syntax_error", "call": "explain", "body": {"mql": "find"}},
+  {"error": "unsupported_capability", "call": "count", "body": {"mql": "find s: Service\nshow s._id\ntake 1 after $c", "params": {"c": "x"}}, "line": 3},
+  {"error": "unknown_property", "call": "count", "body": {"mql": "find t: Team\nshow t.nam"}, "line": 2},
+  {"error": "invalid_request", "call": "sync", "body": {"remove_others": true}},
+  {"error": "has_incident_edges", "call": "sync", "body": {"nodes": {"Service": {"key": "key", "rows": []}}, "remove_others": true}},
+  {"error": "property_not_unique", "call": "sync", "body": {"nodes": {"Service": {"key": "name", "rows": []}}}},
+  {"error": "required_missing", "call": "sync", "body": {"nodes": {"Service": {"key": "key", "rows": [{"key": "new"}]}}}},
+  {"error": "not_found", "call": "sync", "body": {"edges": {"DEPENDS_ON": {"from": {"type": "Service", "key": "key"}, "to": {"type": "Service", "key": "key"}, "rows": [{"from": "billing", "to": "gone"}]}}}},
+  {"error": "unknown_type", "call": "find_nodes", "body": {"text": "a", "show": {"Nobody": ["name"]}}},
   {"error": "invalid_value", "call": "query", "body": {"mql": "find s: Service\nwhere s.name = $n\nshow s._id", "params": {"n": {"$date": "2027-01-02"}}}}
  ],
  "elsewhere": {

@@ -15,12 +15,13 @@ import type { Impact, PackageStore } from './package-store.ts';
 import { openPostgres } from './postgres-database.ts';
 import { PostgresStore } from './postgres-store.ts';
 import { readProjectPackages } from './project-packages.ts';
+import { settings } from './settings.ts';
 
 const EMPTY_LIST: PackageList = { packages: [], dependencies: [] };
 const SEARCHES = ['zod', 'serde', 'a', 'types', 'parser'];
 
 const CODE_FILES = {
-  ManjoDB: ['src/manjo-store.ts', 'src/write-batch.ts', 'schema.json'],
+  ManjoDB: ['src/manjo-store.ts', 'schema.json'],
   PostgreSQL: ['src/postgres-store.ts', 'postgres-schema.sql'],
 };
 
@@ -94,7 +95,8 @@ async function countCodeLines(files: string[]): Promise<number> {
   return count;
 }
 
-const pool = await openPostgres(process.env.POSTGRES_URL ?? '');
+assert.ok(settings.POSTGRES_URL, 'set POSTGRES_URL, as the first lines of this file say');
+const pool = await openPostgres(settings.POSTGRES_URL);
 const folder = mkdtempSync(join(tmpdir(), 'manjo-compare-'));
 const manjoServer = await ManjoServer.start(join(folder, 'database'));
 const manjoStore = new ManjoStore(manjoServer.client);

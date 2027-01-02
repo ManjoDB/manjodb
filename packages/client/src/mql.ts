@@ -7,7 +7,7 @@ export interface MqlQuery {
 }
 
 /**
- * Writes a query with its values in place: mql`find s: Service where s.tier = ${tier}`.
+ * Writes a query with its values in place, such as `where s.tier = ${tier}`.
  * A value is sent apart from the text, so it can never change what the query does.
  */
 export function mql(texts: TemplateStringsArray, ...values: Parameter[]): MqlQuery {

@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use manjo_core::{EdgeId, NodeId, Value, encode_ordered};
+use manjo_core::{Catalog, EdgeId, NodeId, Value, encode_ordered};
 use manjo_mql::ast::ElementKind;
 use manjo_mql::ir::{
     Bound, Constant, Expr, Property, PropertyUse, Statement, Term, WriteOp, WritePlan,
@@ -43,20 +43,37 @@ impl Database {
         limits: Limits,
     ) -> Result<Receipt> {
         let request_id = self.admit(request_id)?;
-        if self.fences.contains(&request_id) {
-            let message = "this request ID was fenced; use a new one";
-            return Err(error(Code::IdempotencyConflict, Span::default(), message));
-        }
         let fingerprint = request_fingerprint(source, params);
-        if let Some((found, receipt)) = self.receipts.get(&request_id) {
-            if *found == fingerprint {
-                return Ok(receipt.clone());
-            }
-            let message = "this request ID was used for another request";
-            return Err(error(Code::IdempotencyConflict, Span::default(), message));
+        if let Some(receipt) = self.replay(&request_id, &fingerprint)? {
+            return Ok(receipt);
         }
+        let (data, receipt) = self.execute(source, params, limits)?;
+        Ok(self.commit(request_id, fingerprint, data, receipt))
+    }
 
-        let (data, mut receipt) = self.execute(source, params, limits)?;
+    /// The receipt of a request that was there before.
+    pub(crate) fn replay(
+        &self,
+        request_id: &String,
+        fingerprint: &[u8; 32],
+    ) -> Result<Option<Receipt>> {
+        let message = match self.receipts.get(request_id) {
+            _ if self.fences.contains(request_id) => "this request ID was fenced; use a new one",
+            None => return Ok(None),
+            Some((found, receipt)) if found == fingerprint => return Ok(Some(receipt.clone())),
+            Some(_) => "this request ID was used for another request",
+        };
+        Err(error(Code::IdempotencyConflict, Span::default(), message))
+    }
+
+    /// Replaces the data, and keeps the receipt.
+    pub(crate) fn commit(
+        &mut self,
+        request_id: String,
+        fingerprint: [u8; 32],
+        data: Data,
+        mut receipt: Receipt,
+    ) -> Receipt {
         if !receipt.nodes.is_empty() || !receipt.edges.is_empty() {
             self.commit_seq += 1;
         }
@@ -64,9 +81,9 @@ impl Database {
         receipt.commit_seq = Some(self.commit_seq);
         receipt.request_id = Some(request_id.clone());
         self.newest = self.newest.max(Some(millis(&request_id)));
-        self.receipts
-            .insert(request_id, (fingerprint, receipt.clone()));
-        Ok(receipt)
+        let kept = (fingerprint, receipt.clone());
+        self.receipts.insert(request_id, kept);
+        receipt
     }
 
     /// Runs the steps and the checks, and keeps nothing. IDs in the receipt were
@@ -354,111 +371,16 @@ impl Transaction<'_> {
         Ok(())
     }
 
-    /// Required properties and unique values, after the last step. Of several
-    /// failures, the object touched first wins (RFC-0002 §6).
     fn check(&self) -> Result<()> {
-        let catalog = &self.database.catalog;
-        let mut failures = Vec::new();
-        for (element, touch) in &self.touched {
-            let Some(properties) = self.data.properties(*element) else {
-                continue;
-            };
-            let (type_name, declared) = match *element {
-                Element::Node(id) => {
-                    let type_id = self.data.nodes[&id].type_id;
-                    let name = catalog.node_type_name(type_id);
-                    let found = name.and_then(|n| catalog.node_type(n));
-                    (name, found.map(|t| &t.properties))
-                }
-                Element::Edge(id) => {
-                    let type_id = self.data.edges[&id].type_id;
-                    let name = catalog.relationship_type_name(type_id);
-                    let found = name.and_then(|n| catalog.relationship_type(n));
-                    (name, found.map(|t| &t.properties))
-                }
-            };
-            for (name, property) in declared.into_iter().flatten() {
-                let value = properties.get(name);
-                let failure = if value.is_none() && !property.optional {
-                    Some((0, Code::RequiredMissing, "is required and missing"))
-                } else if property.unique && self.repeated(*element, name, value) {
-                    Some((
-                        1,
-                        Code::UniqueViolation,
-                        "is unique, and this value repeats",
-                    ))
-                } else {
-                    None
-                };
-                if let Some((rank, code, what)) = failure {
-                    let type_name = type_name.unwrap_or_default();
-                    let message = format!("`{type_name}.{name}` {what}");
-                    let order = (touch.first, *element, rank, property.id);
-                    failures.push((order, error(code, touch.last, message)));
-                }
-            }
-        }
-        match failures.into_iter().min_by_key(|(order, _)| *order) {
-            Some((_, failure)) => Err(failure),
-            None => Ok(()),
-        }
+        let touched = self.touched.iter();
+        let touched = touched.map(|(element, touch)| (*element, touch.first, touch.last));
+        check(&self.database.catalog, &self.data, touched)
     }
 
-    /// Whether another node of the same type holds this value.
-    fn repeated(&self, element: Element, name: &str, value: Option<&Value>) -> bool {
-        let (Element::Node(id), Some(value)) = (element, value) else {
-            return false;
-        };
-        let type_id = self.data.nodes[&id].type_id;
-        self.data.nodes.iter().any(|(other, node)| {
-            *other != id && node.type_id == type_id && node.properties.get(name) == Some(value)
-        })
-    }
-
-    /// Compares each affected object with what it was before the document.
     fn receipt(&self, plan: &WritePlan, limits: Limits) -> Result<Receipt> {
-        let catalog = &self.database.catalog;
-        let before = &self.database.data;
-        let mut nodes: BTreeMap<String, Counts> = BTreeMap::new();
-        let mut edges: BTreeMap<String, Counts> = BTreeMap::new();
-        let mut changes = 0;
-        for &element in &self.affected {
-            let (type_id, existed, exists, differs) = match element {
-                Element::Node(id) => {
-                    let (old, new) = (before.nodes.get(&id), self.data.nodes.get(&id));
-                    let type_id = old.or(new).map(|n| n.type_id);
-                    (type_id, old.is_some(), new.is_some(), old != new)
-                }
-                Element::Edge(id) => {
-                    let (old, new) = (before.edges.get(&id), self.data.edges.get(&id));
-                    let type_id = old.or(new).map(|e| e.type_id);
-                    (type_id, old.is_some(), new.is_some(), old != new)
-                }
-            };
-            // An object created and removed by this document is counted nowhere.
-            let Some(type_id) = type_id.filter(|_| differs) else {
-                continue;
-            };
-            let (counts, name) = match element {
-                Element::Node(_) => (&mut nodes, catalog.node_type_name(type_id)),
-                Element::Edge(_) => (&mut edges, catalog.relationship_type_name(type_id)),
-            };
-            let entry = counts
-                .entry(name.unwrap_or_default().to_owned())
-                .or_default();
-            match (existed, exists) {
-                (false, _) => entry.created += 1,
-                (true, false) => entry.removed += 1,
-                (true, true) => entry.updated += 1,
-            }
-            changes += 1;
-        }
-        if changes > limits.changes {
-            let span = plan.steps.last().map(|s| s.span).unwrap_or_default();
-            let message = format!("more than {} objects changed", limits.changes);
-            return Err(error(Code::BudgetExceeded, span, message));
-        }
-
+        let span = plan.steps.last().map(|s| s.span).unwrap_or_default();
+        let affected = self.affected.iter().copied();
+        let counted = count(self.database, &self.data, affected, limits, span)?;
         let created = self
             .created
             .iter()
@@ -484,17 +406,133 @@ impl Transaction<'_> {
         }
 
         Ok(Receipt {
-            request_id: None,
-            dry_run: false,
-            commit_seq: None,
-            catalog_epoch: self.database.epoch,
-            nodes,
-            edges,
             created,
             columns: plan.columns.iter().map(Column::of).collect(),
             row,
+            ..counted
         })
     }
+}
+
+/// Required properties and unique values, after the last step. Of several failures, the
+/// object touched first wins (RFC-0002 §6). Each comes with the step that first touched
+/// it, and the place of the last.
+pub(crate) fn check(
+    catalog: &Catalog,
+    data: &Data,
+    touched: impl IntoIterator<Item = (Element, usize, Span)>,
+) -> Result<()> {
+    let mut failures = Vec::new();
+    for (element, first, last) in touched {
+        let Some(properties) = data.properties(element) else {
+            continue;
+        };
+        let (type_name, declared) = match element {
+            Element::Node(id) => {
+                let type_id = data.nodes[&id].type_id;
+                let name = catalog.node_type_name(type_id);
+                let found = name.and_then(|n| catalog.node_type(n));
+                (name, found.map(|t| &t.properties))
+            }
+            Element::Edge(id) => {
+                let type_id = data.edges[&id].type_id;
+                let name = catalog.relationship_type_name(type_id);
+                let found = name.and_then(|n| catalog.relationship_type(n));
+                (name, found.map(|t| &t.properties))
+            }
+        };
+        for (name, property) in declared.into_iter().flatten() {
+            let value = properties.get(name);
+            let failure = if value.is_none() && !property.optional {
+                Some((0, Code::RequiredMissing, "is required and missing"))
+            } else if property.unique && repeated(data, element, name, value) {
+                let what = "is unique, and this value repeats";
+                Some((1, Code::UniqueViolation, what))
+            } else {
+                None
+            };
+            if let Some((rank, code, what)) = failure {
+                let type_name = type_name.unwrap_or_default();
+                let message = format!("`{type_name}.{name}` {what}");
+                let order = (first, element, rank, property.id);
+                failures.push((order, error(code, last, message)));
+            }
+        }
+    }
+    match failures.into_iter().min_by_key(|(order, _)| *order) {
+        Some((_, failure)) => Err(failure),
+        None => Ok(()),
+    }
+}
+
+/// Whether another node of the same type holds this value.
+fn repeated(data: &Data, element: Element, name: &str, value: Option<&Value>) -> bool {
+    let (Element::Node(id), Some(value)) = (element, value) else {
+        return false;
+    };
+    let type_id = data.nodes[&id].type_id;
+    data.nodes.iter().any(|(other, node)| {
+        *other != id && node.type_id == type_id && node.properties.get(name) == Some(value)
+    })
+}
+
+/// Compares each affected object with what it was before, for the receipt.
+pub(crate) fn count(
+    database: &Database,
+    data: &Data,
+    affected: impl IntoIterator<Item = Element>,
+    limits: Limits,
+    span: Span,
+) -> Result<Receipt> {
+    let (catalog, before) = (&database.catalog, &database.data);
+    let mut nodes: BTreeMap<String, Counts> = BTreeMap::new();
+    let mut edges: BTreeMap<String, Counts> = BTreeMap::new();
+    let mut changes = 0;
+    for element in affected {
+        let (type_id, existed, exists, differs) = match element {
+            Element::Node(id) => {
+                let (old, new) = (before.nodes.get(&id), data.nodes.get(&id));
+                let type_id = old.or(new).map(|n| n.type_id);
+                (type_id, old.is_some(), new.is_some(), old != new)
+            }
+            Element::Edge(id) => {
+                let (old, new) = (before.edges.get(&id), data.edges.get(&id));
+                let type_id = old.or(new).map(|e| e.type_id);
+                (type_id, old.is_some(), new.is_some(), old != new)
+            }
+        };
+        // An object created and removed by this write is counted nowhere.
+        let Some(type_id) = type_id.filter(|_| differs) else {
+            continue;
+        };
+        let (counts, name) = match element {
+            Element::Node(_) => (&mut nodes, catalog.node_type_name(type_id)),
+            Element::Edge(_) => (&mut edges, catalog.relationship_type_name(type_id)),
+        };
+        let name = name.unwrap_or_default().to_owned();
+        let entry = counts.entry(name).or_default();
+        match (existed, exists) {
+            (false, _) => entry.created += 1,
+            (true, false) => entry.removed += 1,
+            (true, true) => entry.updated += 1,
+        }
+        changes += 1;
+    }
+    if changes > limits.changes {
+        let message = format!("more than {} objects changed", limits.changes);
+        return Err(error(Code::BudgetExceeded, span, message));
+    }
+    Ok(Receipt {
+        request_id: None,
+        dry_run: false,
+        commit_seq: None,
+        catalog_epoch: database.epoch,
+        nodes,
+        edges,
+        created: Vec::new(),
+        columns: Vec::new(),
+        row: None,
+    })
 }
 
 /// The slots a predicate reads.

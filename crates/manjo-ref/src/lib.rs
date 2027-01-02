@@ -11,6 +11,7 @@ mod paths;
 mod read;
 mod receipt;
 mod requests;
+mod sync;
 mod write;
 
 pub use database::Database;

@@ -8,6 +8,7 @@ Queries and migrations, and what each one must do. The oracle (`manjo-ref`) runs
 | `reference/cases/<name>.manjoql` + `.json` | `q` reads and `w` writes (Appendix A3), `d` diagnostics (Appendix A4) |
 | `reference/migrations.json` | Migrations against the fixture (RFC-0003 §4, plan Appendix B3) |
 | `paths/` | A second fixture, and what `reach` and `shortest_path` must return (RFC-0007, RFC-0010) |
+| `sync/` | A fixture, and what `sync` must do with lists (RFC-0013) |
 | `conditions/` | The fixture of the path cases with conditions on edges |
 | `tasks/` | The task set for the language studies (plan Appendix C3) |
 | `schemas/` | The schemas of the two reference applications (plan Appendix D1, D2) |
@@ -39,8 +40,12 @@ Each case starts from the fixture. `before` is a write that changes the data fir
 
 `paths/cases.json`. Each case names a `fixture` (`paths`, `reference`, or `conditions`), an `operation`, and a `request`. `expect` holds the `error`, or for `reach` the `results` as `[depth, node, position, [witness edges]]`, or for `shortest_path` the `path` as `[position, [edges]]`, or `null`. `complete` is given with either. With `nearest`, `expect` also holds `total` and `total_by_depth`. `limits` sets budgets.
 
+## Sync cases
+
+`sync/cases.json`. Each case starts from the fixture and has a `request`. `expect` holds the `error`, or the `counts` of the receipt and, in `after`, queries with their `rows`.
+
 ## Find cases
 
-`find/cases.json`, for `find_nodes` (RFC-0009). Each case has a `request`. `expect` holds the `error`, or the `candidates` as `[node, match, property, text]`, the `total`, `has_more` if there are more, and `words` if there are none.
+`find/cases.json`, for `find_nodes` (RFC-0009). Each case has a `request`. `expect` holds the `error`, or the `candidates` as `[node, match, property, text]`, the `total`, `has_more` if there are more, `words` if there are none, and the `properties` of each candidate if the request has `show`.
 
 `node spec/validate.mjs` checks that the files agree with each other. It does not execute queries.

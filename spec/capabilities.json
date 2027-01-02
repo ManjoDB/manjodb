@@ -1,10 +1,13 @@
 {
   "capabilities": [
     "query.v1",
+    "query.count.v1",
     "write.receipts.v1",
+    "write.sync.v1",
     "paths.reach.v1",
     "paths.reach.nearest.v1",
     "paths.shortest.v1",
-    "nodes.find.v1"
+    "nodes.find.v1",
+    "nodes.find.show.v1"
   ]
 }

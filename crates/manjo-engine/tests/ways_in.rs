@@ -14,12 +14,13 @@ use serde_json::json;
 
 /// All that can change what a database holds. Each goes through the graph layer, which
 /// checks the schema and writes the log in the same commit.
-const CHANGE: [&str; 8] = [
+const CHANGE: [&str; 9] = [
     "write",
     "write_once",
     "write_tx",
     "profile_and_commit",
     "push",
+    "sync",
     "migrate",
     // No data, but the note that a request will never happen.
     "lookup",
@@ -38,14 +39,16 @@ const MAKE: [&str; 6] = [
 /// The store below, for tests. It is not part of the API.
 const HIDDEN: [&str; 1] = ["store"];
 /// `within` gives the same functions for one request.
-const READ: [&str; 17] = [
+const READ: [&str; 19] = [
     "within",
     "snapshot",
     "read",
     "query",
+    "count",
     "explain",
     "profile",
     "dry_run",
+    "dry_run_sync",
     "reach",
     "shortest_path",
     "find_nodes",
@@ -124,6 +127,14 @@ fn what_only_reads_changes_nothing() {
             "snapshot" => drop(db.snapshot().unwrap().commit_seq().unwrap()),
             "read" => drop(db.read(|read| read.commit_seq()).unwrap()),
             "query" => drop(db.query(find, &nothing).unwrap()),
+            "count" => drop(db.count(find, &nothing).unwrap()),
+            "dry_run_sync" => {
+                let from = json!({"type": "User", "key": "name"});
+                let edges = json!({"from": from, "to": from, "rows": []});
+                let lists = json!({"edges": {"KNOWS": edges}, "remove_others": true});
+                // No property is unique here, so it is refused. `sync.rs` has one that is not.
+                db.dry_run_sync(&lists).unwrap_err();
+            }
             // A write that is only planned, tried out, or measured.
             "explain" => drop(db.explain(add).unwrap()),
             "profile" => drop(db.profile(add, &nothing).unwrap()),

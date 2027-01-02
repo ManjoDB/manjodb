@@ -10,6 +10,7 @@ import {
   queryExampleSchema,
   reachExampleSchema,
   shortestPathExampleSchema,
+  syncExampleSchema,
 } from './support/shared-examples.ts';
 import { TestServer } from './support/test-server.ts';
 
@@ -17,7 +18,9 @@ const LEAST_ERRORS_WITH_CLIENT = 35;
 
 const ADDRESSES = {
   query: '/v1/query',
+  count: '/v1/count',
   write: '/v1/write',
+  sync: '/v1/sync',
   validate: '/v1/validate',
   explain: '/v1/explain',
   reach: '/v1/paths/reach',
@@ -34,7 +37,17 @@ const registeredErrorSchema = z.object({
 
 const errorCaseSchema = z.object({
   error: z.string(),
-  call: z.enum(['query', 'write', 'validate', 'explain', 'reach', 'shortest_path', 'find_nodes']),
+  call: z.enum([
+    'query',
+    'count',
+    'write',
+    'sync',
+    'validate',
+    'explain',
+    'reach',
+    'shortest_path',
+    'find_nodes',
+  ]),
   body: z.record(z.string(), z.unknown()),
   line: z.int().optional(),
 });
@@ -56,8 +69,12 @@ function findRegisteredError(name: string): RegisteredError {
   return registered;
 }
 
+function isWrite({ call }: ErrorCase): boolean {
+  return call === 'write' || call === 'sync';
+}
+
 function findExpectedOutcome(example: ErrorCase): string {
-  return example.call === 'write' ? 'not_committed' : 'not_applicable';
+  return isWrite(example) ? 'not_committed' : 'not_applicable';
 }
 
 // If the client has no way to send the example, its schema throws a ZodError.
@@ -71,6 +88,10 @@ async function callClient(client: Client, { call, body }: ErrorCase): Promise<un
       const { query, requestId } = queryExampleSchema.parse(body);
       return client.write(query, { requestId });
     }
+    case 'count':
+      return client.count(queryExampleSchema.parse(body).query);
+    case 'sync':
+      return client.sync(syncExampleSchema.parse(body));
     case 'validate':
       return client.validate(queryExampleSchema.parse(body).query);
     case 'explain':
@@ -85,8 +106,7 @@ async function callClient(client: Client, { call, body }: ErrorCase): Promise<un
 }
 
 async function checkAnswer(server: TestServer, example: ErrorCase): Promise<void> {
-  const isWrite = example.call === 'write';
-  const body = isWrite ? { request_id: createRequestId(), ...example.body } : example.body;
+  const body = isWrite(example) ? { request_id: createRequestId(), ...example.body } : example.body;
   const { error } = await server.sendRaw(ADDRESSES[example.call], body);
   const registered = findRegisteredError(example.error);
   const description = JSON.stringify(example);

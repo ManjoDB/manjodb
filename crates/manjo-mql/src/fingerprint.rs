@@ -57,6 +57,16 @@ pub fn request_fingerprint(source: &str, params: &BTreeMap<String, Option<Value>
     hasher.finalize().into()
 }
 
+/// Which request the receipt of a `sync` belongs to (RFC-0013 §2): its JSON, in which
+/// the names of each object are in order.
+pub fn sync_fingerprint(request: &serde_json::Value) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update([SCHEME]);
+    add(&mut hasher, b"sync.v1");
+    add(&mut hasher, request.to_string().as_bytes());
+    hasher.finalize().into()
+}
+
 fn add_count(hasher: &mut Sha256, count: usize) {
     hasher.update(u32::try_from(count).unwrap_or(u32::MAX).to_be_bytes());
 }

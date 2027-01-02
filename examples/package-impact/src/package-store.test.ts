@@ -12,6 +12,7 @@ import type { PackageStore } from './package-store.ts';
 import { openPostgres } from './postgres-database.ts';
 import { PostgresStore } from './postgres-store.ts';
 import { readProjectPackages } from './project-packages.ts';
+import { settings } from './settings.ts';
 
 const WITHOUT_CHANGES = {
   addedPackages: 0,
@@ -31,9 +32,8 @@ after(() => {
   rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
 });
 
-const postgresUrl = process.env.POSTGRES_URL;
-if (postgresUrl) {
-  const pool = await openPostgres(postgresUrl);
+if (settings.POSTGRES_URL) {
+  const pool = await openPostgres(settings.POSTGRES_URL);
   testStore('PostgreSQL', new PostgresStore(pool));
   after(() => pool.end());
 }
@@ -65,6 +65,7 @@ function checkChain(chain: Package[]): void {
 /** Runs the same tests for each database. */
 function testStore(name: string, store: PackageStore): void {
   test(`${name}: a list can be imported`, async () => {
+    await store.importPackages({ packages: [], dependencies: [] });
     const summary = await store.importPackages(projectPackages);
 
     assert.equal(summary.addedPackages, projectPackages.packages.length);

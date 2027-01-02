@@ -18,6 +18,7 @@ const WRITE = 'crates/manjo-engine/src/write.rs';
 const FIND = 'crates/manjo-engine/src/find.rs';
 const PATHS = 'crates/manjo-engine/src/paths.rs';
 const MEET = 'crates/manjo-engine/src/paths/meet.rs';
+const SYNC = 'crates/manjo-engine/src/sync.rs';
 const VALUE = 'crates/manjo-engine/src/value.rs';
 const GRAPH = 'crates/manjo-graph/src/graph.rs';
 const REQUESTS = 'crates/manjo-graph/src/graph/requests.rs';
@@ -71,6 +72,17 @@ export const FAULTS = [
   ['goes on with a cursor from before a restore', PAGE, 'bytes.extend(timeline);', 'let _ = timeline;'],
   ['keeps the history of a backup', COPY, 'sum::put(write, bytes, &[EMPTY, &timeline].concat())', '{ let _ = timeline; Ok(write.put(bytes, sealed)?) }'],
   ['leaves the receipts out of a backup', COPY, 'Key::Log(_) => {}', 'Key::Log(_) | Key::Receipt(_) => {}'],
+  ['keeps the properties that a row does not have', SYNC, 'if old.properties.get(name) != value {', 'if value.is_some() && old.properties.get(name) != value {'],
+  ['takes an edge with other properties for the same', SYNC, 'let same = there.get_mut(&record.encode());', 'let same = there.values_mut().find(|all| !all.is_empty());'],
+  ['keeps the last of equal edges', SYNC, 'and_then(VecDeque::pop_front)', 'and_then(VecDeque::pop_back)'],
+  ['removes edges between types that were not named', SYNC, 'if self.gone.contains(&edge) || !self.is(neighbor, list.to.type_id)? {', 'if self.gone.contains(&edge) {'],
+  ['removes others without being asked', SYNC, 'Ok(if others { rest } else { Vec::new() })', 'Ok(rest)'],
+  ['forgets nodes that no row names', SYNC, 'if named.contains(&list.key.bytes(&node.properties)) {', 'if named.is_empty() || named.contains(&list.key.bytes(&node.properties)) {'],
+  ['removes edges that the request does not name', SYNC, 'self.tx.remove_node(id, false)', 'self.tx.remove_node(id, true)'],
+  ['finds no end among the new nodes', SYNC, 'self.tx.find(key.property, value)?,', 'self.before.find(key.property, value)?.into_iter().collect(),'],
+  ['counts only one page', READ, 'if let Some(counted) = self.counted.as_mut().filter(|_| !read.distinct) { *counted += 1;', 'if let Some(counted) = self.counted.as_mut().filter(|_| !read.distinct) { *counted = (*counted + 1).min(read.limit.into());'],
+  ['counts equal rows of distinct twice', READ, 'if !self.seen.insert(form) {', 'if !self.seen.insert(form) && self.counted.is_none() {'],
+  ['leaves out a shown property that is missing', PATHS, 'properties.get(&key).map_or(Json::Null, value_to_json)', 'properties.get(&key).map_or(json!(0), value_to_json)'],
   ['says that a restored log goes back to the beginning', COPY, 'if name == "log_floor" => {', 'if name == "log_floor" && next == 0 => {'],
 ];
 

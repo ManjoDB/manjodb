@@ -75,7 +75,12 @@ test('a web page is refused', async () => {
 
 test('a request that is too large is refused', async () => {
   await using server = await startServerAsReader();
-  const largeQuery = mql`find s: Service where s.name = ${'x'.repeat(MORE_THAN_ALLOWED_BYTES)} show s._id`;
+  const largeText = 'x'.repeat(MORE_THAN_ALLOWED_BYTES);
+  const largeQuery = mql`
+    find s: Service
+    where s.name = ${largeText}
+    show s._id
+  `;
 
   const error = await catchManjoError(server.client.query(largeQuery, { timeoutMs: 1000 }));
 

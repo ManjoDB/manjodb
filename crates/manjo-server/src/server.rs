@@ -258,26 +258,30 @@ enum Wish {
     Capabilities,
     Schema,
     Query,
+    Count,
     Validate,
     Explain,
     Reach,
     Shortest,
     Find,
     Write,
+    Sync,
     Ask,
 }
 
-const ADDRESSES: [(&str, Method, Wish); 10] = [
+const ADDRESSES: [(&str, Method, Wish); 12] = [
     ("/v1/health", Method::GET, Wish::Health),
     ("/v1/capabilities", Method::GET, Wish::Capabilities),
     ("/v1/schema", Method::GET, Wish::Schema),
     ("/v1/query", Method::POST, Wish::Query),
+    ("/v1/count", Method::POST, Wish::Count),
     ("/v1/validate", Method::POST, Wish::Validate),
     ("/v1/explain", Method::POST, Wish::Explain),
     ("/v1/paths/reach", Method::POST, Wish::Reach),
     ("/v1/paths/shortest", Method::POST, Wish::Shortest),
     ("/v1/nodes/find", Method::POST, Wish::Find),
     ("/v1/write", Method::POST, Wish::Write),
+    ("/v1/sync", Method::POST, Wish::Sync),
 ];
 /// What became of a write. The ID of the request follows.
 const WRITES: &str = "/v1/writes/";
@@ -285,9 +289,14 @@ const WRITES: &str = "/v1/writes/";
 impl Wish {
     fn role(self) -> Role {
         match self {
-            Self::Write | Self::Ask => Role::Writer,
+            Self::Write | Self::Sync | Self::Ask => Role::Writer,
             _ => Role::Reader,
         }
+    }
+
+    /// Whether it can change data, and its errors say whether it has.
+    fn writes(self) -> bool {
+        matches!(self, Self::Write | Self::Sync)
     }
 
     fn address(self) -> &'static str {
@@ -327,6 +336,8 @@ struct Line {
     began: Instant,
     address: &'static str,
     label: String,
+    /// Whether it is about a write.
+    writes: bool,
     said: bool,
 }
 
@@ -356,13 +367,12 @@ async fn handle(State(shared): State<Arc<Shared>>, request: Request<Body>) -> Re
         began: Instant::now(),
         address: "unknown-address",
         label: "-".to_owned(),
+        writes: false,
         said: false,
     };
     let answer = match serve(&shared, request, &mut line).await {
         Ok(answer) => answer,
-        Err(fault) => fault
-            .about(line.address == Wish::Write.address())
-            .answer(None),
+        Err(fault) => fault.about(line.writes).answer(None),
     };
     line.say(answer.status.as_str(), answer.error);
     answer.send()
@@ -411,6 +421,7 @@ async fn serve(
     let wish = Wish::of(&head.method, head.uri.path());
     if let Ok(wish) = wish {
         line.address = wish.address();
+        line.writes = wish.writes();
     }
     let login = admit(shared, &head.headers, wish.ok())?;
     if let Some(login) = &login {
@@ -524,7 +535,7 @@ fn asked_wait(query: &str) -> Result<Duration, Fault> {
 
 fn edges_of(wish: Wish, fields: &mut Map<String, Json>) -> Result<Option<u64>, Fault> {
     // The others do not look at edges, so for them it is a field that is not known.
-    if ![Wish::Query, Wish::Reach, Wish::Shortest].contains(&wish) {
+    if ![Wish::Query, Wish::Count, Wish::Reach, Wish::Shortest].contains(&wish) {
         return Ok(None);
     }
     let Some(edges) = fields.remove("max_examined_edges") else {
@@ -548,7 +559,7 @@ struct Work {
 impl Work {
     async fn run(self, shared: &Arc<Shared>) -> Result<Answer, Fault> {
         let writes = self.wish.role() == Role::Writer;
-        let write = self.wish == Wish::Write;
+        let write = self.wish.writes();
         let id = self
             .fields
             .get("request_id")
@@ -575,7 +586,7 @@ impl Work {
         let mut work = tokio::task::spawn_blocking(move || {
             let _turn = turn;
             let done = self.work(&inside, &inside.db.within(bounds));
-            if let (Wish::Write, Ok(receipt)) = (self.wish, &done)
+            if let (true, Ok(receipt)) = (self.wish.writes(), &done)
                 && receipt["commit_outcome"] == "committed"
             {
                 let (time, label, seq) = (time(), &self.login, &receipt["commit_seq"]);
@@ -611,7 +622,11 @@ impl Work {
             let turn = Arc::clone(&shared.writes).try_acquire_owned();
             return turn.map_err(|_| Fault::overloaded("too many writes are waiting"));
         }
-        let counts = self.wish == Wish::Reach && self.fields.contains_key("nearest");
+        let counts = match self.wish {
+            Wish::Count => true,
+            Wish::Reach => self.fields.contains_key("nearest"),
+            _ => false,
+        };
         let places = if counts {
             &shared.counts
         } else {
@@ -640,6 +655,11 @@ impl Work {
                 page.map(|page| page.to_json())
                     .map_err(|error| Fault::of(error, Some(mql)))
             }
+            Wish::Count => {
+                let mql = self.mql(&["mql", "params"])?;
+                let counted = db.count(mql, &self.params()?);
+                counted.map_err(|error| Fault::of(error, Some(mql)))
+            }
             Wish::Validate => {
                 let mql = self.mql(&["mql"])?;
                 let snapshot = shared.db.snapshot().map_err(engine)?;
@@ -659,27 +679,23 @@ impl Work {
             Wish::Write => {
                 let mql = self.mql(&["mql", "params", "request_id", "dry_run"])?;
                 let given = self.params()?;
-                let dry_run = match self.fields.get("dry_run") {
-                    None | Some(Json::Bool(false)) => false,
-                    Some(Json::Bool(true)) => true,
-                    Some(_) => return Err(Fault::invalid("`dry_run` is true or false")),
-                };
-                let id = match self.fields.get("request_id") {
-                    None => None,
-                    Some(Json::String(id)) => Some(id),
-                    Some(_) => return Err(Fault::invalid("`request_id` is a text")),
-                };
-                let receipt = match (dry_run, id) {
-                    (true, _) => db.dry_run(mql, &given),
-                    (false, Some(id)) => db.write_once(id, mql, &given),
-                    (false, None) => {
-                        let message =
-                            "`request_id` is required, so that the write can be sent again";
-                        return Err(Fault::invalid(message));
-                    }
+                let receipt = match self.request_id()? {
+                    None => db.dry_run(mql, &given),
+                    Some(id) => db.write_once(id, mql, &given),
                 };
                 let receipt = receipt.map_err(|error| Fault::of(error, Some(mql)))?;
                 Ok(receipt.to_json())
+            }
+            Wish::Sync => {
+                let id = self.request_id()?;
+                let mut lists = self.fields.clone();
+                lists.retain(|name, _| !["request_id", "dry_run"].contains(&name.as_str()));
+                let lists = Json::Object(lists);
+                let receipt = match id {
+                    None => db.dry_run_sync(&lists),
+                    Some(id) => db.sync(id, &lists),
+                };
+                Ok(receipt.map_err(engine)?.to_json())
             }
             Wish::Ask => {
                 let id = self.id.as_deref().unwrap_or_default();
@@ -691,6 +707,24 @@ impl Work {
                     Lookup::Unknown(_) => ("unknown", Json::Null),
                 };
                 Ok(json!({"state": state, "receipt": receipt}))
+            }
+        }
+    }
+
+    /// The ID of a write, or `None` for a dry run.
+    fn request_id(&self) -> Result<Option<&str>, Fault> {
+        let dry_run = match self.fields.get("dry_run") {
+            None | Some(Json::Bool(false)) => false,
+            Some(Json::Bool(true)) => true,
+            Some(_) => return Err(Fault::invalid("`dry_run` is true or false")),
+        };
+        match self.fields.get("request_id") {
+            Some(Json::String(id)) => Ok((!dry_run).then_some(id)),
+            Some(_) => Err(Fault::invalid("`request_id` is a text")),
+            None if dry_run => Ok(None),
+            None => {
+                let message = "`request_id` is required, so that the write can be sent again";
+                Err(Fault::invalid(message))
             }
         }
     }

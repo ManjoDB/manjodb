@@ -111,8 +111,8 @@ struct Request {
 
 /// Property names, by node type and by relationship type.
 #[derive(Default)]
-struct Show {
-    nodes: BTreeMap<CatalogId, Vec<String>>,
+pub(crate) struct Show {
+    pub nodes: BTreeMap<CatalogId, Vec<String>>,
     edges: BTreeMap<CatalogId, Vec<String>>,
 }
 
@@ -669,7 +669,7 @@ impl Database {
         Ok(())
     }
 
-    fn show(&self, json: Option<&Json>) -> Result<Show> {
+    pub(crate) fn show(&self, json: Option<&Json>) -> Result<Show> {
         let mut show = Show::default();
         let Some(json) = json else {
             return Ok(show);

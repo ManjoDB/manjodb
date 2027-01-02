@@ -82,6 +82,25 @@ fn a_server_answers_as_the_engine_does() {
             };
             let mql = step["mql"].as_str().unwrap_or_default();
             let (own, asked) = match kind {
+                "write" | "cut" if step["lists"].is_object() => {
+                    let id = id();
+                    let mut body = step["lists"].clone();
+                    body["request_id"] = json!(id);
+                    let own = db.sync(&id, &step["lists"]);
+                    (
+                        own.map(|receipt| receipt.to_json()),
+                        place.post("/v1/sync", &body),
+                    )
+                }
+                "dry" if step["lists"].is_object() => {
+                    let mut body = step["lists"].clone();
+                    body["dry_run"] = json!(true);
+                    let own = db.dry_run_sync(&step["lists"]);
+                    (
+                        own.map(|receipt| receipt.to_json()),
+                        place.post("/v1/sync", &body),
+                    )
+                }
                 "write" | "cut" => {
                     let id = id();
                     let body = json!({"request_id": id, "mql": mql, "params": step["params"]});
@@ -101,6 +120,9 @@ fn a_server_answers_as_the_engine_does() {
                 }
                 "read" => {
                     let body = json!({"mql": mql, "params": step["params"]});
+                    if let Ok(counted) = db.count(mql, &parameters(step)) {
+                        assert_eq!(place.post("/v1/count", &body), (200, counted));
+                    }
                     let own = db.query(mql, &parameters(step));
                     (
                         own.map(|page| page.to_json()),
@@ -147,6 +169,10 @@ fn a_server_answers_as_the_engine_does() {
                     error.code.name().to_owned()
                 }
             };
+            let kind = match step["lists"].is_object() {
+                true => "sync",
+                false => kind,
+            };
             *tally.entry(format!("{kind} {name}")).or_default() += 1;
         }
         place.stop();
@@ -157,6 +183,7 @@ fn a_server_answers_as_the_engine_does() {
     let times = |name: &str| tally.get(name).copied().unwrap_or(0);
     for (name, least) in [
         ("write done", 200),
+        ("sync done", 30),
         ("read done", 200),
         ("path done", 80),
         ("find done", 20),

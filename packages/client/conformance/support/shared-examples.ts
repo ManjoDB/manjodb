@@ -102,5 +102,35 @@ export const shortestPathExampleSchema = z
 export const findNodesExampleSchema = z.strictObject({
   text: z.string(),
   in: shownPropertiesSchema.optional(),
+  show: shownPropertiesSchema.optional(),
   limit: z.int().optional(),
 });
+
+const propertyRowSchema = z.record(z.string(), parameterSchema.nullable());
+const edgeEndSchema = z.strictObject({ type: z.string(), key: z.string() });
+
+const nodeListSchema = z.strictObject({ key: z.string(), rows: z.array(propertyRowSchema) });
+
+const edgeListSchema = z.strictObject({
+  from: edgeEndSchema,
+  to: edgeEndSchema,
+  rows: z.array(
+    z.strictObject({
+      from: parameterSchema,
+      to: parameterSchema,
+      properties: propertyRowSchema.optional(),
+    }),
+  ),
+});
+
+export const syncExampleSchema = z
+  .strictObject({
+    nodes: z.record(z.string(), nodeListSchema).optional(),
+    edges: z.record(z.string(), edgeListSchema).optional(),
+    remove_others: z.boolean().optional(),
+  })
+  .transform((example) => ({
+    nodes: example.nodes,
+    edges: example.edges,
+    removeOthers: example.remove_others,
+  }));

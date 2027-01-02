@@ -13,7 +13,8 @@ use serde_json::{Map, Value as Json, json};
 use crate::bounds::{Going, Within, cancelled};
 use crate::database::Database;
 use crate::error::{Error, Result};
-use crate::path_request::{invalid, list, number, object, unknown};
+use crate::path_request::{Parser, invalid, list, number, object, unknown};
+use crate::paths::shown as shown_of;
 use crate::snapshot::declared;
 
 const TEXT_BYTES: usize = 256;
@@ -124,7 +125,7 @@ impl Within<'_> {
         let watch = self.watch(self.db.options.read_time);
         let snapshot = self.db.graph.read()?;
         let catalog = snapshot.catalog();
-        let fields = object(request, "the request", &["text", "in", "limit"])?;
+        let fields = object(request, "the request", &["text", "in", "limit", "show"])?;
         let text = fields
             .get("text")
             .and_then(Json::as_str)
@@ -139,6 +140,13 @@ impl Within<'_> {
             .get("in")
             .map(|json| places(json, catalog))
             .transpose()?;
+        // As for the nodes of a path.
+        let parser = Parser {
+            snapshot: &snapshot,
+        };
+        let show = fields.get("show");
+        let show = show.map(|types| parser.show(Some(&json!({"nodes": types}))));
+        let show = show.transpose()?.map(|(nodes, _)| nodes);
         let mut wanted = Wanted {
             text,
             counts: words.iter().map(|word| (word.clone(), 0)).collect(),
@@ -197,14 +205,18 @@ impl Within<'_> {
                         let value = record.properties.get(&PropertyKey::Declared(property.id))?;
                         Some((name.clone(), value_to_json(value)))
                     });
-            json!({
+            let mut found = json!({
                 "node": candidate.order.2.to_string(),
                 "type": catalog.node_type_name(record.type_id),
                 "match": candidate.order.0.name(),
                 "property": candidate.property,
                 "text": candidate.line.chars().take(SHOWN).collect::<String>(),
                 "keys": keys.collect::<Map<_, _>>(),
-            })
+            });
+            if let Some(show) = &show {
+                found["properties"] = shown_of(catalog, show, record.type_id, &record.properties);
+            }
+            found
         });
         let shown: Vec<Json> = shown.collect();
         let number = |n: u64| value_to_json(&Value::Int(i64::try_from(n).unwrap_or(i64::MAX)));

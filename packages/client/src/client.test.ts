@@ -67,7 +67,11 @@ test('pages reports a query that cannot be continued', async () => {
 
 test('a wrong value is named, and nothing is sent', async () => {
   using server = await FakeServer.start(answerWithReceipt());
-  const query = mql`find t: T where t.big = ${2 ** 60} show t.a`;
+  const query = mql`
+    find t: T
+    where t.big = ${2 ** 60}
+    show t.a
+  `;
 
   await assert.rejects(server.createClient().query(query), InvalidValueError);
   await assert.rejects(server.createClient().write(query), /`value1`/);

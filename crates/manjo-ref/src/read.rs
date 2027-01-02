@@ -57,6 +57,51 @@ impl Database {
         };
         query.run(self, source, plan, limits)
     }
+
+    /// How many rows all pages of a read document have together (RFC-0013 §3).
+    ///
+    /// # Errors
+    ///
+    /// As for [`Self::read`], and `unsupported_capability` for a cursor.
+    pub fn count(
+        &self,
+        source: &str,
+        params: &BTreeMap<String, Option<Value>>,
+        limits: Limits,
+    ) -> Result<u64, Diagnostic> {
+        let bound = compile(source, &self.catalog)?;
+        let arguments = bound.arguments(params)?;
+        let Statement::Read(plan) = &bound.statement else {
+            let message = "a write document is not a read";
+            return Err(error(Code::UnsupportedCapability, Span::default(), message));
+        };
+        if let Some(index) = plan.after {
+            let message = "a count takes no cursor";
+            let span = bound.parameters[index].span;
+            return Err(error(Code::UnsupportedCapability, span, message));
+        }
+        let query = Query {
+            data: &self.data,
+            variables: &bound.variables,
+            parameters: &bound.parameters,
+            arguments: &arguments,
+        };
+        let limits = Limits {
+            examined_edges: limits.counted_edges,
+            ..limits
+        };
+        let (records, _) = query.records(plan, limits)?;
+        let mut rows: Vec<Vec<Option<Constant>>> = Vec::new();
+        for record in &records {
+            let columns = plan.columns.iter();
+            let row = columns.map(|column| query.value(record, &column.property));
+            let row: Vec<Option<Constant>> = row.collect();
+            if !plan.distinct || !rows.iter().any(|kept| same_row(kept, &row)) {
+                rows.push(row);
+            }
+        }
+        Ok(rows.len() as u64)
+    }
 }
 
 /// The data and the document that records are read with.
