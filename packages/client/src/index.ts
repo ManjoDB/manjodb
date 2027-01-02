@@ -1,5 +1,5 @@
-/** The client for ManjoDB (RFC-0012). Use it on the server side: a web page must not have a token. */
-export { Client, connect, newRequestId, type ConnectOptions } from './client.ts';
-export { ManjoError, type CommitOutcome, type Span } from './errors.ts';
+export { Client, connect, type ClientOptions } from './client.ts';
+export * from './errors.ts';
+export { createRequestId } from './request-id.ts';
 export type * from './types.ts';
-export { float, Float, type EdgeId, type NodeId, type Parameter, type Parameters, type Value } from './values.ts';
+export { float, Float, type Parameter, type Parameters, type Row, type Value } from './values.ts';

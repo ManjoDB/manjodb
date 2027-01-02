@@ -7,28 +7,50 @@ The TypeScript client for a ManjoDB server ([RFC-0012](../../rfcs/0012-server.md
 ```ts
 import { connect, ManjoError } from '@manjodb/client';
 
-const db = await connect({ token: process.env.MANJO_TOKEN! }); // http://127.0.0.1:7421
+const database = await connect({ token: process.env.MANJO_TOKEN! });
 
-const { rows } = await db.query<{ s_name: string }>(
-  'find s: Service\nwhere s.tier = $tier\nshow s.name', { tier: 1 });
+const services = await database.query(
+  'find s: Service\nwhere s.tier = $tier\nshow s.name',
+  { tier: 1 },
+);
+console.log(services.rows); // [{ s_name: 'Billing' }]
 
-const users = await db.reach({
+const dependents = await database.reach({
   start: { type: 'Service', key: 'key', value: 'billing' },
   steps: [{ direction: 'in', types: ['DEPENDS_ON'] }],
-  maxDepth: 32, nearest: 20, show: { nodes: { Service: ['name'] } },
+  maxDepth: 32,
+  nearest: 20,
 });
+console.log(dependents.total);
 
 try {
-  await db.write('write\n  add s: Service\n  set s.key = $key, s.name = $name\nend', { key: 'mail', name: 'Mail' });
+  await database.write(
+    'write\n  add s: Service\n  set s.key = $key, s.name = $name\nend',
+    { key: 'mail', name: 'Mail' },
+  );
 } catch (error) {
-  if (error instanceof ManjoError && error.reason === 'unique_violation') { /* it is there already */ }
-  else throw error;
+  if (error instanceof ManjoError && error.reason === 'unique_violation') {
+    console.log('this service exists already');
+  } else {
+    throw error;
+  }
 }
 ```
 
-- **Use it on the server side of an application.** A web page must not have a token, and the server refuses requests of web pages.
-- **A write happens at most once.** The client gives it an ID, and sends it again with the same ID if the connection breaks or the server is busy, until `timeoutMs` is over. If an error then has `commitOutcome: 'unknown'`, `lookup(error.requestId)` says what became of it.
-- **Numbers keep their value.** An Int that a `number` cannot hold exactly comes as a `bigint`. `float(1)` sends 1.0, and `1` sends an Int. What would lose digits is an error.
-- **`pages()`** goes through all rows of a query, also when a limit ends a page early.
+- **Use it on your server.** A web page must not have a token, and ManjoDB refuses requests of web pages.
+- **A write happens at most once.** The client gives it an ID. If the connection breaks or the server is busy, it sends the same write again with the same ID, until `timeoutMs` is over. If an error has `commitOutcome: 'unknown'`, `lookup(error.requestId)` says what became of the write.
+- **Numbers keep their value.** An Int that is too large for a `number` arrives as a `bigint`. `1` is sent as an Int, and `float(1)` as 1.0.
+- **`pages()`** goes through all rows of a query.
 
-`src` has tests against small fake servers. [`conformance`](conformance) runs the cases of [`spec`](../../spec) and the scenarios of plan §14.3 on a real one, also through a program in between that loses, repeats, cuts, and delays messages. Build it first with `cargo build -p manjo`.
+## Where to find what
+
+| File | What it does |
+| --- | --- |
+| [`client.ts`](src/client.ts) | Everything that a program can call |
+| [`request-sender.ts`](src/request-sender.ts) | Sends a request, and tries again if that can help |
+| [`values.ts`](src/values.ts) | Turns values into the form of the protocol, and back |
+| [`request-bodies.ts`](src/request-bodies.ts), [`responses.ts`](src/responses.ts) | The same for whole requests and answers |
+| [`errors.ts`](src/errors.ts), [`types.ts`](src/types.ts) | What can go wrong, and what everything looks like |
+| [`conformance/`](conformance) | Tests with a real server, also over a connection that loses, repeats, cuts, and delays messages |
+
+Build the server before you run the tests: `cargo build -p manjo`. Run `pnpm format` after a change.

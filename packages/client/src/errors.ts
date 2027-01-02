@@ -1,65 +1,127 @@
-/** Whether a request that failed has changed anything. */
+/** Whether a request that failed has changed the database. */
 export type CommitOutcome = 'not_applicable' | 'not_committed' | 'unknown';
 
-/** Where in a document something is wrong. Lines and columns begin with 1. */
-export interface Span {
-  readonly start: { readonly line: number; readonly column: number; readonly offset: number };
-  readonly end: { readonly line: number; readonly column: number; readonly offset: number };
+/** One place in a query. Lines and columns start at 1. */
+export interface Position {
+  line: number;
+  column: number;
+  offset: number;
 }
 
-/** What the server said, or why it could not be asked. Act on `reason`; `message` is for people. */
-export class ManjoError extends Error {
-  override readonly name = 'ManjoError';
-  /** The stable name, such as `unique_violation`. `transient` is a connection that broke. */
-  readonly reason: string;
-  /** The stable code, such as `Q5001`. Empty for `transient`. */
-  readonly code: string;
-  /**
-   * `unknown` after a write means that nobody here knows whether it happened. Ask with
-   * `lookup(requestId)`, and do not write again with another ID before that.
-   */
-  readonly commitOutcome: CommitOutcome;
-  /** The ID of the write. */
-  readonly requestId: string | undefined;
-  /** The HTTP status, or 0 if there was no answer. */
-  readonly status: number;
-  readonly spans: readonly Span[];
-  /** Where a read goes on that found nothing so far. `pages` does that by itself. */
-  readonly cursor: string | undefined;
-  /** When the server wants to be asked again, in milliseconds. */
-  readonly retryAfterMs: number | undefined;
+/** The part of a query that is wrong. */
+export interface Span {
+  start: Position;
+  end: Position;
+}
 
-  constructor(message: string, more: Partial<Omit<ManjoError, 'name' | 'message' | 'stack'>> & { reason: string; cause?: unknown }) {
-    super(message, more.cause === undefined ? undefined : { cause: more.cause });
-    this.reason = more.reason;
-    this.code = more.code ?? '';
-    this.commitOutcome = more.commitOutcome ?? 'not_applicable';
-    this.requestId = more.requestId;
-    this.status = more.status ?? 0;
-    this.spans = more.spans ?? [];
-    this.cursor = more.cursor;
-    this.retryAfterMs = more.retryAfterMs;
+/** Everything that is known about a request that failed. */
+export interface ManjoErrorDetails {
+  reason: string;
+  message: string;
+  code?: string;
+  status?: number;
+  commitOutcome?: CommitOutcome;
+  requestId?: string;
+  spans?: Span[];
+  cursor?: string;
+  retryAfterMs?: number;
+  cause?: unknown;
+}
+
+/** A request failed. Programs should look at `reason`, because `message` is for people and can change. */
+export class ManjoError extends Error {
+  /** The stable name of the error, such as `unique_violation`. A lost connection is `transient`. */
+  readonly reason: string;
+  /** The stable code of the error, such as `Q5008`. It is empty if the server did not answer. */
+  readonly code: string;
+  /** The HTTP status, or 0 if the server did not answer. */
+  readonly status: number;
+  /** `unknown` means: ask with `lookup(requestId)` before you write the same thing again. */
+  commitOutcome: CommitOutcome;
+  readonly requestId?: string;
+  readonly spans: Span[];
+  /** Where a query continues that has found nothing so far. */
+  readonly cursor?: string;
+  readonly retryAfterMs?: number;
+
+  constructor(details: ManjoErrorDetails) {
+    super(details.message, { cause: details.cause });
+    this.name = new.target.name;
+    this.reason = details.reason;
+    this.code = details.code ?? '';
+    this.status = details.status ?? 0;
+    this.commitOutcome = details.commitOutcome ?? 'not_applicable';
+    this.requestId = details.requestId;
+    this.spans = details.spans ?? [];
+    this.cursor = details.cursor;
+    this.retryAfterMs = details.retryAfterMs;
   }
 }
 
-/** The body of RFC-0005 §4. */
-interface ErrorBody {
-  error?: {
-    code?: string; name?: string; message?: string; commit_outcome?: CommitOutcome;
-    request_id?: string | null; spans?: Span[]; details?: { cursor?: string; retry_after_ms?: number };
-  };
-}
-
-export function errorOf(status: number, body: unknown, requestId: string | undefined): ManjoError {
-  const error = (body as ErrorBody | null)?.error;
-  if (!error?.name) {
-    return new ManjoError(`this is no answer of ManjoDB (status ${status})`, {
-      reason: 'invalid_answer', status, requestId, commitOutcome: requestId ? 'unknown' : 'not_applicable',
+/** The connection broke before an answer arrived, so nobody knows whether a write has happened. */
+export class ConnectionLostError extends ManjoError {
+  constructor(requestId: string | undefined, cause: unknown) {
+    super({
+      reason: 'transient',
+      message: 'the connection broke before there was an answer',
+      commitOutcome: requestId ? 'unknown' : 'not_applicable',
+      requestId,
+      cause,
     });
   }
-  return new ManjoError(error.message ?? error.name, {
-    reason: error.name, code: error.code, status, commitOutcome: error.commit_outcome,
-    requestId: error.request_id ?? requestId, spans: error.spans,
-    cursor: error.details?.cursor, retryAfterMs: error.details?.retry_after_ms,
-  });
+}
+
+/** Something answered, but it was not a ManjoDB server. */
+export class NotAManjoServerError extends ManjoError {
+  constructor(status: number, requestId: string | undefined) {
+    super({
+      reason: 'not_a_manjo_server',
+      message: `this is not an answer of ManjoDB (status ${status})`,
+      commitOutcome: requestId ? 'unknown' : 'not_applicable',
+      status,
+      requestId,
+    });
+  }
+}
+
+/** The server speaks a version of the protocol that this client does not know. */
+export class UnsupportedProtocolError extends ManjoError {
+  constructor(protocol: string) {
+    super({
+      reason: 'unsupported_protocol',
+      message: `the server speaks ${protocol}, and this client only speaks v1`,
+    });
+  }
+}
+
+/** A value cannot be sent or read without changing it. */
+export class InvalidValueError extends Error {
+  override readonly name = 'InvalidValueError';
+}
+
+/** The client was created without a token. */
+export class MissingTokenError extends Error {
+  override readonly name = 'MissingTokenError';
+
+  constructor() {
+    super('a token is needed: `manjo token create` makes one');
+  }
+}
+
+/** `pages` adds `after` itself, so the query must not have one already. */
+export class QueryHasCursorError extends Error {
+  override readonly name = 'QueryHasCursorError';
+
+  constructor() {
+    super('remove `after` from the query: `pages` continues by itself');
+  }
+}
+
+/** ManjoDB cannot continue a query with `show distinct`. */
+export class NoNextPageError extends Error {
+  override readonly name = 'NoNextPageError';
+
+  constructor() {
+    super('`show distinct` has no second page: use a larger `take`');
+  }
 }
