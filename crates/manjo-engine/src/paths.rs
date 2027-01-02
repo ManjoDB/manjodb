@@ -21,7 +21,7 @@ use manjo_mql::Code as Mql;
 use manjo_store_redb::Reader;
 use serde_json::{Map, Value as Json, json};
 
-use crate::bounds::{Going, Watch, Within, cancelled};
+use crate::bounds::{Going, Taken, Watch, Within, cancelled};
 use crate::database::{Database, Options};
 use crate::error::{Error, Result};
 use crate::path_request::{Hop, Parser, Request, Shown};
@@ -97,6 +97,7 @@ impl Within<'_> {
                 options,
                 most: self.edges(most),
                 watch,
+                memory: self.memory(),
                 arrivals: Vec::new(),
                 examined: 0,
                 complete: true,
@@ -199,12 +200,17 @@ struct Arrival {
     by: Option<(EdgeId, usize)>,
 }
 
+/// About what an arrival takes, in all the places that know of it. The lists double
+/// when they are full, so this is for the worst moment.
+const BYTES: usize = 160;
+
 struct Search<'s> {
     snapshot: &'s Snapshot<Reader>,
     options: &'s Options,
     /// How many edges it may look at.
     most: u64,
     watch: Watch,
+    memory: Taken,
     /// Each pair once, nearest first. An arrival looks at an edge at least once, so
     /// the budget for edges also bounds this list.
     arrivals: Vec<Arrival>,
@@ -338,6 +344,7 @@ impl Search<'_> {
             let (edge, neighbor) = end?;
             if self.examined.is_multiple_of(32) {
                 self.in_time()?;
+                self.memory.grow(self.arrivals.len() * BYTES)?;
             }
             self.examined += 1;
             if let Some(begin) = hop.conditions

@@ -1,7 +1,7 @@
 //! What one request may use, beside what every request may (RFC-0012 §5).
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use manjo_graph::Request;
@@ -29,6 +29,63 @@ impl Stop {
     }
 }
 
+/// Memory that several requests share (RFC-0012 §5). A search takes from it as it grows,
+/// and gives all of it back when it ends.
+#[derive(Clone, Debug)]
+pub struct Memory(Arc<AtomicUsize>);
+
+/// How much a search takes at a time.
+const PORTION: usize = 1 << 20;
+
+impl Memory {
+    /// This many bytes, to begin with.
+    pub fn new(bytes: usize) -> Self {
+        Self(Arc::new(AtomicUsize::new(bytes)))
+    }
+
+    /// How many bytes nobody has taken.
+    pub fn left(&self) -> usize {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+/// What one search has taken.
+#[derive(Debug)]
+pub(crate) struct Taken {
+    from: Option<Memory>,
+    bytes: usize,
+}
+
+impl Taken {
+    /// Makes sure that it has this much.
+    pub fn grow(&mut self, bytes: usize) -> Result {
+        let Some(memory) = &self.from else {
+            return Ok(());
+        };
+        while self.bytes < bytes {
+            let taken = memory
+                .0
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
+                    left.checked_sub(PORTION)
+                });
+            if taken.is_err() {
+                let message = "other searches use the memory that there is";
+                return Err(Error::new(Code::Overloaded, message));
+            }
+            self.bytes += PORTION;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Taken {
+    fn drop(&mut self) {
+        if let Some(memory) = &self.from {
+            memory.0.fetch_add(self.bytes, Ordering::Relaxed);
+        }
+    }
+}
+
 /// The bounds of one request. They can only be narrower than the
 /// [`Options`](crate::Options) of the database.
 #[derive(Clone, Debug, Default)]
@@ -39,6 +96,8 @@ pub struct Bounds {
     pub examined_edges: Option<u64>,
     /// Stops it from another thread.
     pub stop: Option<Stop>,
+    /// Where a search along paths takes its memory. `None` is without a limit.
+    pub memory: Option<Memory>,
     /// Who asks. A receipt belongs to whoever wrote, and the log names them. `None`
     /// is a program that uses the database itself, and is called `local`.
     pub principal: Option<String>,
@@ -84,6 +143,13 @@ impl<'d> Within<'d> {
         Watch {
             until: self.bounds.until.map_or(until, |own| own.min(until)),
             stop: self.bounds.stop.clone(),
+        }
+    }
+
+    pub(crate) fn memory(&self) -> Taken {
+        Taken {
+            from: self.bounds.memory.clone(),
+            bytes: 0,
         }
     }
 

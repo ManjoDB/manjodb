@@ -43,7 +43,7 @@ mod transaction;
 mod value;
 mod write;
 
-pub use bounds::{Bounds, Stop, Within};
+pub use bounds::{Bounds, Memory, Stop, Within};
 pub use database::{Clock, Database, Options, Parameters};
 pub use error::{Code, Error, Outcome, Result};
 pub use explain::{Counted, Explanation, Operator, Profile, Profiled};

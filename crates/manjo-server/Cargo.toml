@@ -10,7 +10,16 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+manjo-core.workspace = true
 manjo-engine.workspace = true
+manjo-mql.workspace = true
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+getrandom = "0.4.4"
+serde_json.workspace = true
+sha2.workspace = true
+tokio = { version = "1", features = ["net", "rt-multi-thread", "signal", "sync", "time"] }
 
 [package.metadata.nx]
 tags = ["seam:engine", "type:crate"]
+# The registry of errors and the capabilities are part of the contract.
+inputs = ["{workspaceRoot}/spec/**/*"]
