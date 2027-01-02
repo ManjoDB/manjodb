@@ -10,7 +10,7 @@ What [`research/agent-experiment.md`](../../research/agent-experiment.md) plans:
 | [`guides.mjs`](guides.mjs) | What the owner of the data tells the agent. The facts are the same for both |
 | [`postgres/`](postgres/) | The PostgreSQL side: tables, indexes, comments, `reach` and `shortest_path` in SQL, a login that only reads, and the tool server |
 | [`hand.mjs`](hand.mjs) | Every question answered by hand through the tools of both setups |
-| [`results/`](results/) | What the agents answered in step 2 and in the repeat, without their full transcripts |
+| [`results/`](results/) | What the agents answered in step 2, in the repeat, and to the impossible questions, without their full transcripts |
 | [`run.mjs`](run.mjs) | The runner. `step2 --go` **calls a model** and uses the limits of a subscription |
 
 ```sh

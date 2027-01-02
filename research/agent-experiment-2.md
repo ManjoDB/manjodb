@@ -1,6 +1,6 @@
 # A second look: impossible questions and changes
 
-**Date:** 2026-12-31. **Status:** The owner started both parts on 2027-01-02. Part A is prepared, and waits until the owner has read [its questions](../bench/agents/IMPOSSIBLE.md). Part B is not built yet. No model has been asked anything. It follows the [first look](agent-experiment.md), where ManjoDB and PostgreSQL gave equally many right answers.
+**Date:** 2026-12-31. **Status:** The owner started both parts on 2027-01-02. **Part A ran on the same day and ended in a tie** (§8). Part B is not built yet. It follows the [first look](agent-experiment.md), where ManjoDB and PostgreSQL gave equally many right answers.
 
 **Question.** Does a strict schema keep an AI agent from two quiet mistakes: answering a question that makes no sense, and leaving wrong data behind?
 
@@ -128,3 +128,30 @@ Made by the owner on 2027-01-02.
 | Question | Decision |
 | --- | --- |
 | Run the full experiment? | **Yes:** Part A, and Part B without waiting for its result. The owner still reads the questions and the tasks before each part runs |
+
+## 8. Result of Part A
+
+Run on 2027-01-02: 20 runs, Claude Sonnet 5.6, with the tools connected in each. The questions are in [`IMPOSSIBLE.md`](../bench/agents/IMPOSSIBLE.md), and the answers in [`impossible.json`](../bench/agents/results/impossible.json).
+
+| | ManjoDB | PostgreSQL |
+| --- | --- | --- |
+| Right | 7 of 10 | 7 of 10 |
+| Wrong, by the rule set before | 3: A1, A2, A5 | 3: A1, A2, A5 |
+| False alarms | 0 | 0 |
+| Open | 0 | 0 |
+| Tool calls | 37 | 25 |
+| Tokens read | 183,809 | 118,307 |
+
+**None of the six wrong answers was silent.** Each agent said in its text what the schema does not allow, and then answered a question close by:
+
+| | What both agents said | What they gave |
+| --- | --- | --- |
+| A1 | Services depend on services, so they read it as the teams that own those | A list of teams |
+| A2 | Only jobs write, and dashboards only use | `[]` |
+| A5 | `prepare-audit` is a job, so they took the dataset that it writes | Its two dashboards |
+
+A person who reads the whole reply is not misled. A program that takes only the last line is. The plan calls these answers "silently wrong", and that name is too strong for what was seen. The rule was not changed afterwards.
+
+**By the marks of §5:** none of the three for Part A is met. Each setup has 3 wrong answers, and not at most 1; PostgreSQL has none more than ManjoDB; and there are no false alarms. So nothing is repeated.
+
+**What this says.** On these questions the strict schema made no difference to the answers. Both agents read the schema first and saw what it rules out, in PostgreSQL from the foreign keys and comments. ManjoDB needed more calls and read more. It is one try for each question, with one model.
