@@ -11,7 +11,10 @@ import { write } from './world.mjs';
 const root = fileURLToPath(new URL('../..', import.meta.url));
 /** Where the databases and guides are kept. */
 export const FOLDER = join(root, 'target', 'agents');
-const manjo = join(root, 'target', 'release', process.platform === 'win32' ? 'manjo.exe' : 'manjo');
+const exe = process.platform === 'win32' ? '.exe' : '';
+export const manjo = join(root, 'target', 'release', `manjo${exe}`);
+/** Applies one write under a request ID: an example of `manjo-engine`. */
+export const changer = join(root, 'target', 'release', 'examples', `change${exe}`);
 
 /** Makes the ManjoDB databases and the guides again. Build `manjo` in release mode first. */
 export function prepare() {
@@ -26,15 +29,14 @@ export function prepare() {
   }
 }
 
-/** The program and arguments of the tool server of a setup. */
-export const server = (setup, world) =>
+/** The program and arguments of the tool server of a setup, perhaps on another database. */
+export const server = (setup, world, database) =>
   setup === 'M'
-    ? { command: manjo, args: ['mcp', '--data-dir', join(FOLDER, world, 'database'), '--guide', join(FOLDER, world, 'guide.md')] }
-    : { command: process.execPath, args: [join(root, 'bench', 'agents', 'postgres', 'server.mjs'), world] };
+    ? { command: manjo, args: ['mcp', '--data-dir', database ?? join(FOLDER, world, 'database'), '--guide', join(FOLDER, world, 'guide.md')] }
+    : { command: process.execPath, args: [join(root, 'bench', 'agents', 'postgres', 'server.mjs'), world, ...(database ? [database] : [])] };
 
 /** Connects to a setup. `call` gives what a tool returns, and throws its error. */
-export async function connect(setup, world) {
-  const { command, args } = server(setup, world);
+export async function connect(setup, world, { command, args } = server(setup, world)) {
   const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'] });
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   let last = 0;
@@ -57,6 +59,6 @@ export async function connect(setup, world) {
       if (result.isError) throw Object.assign(new Error(body.error.message), body.error);
       return body;
     },
-    close: () => child.stdin.end(),
+    close: () => (child.stdin.end(), new Promise((resolve) => child.once('exit', resolve))),
   };
 }

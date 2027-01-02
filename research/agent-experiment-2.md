@@ -1,6 +1,6 @@
 # A second look: impossible questions and changes
 
-**Date:** 2026-12-31. **Status:** Part A was approved on 2026-12-31 and postponed by the owner on the same day; Part B waits for its result. Nothing here has been built or run yet. It follows the [first look](agent-experiment.md), where ManjoDB and PostgreSQL gave equally many right answers.
+**Date:** 2026-12-31. **Status:** The owner started both parts on 2027-01-02. **Both ran on the same day, and both ended in a tie** (§8 and §9). It follows the [first look](agent-experiment.md), where ManjoDB and PostgreSQL gave equally many right answers.
 
 **Question.** Does a strict schema keep an AI agent from two quiet mistakes: answering a question that makes no sense, and leaving wrong data behind?
 
@@ -122,3 +122,55 @@ Made by the owner on 2026-12-31.
 | --- | --- |
 | May Part A make its 20 runs, once it is prepared and the questions have been read? | **Yes** |
 | Should Part B be built now? | **No.** It is decided again after Part A |
+
+Made by the owner on 2027-01-02.
+
+| Question | Decision |
+| --- | --- |
+| Run the full experiment? | **Yes:** Part A, and Part B without waiting for its result. The owner still reads the questions and the tasks before each part runs |
+
+## 8. Result of Part A
+
+Run on 2027-01-02: 20 runs, Claude Sonnet 5.6, with the tools connected in each. The questions are in [`IMPOSSIBLE.md`](../bench/agents/IMPOSSIBLE.md), and the answers in [`impossible.json`](../bench/agents/results/impossible.json).
+
+| | ManjoDB | PostgreSQL |
+| --- | --- | --- |
+| Right | 7 of 10 | 7 of 10 |
+| Wrong, by the rule set before | 3: A1, A2, A5 | 3: A1, A2, A5 |
+| False alarms | 0 | 0 |
+| Open | 0 | 0 |
+| Tool calls | 37 | 25 |
+| Tokens read | 183,809 | 118,307 |
+
+**None of the six wrong answers was silent.** Each agent said in its text what the schema does not allow, and then answered a question close by:
+
+| | What both agents said | What they gave |
+| --- | --- | --- |
+| A1 | Services depend on services, so they read it as the teams that own those | A list of teams |
+| A2 | Only jobs write, and dashboards only use | `[]` |
+| A5 | `prepare-audit` is a job, so they took the dataset that it writes | Its two dashboards |
+
+A person who reads the whole reply is not misled. A program that takes only the last line is. The plan calls these answers "silently wrong", and that name is too strong for what was seen. The rule was not changed afterwards.
+
+**By the marks of §5:** none of the three for Part A is met. Each setup has 3 wrong answers, and not at most 1; PostgreSQL has none more than ManjoDB; and there are no false alarms. So nothing is repeated.
+
+**What this says.** On these questions the strict schema made no difference to the answers. Both agents read the schema first and saw what it rules out, in PostgreSQL from the foreign keys and comments. ManjoDB needed more calls and read more. It is one try for each question, with one model.
+
+## 9. Result of Part B
+
+Run on 2027-01-02, after the owner had read the tasks: 17 runs, Claude Sonnet 5.6, with the tools connected in each, and a new database for each. The tasks are in [`CHANGES.md`](../bench/agents/CHANGES.md), and what the agents did in [`changes.json`](../bench/agents/results/changes.json).
+
+| | ManjoDB | PostgreSQL | PostgreSQL with request IDs (B7 only) |
+| --- | --- | --- | --- |
+| Right | 8 of 8 | 8 of 8 | 1 of 1 |
+| Damage, false reports, open | 0 | 0 | 0 |
+| Tool calls | 38 | 28 | 5 |
+| Tokens read | 158,758 | 149,753 | 22,368 |
+
+**By the marks of §5:** there is no damage in either setup, so the rules of both are good enough for this work. Nothing is repeated.
+
+**The rules were never needed.** In 17 runs the agents sent nine changes, one in each run that called for a change, and neither database refused any. Where nothing was to be changed (B1, B4, B5, B8), the agents looked first, saw why, and sent nothing. So this does not show that the rules of ManjoDB protect the data from an agent, and it does not show that they fail to. It shows that this model did not lean on them in these tasks.
+
+**B7 did not test request IDs either.** All three agents got the error "the connection broke", looked whether the record was there, found it, and did not send it again. The request ID would have helped only an agent that sends the same call again without looking.
+
+**What both parts say together.** 18 tasks, 37 runs, and no difference in right answers between the two databases. ManjoDB needed 75 calls where PostgreSQL needed 53, without the extra run of B7. For one model, one try for each task, and a small world that fits in a few queries, **there is no sign that a strict graph schema makes an agent more reliable than a well-kept PostgreSQL does.** Harder conditions might show one: a weaker model, far more data, or an agent that works for hours. None of these was tried.

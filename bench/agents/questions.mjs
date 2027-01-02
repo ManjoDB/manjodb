@@ -60,15 +60,15 @@ function open(name) {
 }
 
 const CONSUMERS = [['DEPENDS_ON', 'in']];
-const NEEDS = [['DEPENDS_ON', 'out']];
+export const NEEDS = [['DEPENDS_ON', 'out']];
 const DOWNSTREAM = [['READS', 'in'], ['WRITES', 'out']];
 const UPSTREAM = [['WRITES', 'in'], ['READS', 'out']];
 
-const affected = (g, id, test) => [...g.reach(id, CONSUMERS, test).keys()];
-const owners = (g, id) => g.next(id, 'OWNS', 'in');
+export const affected = (g, id, test) => [...g.reach(id, CONSUMERS, test).keys()];
+export const owners = (g, id) => g.next(id, 'OWNS', 'in');
 /** The datasets that are downstream of some, and these too. */
 const datasetsAfter = (g, ids) => [...new Set(ids.flatMap((id) => [id, ...g.reach(id, DOWNSTREAM).keys()]))].filter((id) => g.get(id).type === 'Dataset');
-const dashboardsOf = (g, ids) => [...new Set(datasetsAfter(g, ids).flatMap((id) => g.next(id, 'USES', 'in')))];
+export const dashboardsOf = (g, ids) => [...new Set(datasetsAfter(g, ids).flatMap((id) => g.next(id, 'USES', 'in')))];
 const runsOf = (g, job) => g.next(job, 'EXECUTES', 'in').map((run) => g.get(run).properties);
 
 /** How many hops a chain of keys has if each follows the one before, or `null`. */
@@ -126,7 +126,7 @@ export const questions = [
   { id: 'L12', world: 'lineage', kind: 'none', text: 'Which dashboards may show wrong data, at any distance downstream, if the dataset `daily.vouchers` is wrong?', missing: 'daily.vouchers', answer: () => [] },
 ];
 
-const worlds = { services: open('services'), lineage: open('lineage') };
+export const worlds = { services: open('services'), lineage: open('lineage') };
 
 /** The farthest thing with a chain from (or to) `key`; the first by key among equals. */
 function farthest(name, key) {

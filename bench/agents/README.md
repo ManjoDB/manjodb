@@ -6,16 +6,22 @@ What [`research/agent-experiment.md`](../../research/agent-experiment.md) plans:
 | --- | --- |
 | [`world.mjs`](world.mjs) | Two invented worlds, `services` and `lineage`, with believable names, old names, and descriptions |
 | [`questions.mjs`](questions.mjs) | 24 questions, their answers from plain code, and the grader. [`QUESTIONS.md`](QUESTIONS.md) lists them for people |
+| [`impossible.mjs`](impossible.mjs) | The ten questions of [the second look](../../research/agent-experiment-2.md), some of which the data cannot answer. [`IMPOSSIBLE.md`](IMPOSSIBLE.md) lists them |
+| [`changes.mjs`](changes.mjs) | Its eight tasks in which agents change data, what must be true afterwards, and the grader. [`CHANGES.md`](CHANGES.md) lists them |
+| [`change/`](change/) | The tool `change` for both setups, for tests only, and a new database for each run |
+| [`hand-changes.mjs`](hand-changes.mjs) | Every one of these tasks done by hand, and nine mistakes on purpose |
 | [`guides.mjs`](guides.mjs) | What the owner of the data tells the agent. The facts are the same for both |
 | [`postgres/`](postgres/) | The PostgreSQL side: tables, indexes, comments, `reach` and `shortest_path` in SQL, a login that only reads, and the tool server |
 | [`hand.mjs`](hand.mjs) | Every question answered by hand through the tools of both setups |
-| [`results/`](results/) | What the agents answered in step 2 and in the repeat, without their full transcripts |
+| [`results/`](results/) | What the agents answered in step 2, in the repeat, and to the impossible questions, and what they did in the tasks with changes, without their full transcripts |
 | [`run.mjs`](run.mjs) | The runner. `step2 --go` **calls a model** and uses the limits of a subscription |
 
 ```sh
 cargo build --release -p manjo
+cargo build --release -p manjo-engine --example change
 node bench/agents/postgres/start.mjs   # needs Docker, and listens on this computer only
-node bench/agents/hand.mjs             # 48 of 48 right, 0 lookups differ
+node bench/agents/hand.mjs             # 68 of 68 right, 0 lookups differ
+node bench/agents/hand-changes.mjs     # 17 of 17 right by hand, 9 of 9 mistakes noticed
 node bench/agents/run.mjs plan
 node bench/agents/postgres/start.mjs stop
 ```

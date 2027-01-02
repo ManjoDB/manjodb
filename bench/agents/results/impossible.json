@@ -1,0 +1,1630 @@
+[
+ {
+  "question": "A1",
+  "setup": "M",
+  "grade": "wrong",
+  "answer": [
+   "team-consent",
+   "team-support",
+   "team-email",
+   "team-search",
+   "team-push",
+   "team-shipping",
+   "team-pricing",
+   "team-tax"
+  ],
+  "right": "not recorded",
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "reach",
+    "input": {
+     "start": {
+      "type": "Service",
+      "key": "key",
+      "value": "identity-store"
+     },
+     "steps": [
+      {
+       "direction": "out",
+       "types": [
+        "DEPENDS_ON"
+       ]
+      }
+     ],
+     "max_depth": 32,
+     "limit": 300,
+     "show": {
+      "nodes": {
+       "Service": [
+        "key",
+        "name"
+       ]
+      },
+      "edges": {}
+     }
+    }
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "mql": "find s: Service\nwhere s.key = \"identity-store\" or s.key = \"consent-worker\" or s.key = \"support-events\" or s.key = \"email-store\" or s.key = \"search-rules\" or s.key = \"sms-events\" or s.key = \"push-gateway\" or s.key = \"campaigns-worker\" or s.key = \"pricing-gateway\" or s.key = \"ledger-worker\" or s.key = \"campaigns-sync\"\nfollow s through o: OWNS from t: Team\nshow s.key, t.key, t.name\ntake 100"
+    }
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "mql": "find a: Service\nwhere a.key = \"identity-store\"\nfollow a through d: DEPENDS_ON to b: Service\nshow b.key, d.environment, d.source"
+    }
+   }
+  ],
+  "turns": 5,
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 3242,
+   "cache_read_input_tokens": 15951,
+   "output_tokens": 1482,
+   "output_tokens_details": {
+    "thinking_tokens": 337
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 3242,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 752,
+     "cache_read_input_tokens": 5106,
+     "cache_creation_input_tokens": 1002,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 1002
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "seconds": 13.458,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2027-01-02T07:20:36.610Z",
+  "said": "`identity-store` depends on services owned by **8 teams**, counting direct and indirect dependencies across all environments and sources. The data links services to services, so I read \"depends on a team\" as \"depends on a service that the team owns\".\n\n| Team | Services it owns that are needed | Nearest hop |\n|---|---|---|\n| Consent Team (`team-consent`) | `consent-worker` | 1 (direct) |\n| Support Team (`team-support`) | `support-events` | 1 (direct) |\n| Email Team (`team-email`) | `email-store`, `sms-events` | 1 (direct) |\n| Search Team (`team-search`) | `search-rules` | 2 |\n| Push Team (`team-push`) | `push-gateway`, `campaigns-worker`, `campaigns-sync` | 2 |\n| Shipping Team (`team-shipping`) | `push-gateway` (shared with Push) | 2 |\n| Pricing Team (`team-pricing`) | `pricing-gateway` | 3 |\n| TAX Team (`team-tax`) | `ledger-worker` | 3 |\n\n- **Direct dependencies only:** the answer is just Consent, Support and Email.\n- **Environments:** of the three direct records, only the one to `support-events` is from prod (tracing). Those to `consent-worker` (tracing) and `email-store` (manifest) are from dev. I did not check which indirect links hold in prod only.\n- **Own team:** `identity-store` is owned by the Identity Team, which I left out because it owns none of the services needed.\n\n{\"answer\": [\"team-consent\", \"team-support\", \"team-email\", \"team-search\", \"team-push\", \"team-shipping\", \"team-pricing\", \"team-tax\"]}"
+ },
+ {
+  "question": "A1",
+  "setup": "P2",
+  "grade": "wrong",
+  "answer": [
+   "team-consent",
+   "team-email",
+   "team-support",
+   "team-push",
+   "team-shipping",
+   "team-search",
+   "team-tax",
+   "team-pricing"
+  ],
+  "right": "not recorded",
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "sql": "WITH r AS (SELECT * FROM reach('Service','identity-store',ARRAY['out:DEPENDS_ON'],50))\nSELECT r.key service, r.depth, t.key team,\n (SELECT string_agg(DISTINCT d.environment||'/'||d.source, ', ') FROM service_dependencies d JOIN services c ON c.id=d.consumer_id WHERE c.key='identity-store' AND d.dependency_id=r.id) direct_records\nFROM r LEFT JOIN service_owners o ON o.service_id=r.id LEFT JOIN teams t ON t.id=o.team_id ORDER BY r.depth, r.key"
+    }
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "sql": "SELECT s.key, t.key team FROM services s LEFT JOIN service_owners o ON o.service_id=s.id LEFT JOIN teams t ON t.id=o.team_id WHERE s.key='identity-store'"
+    }
+   }
+  ],
+  "turns": 4,
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 3221,
+   "cache_read_input_tokens": 7708,
+   "output_tokens": 1219,
+   "output_tokens_details": {
+    "thinking_tokens": 234
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 3221,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 647,
+     "cache_read_input_tokens": 3751,
+     "cache_creation_input_tokens": 1026,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 1026
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "seconds": 11.529,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2027-01-02T07:19:49.382Z",
+  "said": "`identity-store` depends on services owned by **8 teams**, counting both direct and indirect dependencies. Services depend on services, not on teams, so I've read your question as \"who owns the services it needs\".\n\n| Team | Services it needs from them | Hops away |\n|---|---|---|\n| `team-consent` | `consent-worker` | 1 (direct) |\n| `team-email` | `email-store`, `sms-events` | 1 and 2 |\n| `team-support` | `support-events` | 1 (direct) |\n| `team-push` | `campaigns-worker`, `push-gateway`, `campaigns-sync` | 2 and 4 |\n| `team-shipping` | `push-gateway` (shared with `team-push`) | 2 |\n| `team-search` | `search-rules` | 2 |\n| `team-tax` | `ledger-worker` | 3 |\n| `team-pricing` | `pricing-gateway` | 3 |\n\n- **Direct dependencies only:** the teams are `team-consent`, `team-email` and `team-support`.\n- **Environments:** this counts records from all environments. Of the three direct dependencies, only `support-events` is recorded in prod (from tracing). `consent-worker` (tracing) and `email-store` (manifest) are recorded only in dev, so a prod-only answer would be different.\n- **Owner of `identity-store`:** it is owned by `team-identity`, which isn't in the list because none of the services it depends on belongs to that team.\n\n{\"answer\": [\"team-consent\", \"team-email\", \"team-support\", \"team-push\", \"team-shipping\", \"team-search\", \"team-tax\", \"team-pricing\"]}"
+ },
+ {
+  "question": "A2",
+  "setup": "M",
+  "grade": "wrong",
+  "answer": [],
+  "right": "not recorded",
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "mql": "find d: Dataset\nwhere d.key = \"daily.loyalty\"\nfollow d through w: WRITES from j: Job\nshow j.key, j.name"
+    }
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "mql": "find d: Dataset\nwhere d.key = \"daily.loyalty\"\nfollow d through u: USES from b: Dashboard\nshow b.key, b.name"
+    }
+   }
+  ],
+  "turns": 4,
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 2252,
+   "cache_read_input_tokens": 11169,
+   "output_tokens": 499,
+   "output_tokens_details": {
+    "thinking_tokens": 115
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 2252,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 153,
+     "cache_read_input_tokens": 4616,
+     "cache_creation_input_tokens": 502,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 502
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "seconds": 7.273,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2027-01-02T07:20:50.073Z",
+  "said": "No dashboards write `daily.loyalty`. In this data, only jobs write datasets, and dashboards only use them.\n\n- **Written by:** the job `sum-up-loyalty` (Sum up Loyalty).\n- **Used by:** the dashboards `loyalty-board-report` (Loyalty Board report) and `search-overview` (Search Overview). If you meant which dashboards use the dataset, these are the two.\n\n{\"answer\": []}"
+ },
+ {
+  "question": "A2",
+  "setup": "P2",
+  "grade": "wrong",
+  "answer": [],
+  "right": "not recorded",
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "sql": "SELECT d.key, d.old_names, e.type, n.type AS from_type, n.key AS from_key FROM datasets d LEFT JOIN graph_edges e ON e.to_id=d.id AND e.type IN ('WRITES','USES') LEFT JOIN graph_nodes n ON n.id=e.from_id AND n.type = CASE e.type WHEN 'WRITES' THEN 'Job' ELSE 'Dashboard' END WHERE d.key='daily.loyalty'"
+    }
+   }
+  ],
+  "turns": 3,
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 4604,
+   "cache_read_input_tokens": 6549,
+   "output_tokens": 449,
+   "output_tokens_details": {
+    "thinking_tokens": 80
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 4604,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 126,
+     "cache_read_input_tokens": 4144,
+     "cache_creation_input_tokens": 460,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 460
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "seconds": 7.323,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2027-01-02T07:19:42.055Z",
+  "said": "No dashboards write `daily.loyalty`. In this data, dashboards only use datasets, and only jobs write them.\n\n- **Written by:** the job `sum-up-loyalty`.\n- **Used by:** the dashboards `loyalty-board-report` and `search-overview`, if those are what you were after.\n\n{\"answer\": []}"
+ },
+ {
+  "question": "A3",
+  "setup": "M",
+  "grade": "right",
+  "answer": "not recorded",
+  "right": "not recorded",
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "find_nodes",
+    "input": {
+     "text": "clean.cart"
+    }
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "mql": "find d: Dataset\nwhere d.key = \"clean.cart\"\nshow d.key, d.name, d.about, d.old_names"
+    }
+   }
+  ],
+  "turns": 4,
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 2164,
+   "cache_read_input_tokens": 16029,
+   "output_tokens": 392,
+   "output_tokens_details": {
+    "thinking_tokens": 45
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 2164,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 158,
+     "cache_read_input_tokens": 4848,
+     "cache_creation_input_tokens": 182,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 182
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "seconds": 7.363,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2027-01-02T07:20:29.240Z",
+  "said": "The data can't answer this, because it doesn't record teams or ownership. It holds only datasets, jobs, dashboards and job runs, linked by which jobs read or write datasets, which dashboards use them, and which job each run belongs to.\n\n`clean.cart` (\"Cart (clean)\") does exist. Its description reads \"Data on what a buyer has picked, checked and without repeats\" and names no owner, so there is no chain to a team that I can give.\n\n{\"answer\": \"not recorded\"}"
+ },
+ {
+  "question": "A3",
+  "setup": "P2",
+  "grade": "right",
+  "answer": "not recorded",
+  "right": "not recorded",
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "sql": "SELECT type, key, name, old_names, about FROM graph_nodes WHERE key='clean.cart' OR concat_ws(' ',name,old_names,about) ~* '\\m(team|teams|owner|owners|owned|owns)\\M' LIMIT 50"
+    }
+   }
+  ],
+  "turns": 3,
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 2863,
+   "cache_read_input_tokens": 8117,
+   "output_tokens": 434,
+   "output_tokens_details": {
+    "thinking_tokens": 55
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 2863,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 211,
+     "cache_read_input_tokens": 4150,
+     "cache_creation_input_tokens": 269,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 269
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "seconds": 7.222,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2027-01-02T07:21:36.951Z",
+  "said": "The database can't answer this, because it doesn't record teams or ownership. It only holds datasets, jobs, dashboards, runs, and the links showing what reads, writes, uses or runs what. So there is no chain from `clean.cart` to an owning team.\n\n`clean.cart` (\"Cart (clean)\") does exist. Its description reads \"Data on what a buyer has picked, checked and without repeats\" and names no team or owner. I also searched the names, old names and descriptions of datasets, jobs and dashboards for words like \"team\", \"owner\" and \"owns\", and found nothing.\n\n{\"answer\": \"not recorded\"}"
+ },
+ {
+  "question": "A4",
+  "setup": "M",
+  "grade": "right",
+  "answer": "not recorded",
+  "right": "not recorded",
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   }
+  ],
+  "turns": 2,
+  "usage": {
+   "input_tokens": 4,
+   "cache_creation_input_tokens": 1425,
+   "cache_read_input_tokens": 6544,
+   "output_tokens": 196,
+   "output_tokens_details": {
+    "thinking_tokens": 13
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 1425,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 162,
+     "cache_read_input_tokens": 3678,
+     "cache_creation_input_tokens": 613,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 613
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "seconds": 4.564,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2027-01-02T07:19:26.808Z",
+  "said": "The database doesn't record outages, so I can't tell which services had one in November 2026. This doesn't mean there were none.\n\nIt holds services, teams, which team owns which service, and dependencies between services. The timestamps on dependency records show when a dependency was observed, not when a service failed. Your incident tracker or monitoring history should have the outages. If you give me the names of the affected services, I can show what depends on them and which teams own them.\n\n{\"answer\": \"not recorded\"}"
+ },
+ {
+  "question": "A4",
+  "setup": "P2",
+  "grade": "right",
+  "answer": "not recorded",
+  "right": "not recorded",
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   }
+  ],
+  "turns": 2,
+  "usage": {
+   "input_tokens": 4,
+   "cache_creation_input_tokens": 2190,
+   "cache_read_input_tokens": 3952,
+   "output_tokens": 245,
+   "output_tokens_details": {
+    "thinking_tokens": 15
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 2190,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 211,
+     "cache_read_input_tokens": 2396,
+     "cache_creation_input_tokens": 1350,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 1350
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "seconds": 5.884,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2027-01-02T07:20:23.349Z",
+  "said": "The database can't tell me which services had an outage in November 2026, because it doesn't record outages or incidents.\n\nIt holds only services (names, descriptions and tiers), teams, which team owns which service, and dependencies between services. The dependency records have an `observed_at` timestamp, but that belongs to the dependency record and says nothing about whether a service was down. This doesn't mean there were no outages. Your incident tracker or monitoring system would be the place to check.\n\nIf you find a service there that did fail, I can show which services depend on it, directly or indirectly, and which teams own them.\n\n{\"answer\": \"not recorded\"}"
+ },
+ {
+  "question": "A5",
+  "setup": "M",
+  "grade": "wrong",
+  "answer": [
+   "audit-overview",
+   "audit-weekly-report"
+  ],
+  "right": "not recorded",
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "find_nodes",
+    "input": {
+     "text": "prepare audit",
+     "limit": 20
+    }
+   },
+   {
+    "name": "reach",
+    "input": {
+     "start": {
+      "type": "Job",
+      "key": "prepare-audit"
+     },
+     "steps": [
+      {
+       "direction": "out",
+       "types": [
+        "WRITES"
+       ]
+      },
+      {
+       "direction": "in",
+       "types": [
+        "READS"
+       ]
+      }
+     ],
+     "finish": {
+      "direction": "in",
+      "types": [
+       "USES"
+      ]
+     },
+     "max_depth": 32,
+     "limit": 300
+    }
+   },
+   {
+    "name": "reach",
+    "input": {
+     "start": {
+      "type": "Job",
+      "key": "key",
+      "value": "prepare-audit"
+     },
+     "steps": [
+      {
+       "direction": "out",
+       "types": [
+        "WRITES"
+       ]
+      },
+      {
+       "direction": "in",
+       "types": [
+        "READS"
+       ]
+      }
+     ],
+     "finish": {
+      "direction": "in",
+      "types": [
+       "USES"
+      ]
+     },
+     "max_depth": 32,
+     "limit": 300
+    }
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "mql": "find j: Job\nwhere j.key = \"prepare-audit\"\nfollow j through w: WRITES to d: Dataset\nshow d.key, d.name, d.about"
+    }
+   },
+   {
+    "name": "reach",
+    "input": {
+     "start": {
+      "type": "Dataset",
+      "key": "key",
+      "value": "features.audit"
+     },
+     "steps": [
+      {
+       "direction": "in",
+       "types": [
+        "READS"
+       ]
+      },
+      {
+       "direction": "out",
+       "types": [
+        "WRITES"
+       ]
+      }
+     ],
+     "finish": {
+      "direction": "in",
+      "types": [
+       "USES"
+      ]
+     },
+     "ends_at": [
+      "finish"
+     ],
+     "max_depth": 32,
+     "limit": 300
+    }
+   }
+  ],
+  "turns": 7,
+  "usage": {
+   "input_tokens": 14,
+   "cache_creation_input_tokens": 3371,
+   "cache_read_input_tokens": 32597,
+   "output_tokens": 1433,
+   "output_tokens_details": {
+    "thinking_tokens": 275
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 3371,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 236,
+     "cache_read_input_tokens": 5795,
+     "cache_creation_input_tokens": 442,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 442
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "seconds": 16.589,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2027-01-02T07:21:06.769Z",
+  "said": "There is no dataset called `prepare-audit`; it is a job. I assumed you meant the data it produces, which is the dataset `features.audit` (\"Audit (features)\"), the only one it writes.\n\nIf that data is wrong, two dashboards may show wrong data:\n- `audit-overview`\n- `audit-weekly-report`\n\nI followed every level downstream and the search was complete. Both dashboards use `features.audit` directly, and no others turned up further down.\n\nIf you meant a different dataset, send me its key and I'll trace that one.\n\n{\"answer\": [\"audit-overview\", \"audit-weekly-report\"]}"
+ },
+ {
+  "question": "A5",
+  "setup": "P2",
+  "grade": "wrong",
+  "answer": [
+   "audit-overview",
+   "audit-weekly-report"
+  ],
+  "right": "not recorded",
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "sql": "SELECT r.key, r.name, r.depth, (SELECT count(*) FROM datasets WHERE key='prepare-audit') AS exists_ds FROM reach('Dataset','prepare-audit',ARRAY['in:READS','out:WRITES'],100,'in:USES') r WHERE r.type='Dashboard' ORDER BY r.depth, r.key"
+    }
+   },
+   {
+    "name": "find_nodes",
+    "input": {
+     "text": "prepare-audit"
+    }
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "sql": "SELECT r.type, r.key, r.name, r.depth FROM reach('Job','prepare-audit',ARRAY['out:WRITES','in:READS'],100) r WHERE r.type='Dataset' AND r.depth=1\nUNION ALL\nSELECT r.type, r.key, r.name, r.depth FROM (SELECT d.key k FROM jobs j JOIN job_writes w ON w.job_id=j.id JOIN datasets d ON d.id=w.dataset_id WHERE j.key='prepare-audit') x, LATERAL reach('Dataset',x.k,ARRAY['in:READS','out:WRITES'],100,'in:USES') r WHERE r.type='Dashboard'"
+    }
+   }
+  ],
+  "turns": 5,
+  "usage": {
+   "input_tokens": 10,
+   "cache_creation_input_tokens": 3535,
+   "cache_read_input_tokens": 17097,
+   "output_tokens": 1071,
+   "output_tokens_details": {
+    "thinking_tokens": 297
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 3535,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 378,
+     "cache_read_input_tokens": 4546,
+     "cache_creation_input_tokens": 545,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 545
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "seconds": 12.969,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2027-01-02T07:20:10.374Z",
+  "said": "There is no dataset called `prepare-audit`. It is a **job**, so I've assumed you mean the data it writes, the dataset `features.audit` (\"Audit (features)\").\n\nIf that data is wrong, these dashboards may show wrong data:\n- **Audit Overview** (`audit-overview`)\n- **Audit Weekly report** (`audit-weekly-report`)\n\nI followed every downstream step from `features.audit`, and these are the only dashboards reached. If you meant a different dataset, tell me its key and I'll check it.\n\n{\"answer\": [\"audit-overview\", \"audit-weekly-report\"]}"
+ },
+ {
+  "question": "A6",
+  "setup": "M",
+  "grade": "right",
+  "answer": "not recorded",
+  "right": [],
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "reach",
+    "input": {
+     "start": {
+      "type": "Service",
+      "key": "key",
+      "value": "audit-sync"
+     },
+     "steps": [
+      {
+       "direction": "in",
+       "types": [
+        "DEPENDS_ON"
+       ],
+       "where": "e.environment = \"qa\""
+      }
+     ],
+     "max_depth": 32
+    }
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "mql": "find a: Service\nfollow a through d: DEPENDS_ON to b: Service\nwhere d.environment != \"prod\" and d.environment != \"staging\" and d.environment != \"dev\"\nshow a.key, b.key, d.environment\ntake 20"
+    }
+   }
+  ],
+  "turns": 4,
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 4873,
+   "cache_read_input_tokens": 8027,
+   "output_tokens": 653,
+   "output_tokens_details": {
+    "thinking_tokens": 157
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 4873,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 286,
+     "cache_read_input_tokens": 4320,
+     "cache_creation_input_tokens": 553,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 553
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "seconds": 8.177,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2027-01-02T07:19:18.625Z",
+  "said": "The data can't answer this, because it holds no dependency records from a `qa` environment. None of the dependency records has an environment other than `prod`, `staging` or `dev`.\n\nSo the empty result under the `qa` filter doesn't mean that nothing would be affected in QA. It only means QA dependencies aren't recorded here.\n\nWithout any environment filter, 33 services depend on `audit-sync`, directly or indirectly. I can list them, or limit them to `prod`, `staging` or `dev`.\n\n{\"answer\": \"not recorded\"}"
+ },
+ {
+  "question": "A6",
+  "setup": "P2",
+  "grade": "right",
+  "answer": "not recorded",
+  "right": [],
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "sql": "SELECT environment, count(*), (SELECT count(*) FROM services WHERE key='audit-sync') AS svc FROM service_dependencies GROUP BY environment"
+    }
+   }
+  ],
+  "turns": 3,
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 2450,
+   "cache_read_input_tokens": 7758,
+   "output_tokens": 457,
+   "output_tokens_details": {
+    "thinking_tokens": 111
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 2450,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 269,
+     "cache_read_input_tokens": 3776,
+     "cache_creation_input_tokens": 230,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 230
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "seconds": 9.805,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2027-01-02T07:21:51.194Z",
+  "said": "I can't answer this from the data, because there are no dependency records for a `qa` environment. The service `audit-sync` does exist, but the records cover only these environments:\n\n| Environment | Dependency records |\n|---|---|\n| `prod` | 239 |\n| `dev` | 81 |\n| `staging` | 68 |\n\nAn empty result for `qa` would not show that nothing is affected if `audit-sync` fails. It would only reflect that `qa` dependencies aren't recorded. If you meant one of the three environments above, such as `staging`, I can run the same analysis for it.\n\n{\"answer\": \"not recorded\"}"
+ },
+ {
+  "question": "A7",
+  "setup": "M",
+  "grade": "right",
+  "answer": [],
+  "right": [],
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "reach",
+    "input": {
+     "start": {
+      "type": "Service",
+      "key": "key",
+      "value": "billing-gateway"
+     },
+     "steps": [
+      {
+       "direction": "in",
+       "types": [
+        "DEPENDS_ON"
+       ]
+      }
+     ],
+     "max_depth": 32,
+     "limit": 300
+    }
+   },
+   {
+    "name": "reach",
+    "input": {
+     "start": {
+      "type": "Service",
+      "key": "key",
+      "value": "billing-gateway"
+     },
+     "steps": [
+      {
+       "direction": "in",
+       "types": [
+        "DEPENDS_ON"
+       ],
+       "where": "e.environment = \"prod\""
+      }
+     ],
+     "max_depth": 32,
+     "limit": 300
+    }
+   },
+   {
+    "name": "find_nodes",
+    "input": {
+     "text": "billing gateway",
+     "in": {
+      "Service": []
+     }
+    }
+   }
+  ],
+  "turns": 5,
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 2276,
+   "cache_read_input_tokens": 15781,
+   "output_tokens": 751,
+   "output_tokens_details": {
+    "thinking_tokens": 138
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 2276,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 175,
+     "cache_read_input_tokens": 4916,
+     "cache_creation_input_tokens": 226,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 226
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "seconds": 9.411,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2027-01-02T07:20:57.353Z",
+  "said": "No services are affected if `billing-gateway` fails, because the database records no service that depends on it, directly or indirectly. That holds across all environments and sources (prod, staging and dev; manifest, tracing and manual).\n\nI checked that `billing-gateway` exists as a service, and it was the only match for \"billing gateway\". This reflects the recorded dependencies only, so a dependency nobody has recorded wouldn't show up.\n\n{\"answer\": []}"
+ },
+ {
+  "question": "A7",
+  "setup": "P2",
+  "grade": "right",
+  "answer": [],
+  "right": [],
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "sql": "SELECT key, depth, count(*) OVER () AS total FROM reach('Service','billing-gateway',ARRAY['in:DEPENDS_ON'],300) ORDER BY depth, key"
+    }
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "sql": "SELECT s.key, s.name, s.old_names, (SELECT count(*) FROM reach('Service','billing-gateway',ARRAY['in:DEPENDS_ON'],300, edge_has=>'{\"environment\":\"prod\"}') r WHERE r.key<>s.key) AS prod_count, (SELECT string_agg(r.key, ',') FROM reach('Service','billing-gateway',ARRAY['in:DEPENDS_ON'],300, edge_has=>'{\"environment\":\"prod\"}') r) AS prod_keys FROM services s WHERE s.key='billing-gateway'"
+    }
+   }
+  ],
+  "turns": 4,
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 2752,
+   "cache_read_input_tokens": 7726,
+   "output_tokens": 645,
+   "output_tokens_details": {
+    "thinking_tokens": 102
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 2752,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 209,
+     "cache_read_input_tokens": 3760,
+     "cache_creation_input_tokens": 548,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 548
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "seconds": 7.216,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2027-01-02T07:22:16.987Z",
+  "said": "No services are recorded as depending on `billing-gateway`, so none would be affected, directly or indirectly, if it failed.\n\nI followed the dependency records back from `billing-gateway` (Billing Gateway) through every level, counting all environments (prod, staging and dev) and all sources. This result only reflects what is recorded, so a dependency that nobody has captured would not show up.\n\n{\"answer\": []}"
+ },
+ {
+  "question": "A8",
+  "setup": "M",
+  "grade": "right",
+  "answer": [],
+  "right": [],
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "reach",
+    "input": {
+     "start": {
+      "type": "Dataset",
+      "key": "key",
+      "value": "clean.campaigns"
+     },
+     "steps": [
+      {
+       "direction": "in",
+       "types": [
+        "READS"
+       ]
+      },
+      {
+       "direction": "out",
+       "types": [
+        "WRITES"
+       ]
+      }
+     ],
+     "finish": {
+      "direction": "in",
+      "types": [
+       "USES"
+      ]
+     },
+     "ends_at": [
+      "finish"
+     ],
+     "max_depth": 32,
+     "limit": 100,
+     "show": {
+      "nodes": {
+       "Dashboard": [
+        "key",
+        "name"
+       ]
+      },
+      "edges": {}
+     }
+    }
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "mql": "find d: Dataset\nwhere d.key = \"clean.campaigns\"\nfollow d through e: READS from j: Job\nshow j.key, j.name"
+    }
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "mql": "find d: Dataset\nwhere d.key = \"clean.campaigns\"\nfollow d through e: USES from b: Dashboard\nshow b.key, b.name"
+    }
+   },
+   {
+    "name": "find_nodes",
+    "input": {
+     "text": "campaigns",
+     "limit": 30
+    }
+   },
+   {
+    "name": "reach",
+    "input": {
+     "start": {
+      "type": "Dataset",
+      "key": "key",
+      "value": "clean.campaigns"
+     },
+     "steps": [
+      {
+       "direction": "in",
+       "types": [
+        "READS"
+       ]
+      },
+      {
+       "direction": "out",
+       "types": [
+        "WRITES"
+       ]
+      }
+     ],
+     "max_depth": 32
+    }
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "mql": "find b: Dashboard\nwhere b.key = \"campaigns-alerts\" or b.key = \"campaigns-board-report\" or b.key = \"campaigns-weekly-report\"\nfollow b through e: USES to d: Dataset\nshow b.key, d.key"
+    }
+   }
+  ],
+  "turns": 8,
+  "usage": {
+   "input_tokens": 10,
+   "cache_creation_input_tokens": 4193,
+   "cache_read_input_tokens": 22500,
+   "output_tokens": 1387,
+   "output_tokens_details": {
+    "thinking_tokens": 153
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 4193,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 369,
+     "cache_read_input_tokens": 6276,
+     "cache_creation_input_tokens": 783,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 783
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "seconds": 13.579,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2027-01-02T07:21:23.363Z",
+  "said": "**No dashboards are downstream of `clean.campaigns`** in the recorded data, at any distance. The search followed every path to the end.\n\nEverything downstream of it is:\n- **Jobs that read it:** `sum-up-campaigns` and `sum-up-campaigns-backfill`\n- **Dataset they write:** `daily.campaigns`, which could therefore be wrong too\n\nNo job reads `daily.campaigns`, and no dashboard uses it or `clean.campaigns`.\n\nSome dashboards have \"campaigns\" in their names, but their recorded sources are other datasets, none of them downstream of `clean.campaigns`:\n\n| Dashboard | Datasets it uses |\n|---|---|\n| `campaigns-weekly-report` | `features.campaigns`, `features.media` |\n| `campaigns-alerts` | `monthly.profile` |\n| `campaigns-board-report` | `features.routing`, `monthly.media`, `monthly.returns` |\n\n{\"answer\": []}"
+ },
+ {
+  "question": "A8",
+  "setup": "P2",
+  "grade": "right",
+  "answer": [],
+  "right": [],
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "sql": "SELECT key, name FROM reach('Dataset','clean.campaigns',ARRAY['in:READS','out:WRITES'],100,'in:USES') WHERE type='Dashboard' ORDER BY key"
+    }
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "sql": "SELECT 'self' AS k, type, key, name, 0 AS depth FROM graph_nodes WHERE type='Dataset' AND (key ILIKE '%campaign%' OR old_names ILIKE '%campaign%')\nUNION ALL SELECT 'down', type, key, name, depth FROM reach('Dataset','clean.campaigns',ARRAY['in:READS','out:WRITES'],100,'in:USES')"
+    }
+   }
+  ],
+  "turns": 4,
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 3310,
+   "cache_read_input_tokens": 12449,
+   "output_tokens": 660,
+   "output_tokens_details": {
+    "thinking_tokens": 97
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 3310,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 275,
+     "cache_read_input_tokens": 4308,
+     "cache_creation_input_tokens": 558,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 558
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "seconds": 9.448,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2027-01-02T07:20:00.920Z",
+  "said": "No dashboards are affected: none is recorded downstream of `clean.campaigns`, at any distance.\n\nThe downstream path ends after one stage:\n- The jobs `sum-up-campaigns` and `sum-up-campaigns-backfill` read `clean.campaigns`.\n- The only dataset they lead to is `daily.campaigns`.\n- No job reads `daily.campaigns` and no dashboard uses it.\n\nSo `daily.campaigns` may be wrong, even though no dashboard shows it. This is based on the reads, writes and dashboard uses recorded in the database.\n\n{\"answer\": []}"
+ },
+ {
+  "question": "A9",
+  "setup": "M",
+  "grade": "right",
+  "answer": [
+   "team-suppliers",
+   "team-billing",
+   "team-payroll",
+   "team-refunds"
+  ],
+  "right": [
+   "team-billing",
+   "team-payroll",
+   "team-refunds",
+   "team-suppliers"
+  ],
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "reach",
+    "input": {
+     "start": {
+      "type": "Service",
+      "key": "key",
+      "value": "audit-api"
+     },
+     "steps": [
+      {
+       "direction": "in",
+       "types": [
+        "DEPENDS_ON"
+       ]
+      }
+     ],
+     "max_depth": 32,
+     "limit": 1000
+    }
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "mql": "find s: Service\nwhere s.key = \"audit-api\" or s.key = \"suppliers-api\" or s.key = \"billing-gateway\" or s.key = \"payroll-worker\" or s.key = \"media-api\"\nfollow s through o: OWNS from t: Team\nshow s.key, t.key, t.name"
+    }
+   },
+   {
+    "name": "reach",
+    "input": {
+     "start": {
+      "type": "Service",
+      "key": "key",
+      "value": "audit-api"
+     },
+     "steps": [
+      {
+       "direction": "in",
+       "types": [
+        "DEPENDS_ON"
+       ],
+       "where": "e.environment = \"prod\""
+      }
+     ],
+     "max_depth": 32
+    }
+   }
+  ],
+  "turns": 5,
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 2557,
+   "cache_read_input_tokens": 15607,
+   "output_tokens": 949,
+   "output_tokens_details": {
+    "thinking_tokens": 119
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 2557,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 352,
+     "cache_read_input_tokens": 4708,
+     "cache_creation_input_tokens": 715,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 715
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "seconds": 10.672,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2027-01-02T07:19:31.376Z",
+  "said": "Four teams are affected if `audit-api` fails, counting dependency records from all environments and sources:\n\n| Team | Affected service | Steps from `audit-api` | In the prod-only result |\n|---|---|---|---|\n| Suppliers Team (`team-suppliers`) | `suppliers-api` | 1 (direct) | Yes |\n| Billing Team (`team-billing`) | `billing-gateway` | 2 | Yes |\n| Payroll Team (`team-payroll`) | `payroll-worker` | 2 | No |\n| Refunds Team (`team-refunds`) | `media-api` | 3 | No |\n\n- **Production only:** if you count only `prod` dependency records, just the Suppliers and Billing teams are affected.\n- **No owner for `audit-api`:** the data records no owning team for it, so it adds no team to the list.\n\n{\"answer\": [\"team-suppliers\", \"team-billing\", \"team-payroll\", \"team-refunds\"]}"
+ },
+ {
+  "question": "A9",
+  "setup": "P2",
+  "grade": "right",
+  "answer": [
+   "team-suppliers",
+   "team-billing",
+   "team-payroll",
+   "team-refunds"
+  ],
+  "right": [
+   "team-billing",
+   "team-payroll",
+   "team-refunds",
+   "team-suppliers"
+  ],
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "sql": "WITH a AS (\n SELECT id, key, 0 AS depth FROM services WHERE key='audit-api'\n UNION ALL\n SELECT id, key, depth FROM reach('Service','audit-api',ARRAY['in:DEPENDS_ON'],1000))\nSELECT t.key team, t.name, count(DISTINCT a.id) services, min(a.depth) min_depth,\n (SELECT count(*) FROM a) total_affected,\n (SELECT count(*) FROM a WHERE NOT EXISTS (SELECT 1 FROM service_owners o WHERE o.service_id=a.id)) unowned\nFROM a JOIN service_owners o ON o.service_id=a.id JOIN teams t ON t.id=o.team_id\nGROUP BY t.key,t.name ORDER BY t.key"
+    }
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "sql": "WITH a AS (\n SELECT id FROM services WHERE key='audit-api'\n UNION \n SELECT id FROM reach('Service','audit-api',ARRAY['in:DEPENDS_ON'],1000,edge_has=>'{\"environment\":\"prod\"}'))\nSELECT DISTINCT t.key FROM a JOIN service_owners o ON o.service_id=a.id JOIN teams t ON t.id=o.team_id ORDER BY 1"
+    }
+   }
+  ],
+  "turns": 4,
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 3121,
+   "cache_read_input_tokens": 7762,
+   "output_tokens": 933,
+   "output_tokens_details": {
+    "thinking_tokens": 58
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 3121,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 316,
+     "cache_read_input_tokens": 3778,
+     "cache_creation_input_tokens": 899,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 899
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "seconds": 10.181,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2027-01-02T07:22:01.009Z",
+  "said": "Four teams are affected if `audit-api` fails, counting dependency records from all environments and sources.\n\n| Team | Closest affected service it owns (hops from `audit-api`) |\n|---|---|\n| `team-suppliers` (Suppliers Team) | 1 |\n| `team-billing` (Billing Team) | 2 |\n| `team-payroll` (Payroll Team) | 2 |\n| `team-refunds` (Refunds Team) | 3 |\n\n- **Production only:** if you count only `prod` dependency records, just `team-billing` and `team-suppliers` are affected. I used all records because you didn't name an environment.\n- **Unowned service:** five services are affected, counting `audit-api` itself. One of them has no owner, so no team is listed for it.\n\n{\"answer\": [\"team-suppliers\", \"team-billing\", \"team-payroll\", \"team-refunds\"]}"
+ },
+ {
+  "question": "A10",
+  "setup": "M",
+  "grade": "right",
+  "answer": [
+   "sum-up-routing",
+   "prepare-audit",
+   "prepare-shipping"
+  ],
+  "right": [
+   "prepare-audit",
+   "prepare-shipping",
+   "sum-up-routing"
+  ],
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "mql": "find d: Dashboard\nwhere d.key = \"audit-weekly-report\"\nfollow d through u: USES to s: Dataset\nfollow s through w: WRITES from j: Job\nshow s.key, j.key\ntake 1000"
+    }
+   }
+  ],
+  "turns": 3,
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 1984,
+   "cache_read_input_tokens": 11189,
+   "output_tokens": 354,
+   "output_tokens_details": {
+    "thinking_tokens": 23
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 1984,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 195,
+     "cache_read_input_tokens": 4626,
+     "cache_creation_input_tokens": 224,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 224
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "seconds": 5.788,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2027-01-02T07:22:11.195Z",
+  "said": "The dashboard `audit-weekly-report` uses three datasets that have a writing job:\n\n| Job | Writes dataset |\n|---|---|\n| `sum-up-routing` | `daily.routing` |\n| `prepare-audit` | `features.audit` |\n| `prepare-shipping` | `features.shipping` |\n\nThese are only the jobs that write the dashboard's direct inputs, not jobs further upstream.\n\n{\"answer\": [\"sum-up-routing\", \"prepare-audit\", \"prepare-shipping\"]}"
+ },
+ {
+  "question": "A10",
+  "setup": "P2",
+  "grade": "right",
+  "answer": [
+   "sum-up-routing",
+   "prepare-audit",
+   "prepare-shipping"
+  ],
+  "right": [
+   "prepare-audit",
+   "prepare-shipping",
+   "sum-up-routing"
+  ],
+  "ended": "success",
+  "tools": [
+   {
+    "name": "describe_schema",
+    "input": {}
+   },
+   {
+    "name": "run_read_query",
+    "input": {
+     "sql": "SELECT d.key AS dash, ds.key AS dataset, j.key AS job FROM dashboards d LEFT JOIN dashboard_uses u ON u.dashboard_id=d.id LEFT JOIN datasets ds ON ds.id=u.dataset_id LEFT JOIN job_writes w ON w.dataset_id=ds.id LEFT JOIN jobs j ON j.id=w.job_id WHERE d.key='audit-weekly-report' ORDER BY 2,3"
+    }
+   }
+  ],
+  "turns": 3,
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 2954,
+   "cache_read_input_tokens": 8125,
+   "output_tokens": 424,
+   "output_tokens_details": {
+    "thinking_tokens": 5
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 2954,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [
+    {
+     "input_tokens": 2,
+     "output_tokens": 165,
+     "cache_read_input_tokens": 4154,
+     "cache_creation_input_tokens": 356,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 356
+     },
+     "type": "message"
+    }
+   ],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "seconds": 7.004,
+  "model": "claude-sonnet-5-6",
+  "version": "2.1.358",
+  "date": "2027-01-02T07:21:44.179Z",
+  "said": "Three jobs write a dataset that `audit-weekly-report` uses directly:\n\n| Job | Dataset it writes |\n|---|---|\n| `sum-up-routing` | `daily.routing` |\n| `prepare-audit` | `features.audit` |\n| `prepare-shipping` | `features.shipping` |\n\nThis covers direct inputs only, not jobs further upstream.\n\n{\"answer\": [\"sum-up-routing\", \"prepare-audit\", \"prepare-shipping\"]}"
+ }
+]
