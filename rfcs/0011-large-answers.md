@@ -1,6 +1,6 @@
 # RFC-0011: Answers on large graphs
 
-**Date:** 2027-01-02. **Status:** draft, waits for the owner. **Plan:** [`large-graphs-plan.md`](large-graphs-plan.md), L1 to L3.
+**Date:** 2027-01-02. **Status:** accepted 2027-01-02. **Plan:** [`large-graphs-plan.md`](large-graphs-plan.md), L1 to L3.
 **Builds on:** [RFC-0002](0002-mql-v0-1.md) (reads and pages), [RFC-0005](0005-protocol-v1-values-errors.md) (responses and errors), [RFC-0007](0007-paths.md) (paths), and [RFC-0010](0010-edge-conditions.md) (conditions).
 
 ## 1. Motivation and scope
@@ -112,7 +112,9 @@ This replaces the last sentence of the first rule of RFC-0002 §5.3, "if that ca
 
 **Checked while drafting:** a throwaway script compared the search from both ends with the one from the start on 22 million random graphs of up to 7 nodes and 13 edges, with patterns of 1 to 3 steps, `finish`, and `ends_at`. The side to go on from was drawn at random. In the 6.7 million cases with a path, both named the same edges and the same position. Of 15.3 million without one, only the search from both ends could promise "none at all" in 363 thousand, and only the other in 628 thousand. It never made that promise wrongly. Conditions on edges were not part of it.
 
-## 8. Questions for the owner
+## 8. Questions, settled on acceptance
+
+The owner accepted each recommendation.
 
 | Question | Recommendation |
 | --- | --- |
