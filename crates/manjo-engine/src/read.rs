@@ -7,7 +7,6 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
-use std::time::Instant;
 
 use manjo_core::{EdgeId, NodeId, Value, encode_ordered, encode_value};
 use manjo_graph::layout::{EdgeRecord, NodeRecord};
@@ -16,6 +15,7 @@ use manjo_mql::ir::{Bound, Constant, Statement, Term};
 use manjo_mql::{Code as Mql, Span, compile};
 use manjo_store_redb::Reader;
 
+use crate::bounds::{Going, Watch, Within, cancelled};
 use crate::database::{Database, Options, Parameters};
 use crate::error::{Error, Result};
 use crate::explain::Meter;
@@ -48,6 +48,17 @@ impl Database {
     /// Any error of the document, `budget_exceeded`, `deadline_exceeded`,
     /// `invalid_cursor`, `storage_failed`, or `corrupt`. No rows come with an error.
     pub fn query(&self, mql: &str, parameters: &Parameters) -> Result<Page> {
+        self.freely().query(mql, parameters)
+    }
+}
+
+impl Within<'_> {
+    /// As [`Database::query`], within the bounds.
+    ///
+    /// # Errors
+    ///
+    /// As there, and `cancelled`.
+    pub fn query(&self, mql: &str, parameters: &Parameters) -> Result<Page> {
         self.query_measured(mql, parameters, &mut Meter::default())
     }
 
@@ -58,10 +69,11 @@ impl Database {
         meter: &mut Meter,
     ) -> Result<Page> {
         let snapshot = self
+            .db
             .graph
             .read()
             .map_err(|error| Error::from(error).of_read())?;
-        let page = query(&snapshot, mql, parameters, &self.options, meter);
+        let page = query(&snapshot, mql, parameters, self, meter);
         page.map_err(Error::of_read)
     }
 }
@@ -70,10 +82,11 @@ fn query(
     snapshot: &Snapshot<Reader>,
     mql: &str,
     parameters: &Parameters,
-    options: &Options,
+    within: &Within<'_>,
     meter: &mut Meter,
 ) -> Result<Page> {
-    let deadline = Instant::now() + options.read_time;
+    let options = &within.db.options;
+    let watch = within.watch(options.read_time);
     let catalog = snapshot.catalog();
     let bound = compile(mql, catalog)?;
     let arguments = bound.arguments(parameters)?;
@@ -105,7 +118,8 @@ fn query(
         bound: &bound,
         arguments: &arguments,
         options,
-        deadline,
+        most: within.edges(options.examined_edges),
+        watch,
         after: after.unwrap_or_default(),
         slots: vec![None; bound.variables.len()],
         steps: 0,
@@ -232,7 +246,9 @@ struct Run<'r> {
     bound: &'r Bound,
     arguments: &'r [Constant],
     options: &'r Options,
-    deadline: Instant,
+    /// How many edges it may look at.
+    most: u64,
+    watch: Watch,
     /// The position of the last record of the page before, or nothing.
     after: Vec<u64>,
     /// The current record.
@@ -261,9 +277,17 @@ impl Run<'_> {
 
     /// Asks the clock now and then, because it takes longer than most steps. It does not
     /// ask at first, so that every page gets farther than its cursor, however late it is.
-    fn is_late(&mut self) -> bool {
+    /// Says whether the page has to end here. An error, if nobody wants it any more.
+    fn is_late(&mut self) -> Result<bool> {
         self.steps += 1;
-        self.steps.is_multiple_of(32) && Instant::now() >= self.deadline
+        if !self.steps.is_multiple_of(32) {
+            return Ok(false);
+        }
+        match self.watch.look() {
+            Going::On => Ok(false),
+            Going::Late => Ok(true),
+            Going::Stopped => Err(cancelled()),
+        }
     }
 
     /// The IDs of the starting node and of the edges, as far as stage `at`.
@@ -392,7 +416,7 @@ impl Run<'_> {
 
     /// Takes a starting node. `done` is the one before it, if this page had one.
     fn root(&mut self, id: NodeId, done: Option<u64>, resumes: bool) -> Result<GoOn> {
-        if self.is_late() {
+        if self.is_late()? {
             return self.stop(StoppedBy::Time, self.plan.read.span, 0, done);
         }
         self.slots[0] = Some(Element::Node(id));
@@ -448,7 +472,7 @@ impl Run<'_> {
         let (direction, type_id) = (expand.direction, expand.type_id);
         let snapshot = self.snapshot;
         // With `distinct` there is no going on, so a hub is refused before it is read.
-        let left = self.options.examined_edges - self.examined;
+        let left = self.most - self.examined;
         let most = left.saturating_mul(10);
         let edges = match self.plan.read.distinct {
             true => snapshot.degree_from(node, direction, type_id, from, most)?,
@@ -459,7 +483,7 @@ impl Run<'_> {
             let edges = edges.min(most);
             let message = format!(
                 "node {node} has {more}{edges} such edges, and this read may look at {left} more of its {}; narrow the query",
-                self.options.examined_edges
+                self.most
             );
             return Err(self.error(Mql::BudgetExceeded, expand.span, message));
         }
@@ -467,12 +491,12 @@ impl Run<'_> {
         for end in snapshot.neighbors_from(node, direction, type_id, from)? {
             self.enter(op);
             let (edge, neighbor) = end?;
-            if self.is_late() {
+            if self.is_late()? {
                 return self.stop(StoppedBy::Time, expand.span, at, done);
             }
             // The edge in the cursor is only read again to find the place.
             if from != Some(edge) {
-                if self.examined == self.options.examined_edges {
+                if self.examined == self.most {
                     return self.stop(StoppedBy::ExaminedEdges, expand.span, at, done);
                 }
                 self.examined += 1;

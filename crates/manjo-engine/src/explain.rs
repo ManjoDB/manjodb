@@ -196,13 +196,14 @@ impl Database {
         let reads = explanation.signature["statement"] == "read";
         let mut meter = Meter::with_clock(explanation.operators.len());
         let result = match (reads, commit) {
-            (true, _) => Profiled::Page(self.query_measured(mql, parameters, &mut meter)?),
-            (false, false) => {
-                Profiled::Receipt(self.dry_run_measured(mql, parameters, &mut meter)?)
-            }
+            (true, _) => Profiled::Page(self.freely().query_measured(mql, parameters, &mut meter)?),
+            (false, false) => Profiled::Receipt(
+                self.freely()
+                    .dry_run_measured(mql, parameters, &mut meter)?,
+            ),
             (false, true) => {
                 let id = self.request_id()?;
-                Profiled::Receipt(self.write_with(id, mql, parameters, &mut meter)?)
+                Profiled::Receipt(self.freely().write_with(id, mql, parameters, &mut meter)?)
             }
         };
         let mut rows_in = None;

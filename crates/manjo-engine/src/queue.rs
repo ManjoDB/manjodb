@@ -3,7 +3,8 @@
 
 use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+
+use crate::bounds::Watch;
 
 #[derive(Debug, Default)]
 pub(crate) struct Queue {
@@ -28,9 +29,8 @@ impl Queue {
         self.line.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Waits for a turn, and gives up after this long.
-    pub fn wait(&self, patience: Duration) -> Option<Turn<'_>> {
-        let until = Instant::now() + patience;
+    /// Waits for a turn, and gives up when the time is over or the request is stopped.
+    pub fn wait(&self, watch: &Watch) -> Option<Turn<'_>> {
         let mut line = self.line();
         let ticket = line.next;
         line.next += 1;
@@ -41,14 +41,13 @@ impl Queue {
                 line.busy = true;
                 return Some(Turn(self));
             }
-            let left = until.saturating_duration_since(Instant::now());
-            if left.is_zero() {
+            let Some(nap) = watch.nap() else {
                 line.waiting.retain(|waiting| *waiting != ticket);
                 // Whoever stood behind may be the first now.
                 self.moved.notify_all();
                 return None;
-            }
-            let woken = self.moved.wait_timeout(line, left);
+            };
+            let woken = self.moved.wait_timeout(line, nap);
             line = woken.unwrap_or_else(PoisonError::into_inner).0;
         }
     }
@@ -69,21 +68,31 @@ impl Drop for Turn<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::{Duration, Instant};
+
     use super::*;
+    use crate::bounds::{Stop, after};
 
     const LONG: Duration = Duration::from_secs(60);
+
+    fn patient(time: Duration) -> Watch {
+        Watch {
+            until: after(time),
+            stop: None,
+        }
+    }
 
     #[test]
     fn everyone_is_served_in_the_order_of_asking() {
         let queue = Queue::default();
         let served = Mutex::new(Vec::new());
-        let first = queue.wait(LONG).unwrap();
+        let first = queue.wait(&patient(LONG)).unwrap();
         std::thread::scope(|scope| {
             for n in 0..16 {
                 scope.spawn({
                     let (queue, served) = (&queue, &served);
                     move || {
-                        let _turn = queue.wait(LONG).unwrap();
+                        let _turn = queue.wait(&patient(LONG)).unwrap();
                         served.lock().unwrap().push(n);
                     }
                 });
@@ -100,29 +109,55 @@ mod tests {
     #[test]
     fn whoever_gives_up_holds_nobody_up() {
         let queue = Queue::default();
-        let first = queue.wait(LONG).unwrap();
+        let first = queue.wait(&patient(LONG)).unwrap();
         std::thread::scope(|scope| {
-            let impatient = scope.spawn(|| queue.wait(Duration::from_millis(50)).is_none());
+            let impatient =
+                scope.spawn(|| queue.wait(&patient(Duration::from_millis(50))).is_none());
             while queue.length() < 1 {
                 std::thread::yield_now();
             }
-            let patient = scope.spawn(|| queue.wait(LONG).is_some());
+            let patient = scope.spawn(|| queue.wait(&patient(LONG)).is_some());
             assert!(impatient.join().unwrap());
             drop(first);
             assert!(patient.join().unwrap());
         });
         assert_eq!(queue.length(), 0);
-        assert!(queue.wait(Duration::ZERO).is_some(), "nobody writes now");
+        assert!(
+            queue.wait(&patient(Duration::ZERO)).is_some(),
+            "nobody writes now"
+        );
+    }
+
+    #[test]
+    fn whoever_is_stopped_leaves_at_once() {
+        let queue = Queue::default();
+        let _first = queue.wait(&patient(LONG)).unwrap();
+        let stop = Stop::default();
+        let watch = Watch {
+            stop: Some(stop.clone()),
+            ..patient(LONG)
+        };
+        let began = Instant::now();
+        std::thread::scope(|scope| {
+            let waits = scope.spawn(|| queue.wait(&watch).is_none());
+            while queue.length() < 1 {
+                std::thread::yield_now();
+            }
+            stop.stop();
+            assert!(waits.join().unwrap());
+        });
+        assert!(began.elapsed() < Duration::from_secs(5));
+        assert_eq!(queue.length(), 0);
     }
 
     #[test]
     fn a_panic_gives_the_turn_back() {
         let queue = Queue::default();
         let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _turn = queue.wait(LONG);
+            let _turn = queue.wait(&patient(LONG));
             panic!("a writer");
         }));
         assert!(panicked.is_err());
-        assert!(queue.wait(Duration::ZERO).is_some());
+        assert!(queue.wait(&patient(Duration::ZERO)).is_some());
     }
 }

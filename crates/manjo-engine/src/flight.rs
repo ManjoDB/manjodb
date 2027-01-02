@@ -3,7 +3,8 @@
 
 use std::collections::HashMap;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::Instant;
+
+use crate::bounds::Watch;
 
 type Id = [u8; 16];
 
@@ -24,7 +25,7 @@ pub(crate) struct Flight<'f> {
 /// Why a request cannot go on its way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Held {
-    /// The same one has not landed in time.
+    /// The same one has not landed in time, or nobody waits for it any more.
     Late,
     /// Another one with this ID is up.
     Other,
@@ -39,7 +40,7 @@ impl Flights {
     fn landed(
         &self,
         id: &Id,
-        until: Instant,
+        watch: &Watch,
         waits: impl Fn(&[u8; 32]) -> bool,
     ) -> Result<MutexGuard<'_, HashMap<Id, [u8; 32]>>, Held> {
         let mut up = self.up();
@@ -47,26 +48,23 @@ impl Flights {
             if !waits(fingerprint) {
                 return Err(Held::Other);
             }
-            let left = until.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return Err(Held::Late);
-            }
-            let woken = self.landed.wait_timeout(up, left);
+            let nap = watch.nap().ok_or(Held::Late)?;
+            let woken = self.landed.wait_timeout(up, nap);
             up = woken.unwrap_or_else(PoisonError::into_inner).0;
         }
         Ok(up)
     }
 
     /// Starts a request, once an equal one that is up has landed.
-    pub fn start(&self, id: Id, fingerprint: [u8; 32], until: Instant) -> Result<Flight<'_>, Held> {
-        let mut up = self.landed(&id, until, |other| *other == fingerprint)?;
+    pub fn start(&self, id: Id, fingerprint: [u8; 32], watch: &Watch) -> Result<Flight<'_>, Held> {
+        let mut up = self.landed(&id, watch, |other| *other == fingerprint)?;
         up.insert(id, fingerprint);
         Ok(Flight { flights: self, id })
     }
 
     /// Waits until a request has landed. `false` if it does not in time.
-    pub fn wait(&self, id: &Id, until: Instant) -> bool {
-        self.landed(id, until, |_| true).is_ok()
+    pub fn wait(&self, id: &Id, watch: &Watch) -> bool {
+        self.landed(id, watch, |_| true).is_ok()
     }
 
     /// Whether a request is up.

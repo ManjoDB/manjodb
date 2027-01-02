@@ -19,6 +19,8 @@ pub enum Code {
     InvalidRequest,
     /// `invalid_value`: a value in it that is none.
     InvalidValue,
+    /// `cancelled`: the request was stopped.
+    Cancelled,
     /// `writer_busy`
     WriterBusy,
     /// `storage_full`
@@ -41,6 +43,7 @@ impl Code {
             Self::InvalidRequest => "P0001",
             Self::InvalidValue => "P0002",
             Self::WriterBusy => "T0004",
+            Self::Cancelled => "T0005",
             Self::StorageFull => "T0006",
             Self::StorageFailed => "T0007",
             Self::Corrupt => "T0008",
@@ -56,6 +59,7 @@ impl Code {
             Self::InvalidSchemaDocument => "invalid_schema_document",
             Self::InvalidRequest => "invalid_request",
             Self::InvalidValue => "invalid_value",
+            Self::Cancelled => "cancelled",
             Self::WriterBusy => "writer_busy",
             Self::StorageFull => "storage_full",
             Self::StorageFailed => "storage_failed",

@@ -4,13 +4,13 @@
 //! of match need each word of the text somewhere in the line.
 
 use std::collections::BTreeMap;
-use std::time::Instant;
 
 use manjo_core::{Catalog, CatalogId, Kind, NodeId, Value, value_to_json};
 use manjo_graph::layout::{NodeRecord, PropertyKey};
 use manjo_mql::Code as Mql;
 use serde_json::{Map, Value as Json, json};
 
+use crate::bounds::{Going, Within, cancelled};
 use crate::database::Database;
 use crate::error::{Error, Result};
 use crate::path_request::{invalid, list, number, object, unknown};
@@ -106,12 +106,23 @@ impl Database {
     /// Any error of RFC-0009 §5, `storage_failed`, or `corrupt`. There is never a
     /// partial result.
     pub fn find_nodes(&self, request: &Json) -> Result<Json> {
+        self.freely().find_nodes(request)
+    }
+}
+
+impl Within<'_> {
+    /// As [`Database::find_nodes`], within the bounds.
+    ///
+    /// # Errors
+    ///
+    /// As there, and `cancelled`.
+    pub fn find_nodes(&self, request: &Json) -> Result<Json> {
         self.find(request).map_err(Error::of_read)
     }
 
     fn find(&self, request: &Json) -> Result<Json> {
-        let deadline = Instant::now() + self.options.read_time;
-        let snapshot = self.graph.read()?;
+        let watch = self.watch(self.db.options.read_time);
+        let snapshot = self.db.graph.read()?;
         let catalog = snapshot.catalog();
         let fields = object(request, "the request", &["text", "in", "limit"])?;
         let text = fields
@@ -138,9 +149,15 @@ impl Database {
         let mut best: Vec<Candidate> = Vec::new();
         let (mut total, mut examined) = (0_u64, 0_u64);
         for (read, node) in snapshot.nodes()?.enumerate() {
-            if read % 256 == 0 && Instant::now() >= deadline {
-                let message = "the search takes too long; name fewer types in `in`";
-                return Err(Error::mql(Mql::DeadlineExceeded, message));
+            if read % 256 == 0 {
+                match watch.look() {
+                    Going::On => {}
+                    Going::Late => {
+                        let message = "the search takes too long; name fewer types in `in`";
+                        return Err(Error::mql(Mql::DeadlineExceeded, message));
+                    }
+                    Going::Stopped => return Err(cancelled()),
+                }
             }
             let (id, record) = node?;
             let searched = match &places {

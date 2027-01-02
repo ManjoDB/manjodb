@@ -23,6 +23,7 @@
 //! turns, in the order in which they ask.
 
 mod backup;
+mod bounds;
 mod database;
 mod error;
 mod explain;
@@ -42,6 +43,7 @@ mod transaction;
 mod value;
 mod write;
 
+pub use bounds::{Bounds, Stop, Within};
 pub use database::{Clock, Database, Options, Parameters};
 pub use error::{Code, Error, Outcome, Result};
 pub use explain::{Counted, Explanation, Operator, Profile, Profiled};
