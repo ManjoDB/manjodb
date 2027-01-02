@@ -1,6 +1,6 @@
 # M5 implementation plan: server and client
 
-**Date:** 2027-01-02. **Status:** draft, waits for the owner. Nothing here is built. **Plan:** M5 in §25.2, and §13, §14, §19, and §20 of the [spec](../ManjoDB-Grand-Plan.md). **Contracts:** RFC-0002 to [RFC-0005](0005-protocol-v1-values-errors.md), [RFC-0007](0007-paths.md), and [RFC-0009](0009-find-nodes.md) to [RFC-0011](0011-large-answers.md).
+**Date:** 2027-01-02. **Status:** accepted 2027-01-02, with all recommendations of §8. Nothing here is built. **Plan:** M5 in §25.2, and §13, §14, §19, and §20 of the [spec](../ManjoDB-Grand-Plan.md). **Contracts:** RFC-0002 to [RFC-0005](0005-protocol-v1-values-errors.md), [RFC-0007](0007-paths.md), and [RFC-0009](0009-find-nodes.md) to [RFC-0011](0011-large-answers.md).
 
 **Question:** is the contract usable from applications?
 
@@ -97,7 +97,9 @@ Changing the schema through the server; `@manjodb/schema`; `manjo run` and the o
 | The two sides of a write disagree about what happened | The tests of T5 and T8 cut the connection on purpose |
 | The comparison with PostgreSQL favors ManjoDB, because the same author writes both | PostgreSQL gets its own functions for paths, as in the agent test, and the report says who wrote both |
 
-## 8. Questions for the owner
+## 8. Questions, settled on 2027-01-02
+
+The owner accepted each recommendation.
 
 | Question | Recommendation |
 | --- | --- |
