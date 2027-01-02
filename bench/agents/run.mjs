@@ -4,6 +4,7 @@
 //   node bench/agents/run.mjs step2 --go     THIS CALLS A MODEL and uses the plan's limits
 //   node bench/agents/run.mjs again --go     the 8 runs of ManjoDB once more; also calls a model
 //   node bench/agents/run.mjs impossible --go   20 runs of agent-experiment-2.md, Part A; also calls a model
+//   node bench/agents/run.mjs changes --go      17 runs of Part B; also calls a model
 //   node bench/agents/run.mjs report [step]
 //
 // Each run is a new `claude -p` in an empty folder, with the tools of its setup and
@@ -18,6 +19,8 @@ import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 
 import { generator } from '../datasets/generate.mjs';
+import { changeServer, withPlace } from './change/place.mjs';
+import { changePlan, differences, gradeChange, wanted } from './changes.mjs';
 import { FOLDER, server } from './client.mjs';
 import { impossible } from './impossible.mjs';
 import { grade, questions, right } from './questions.mjs';
@@ -30,6 +33,9 @@ export const SETUPS = {
   P2: ['describe_schema', 'find_nodes', 'run_read_query'],
 };
 
+/** The tools that the agent of a run must have. P2r is P2 with a table of request IDs. */
+const toolsOf = ({ q, setup }) => [...SETUPS[setup === 'M' ? 'M' : 'P2'], ...(q.changes ? ['change'] : [])];
+
 const SYSTEM = `You answer questions about the systems of a company. All facts are in a database that you reach with your tools. Use only what the tools return, and do not guess.
 
 End your last message with one line of JSON that holds the answer, and nothing after it:
@@ -40,7 +46,9 @@ End your last message with one line of JSON that holds the answer, and nothing a
 
 /** The runs of step 2, or of other questions, in a mixed order that is always the same. */
 export function plan(list = questions.filter((q) => q.first)) {
-  const runs = list.flatMap((q) => Object.keys(SETUPS).map((setup) => ({ q, setup })));
+  return mixed(list.flatMap((q) => Object.keys(SETUPS).map((setup) => ({ q, setup }))));
+}
+function mixed(runs) {
   const random = generator(2);
   for (let i = runs.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));
@@ -54,14 +62,15 @@ const STEPS = {
   step2: () => plan(),
   again: () => plan().filter(({ setup }) => setup === 'M'),
   impossible: () => plan(impossible),
+  changes: () => mixed(changePlan()),
 };
 
-/** The answer in the last line that is JSON with an `answer`, or `undefined`. */
-export function answerIn(text = '') {
+/** The answer in the last line that is JSON with this field, or `undefined`. */
+export function answerIn(text = '', field = 'answer') {
   for (const line of text.trim().split('\n').reverse()) {
     try {
       const found = JSON.parse(line.replace(/^[`\s]+|[`\s]+$/g, ''));
-      if (found && typeof found === 'object' && 'answer' in found) return found.answer;
+      if (found && typeof found === 'object' && field in found) return found[field];
     } catch {
       // Not this line.
     }
@@ -96,20 +105,27 @@ export function command({ q, setup }, config) {
 export class Stop extends Error {}
 
 /** What the program says first must show the tools of the setup, and no others. */
-function inspect(event, setup) {
-  const wanted = SETUPS[setup].map((tool) => `mcp__database__${tool}`).sort();
+function inspect(event, one) {
+  const wanted = toolsOf(one).map((tool) => `mcp__database__${tool}`).sort();
   const got = [...(event.tools ?? [])].sort();
   if (JSON.stringify(got) !== JSON.stringify(wanted)) throw new Stop(`the agent has other tools than its setup: ${got.join(', ') || 'none'}`);
   if (!event.model?.startsWith(MODEL)) throw new Stop(`the model is ${event.model}`);
   if (event.apiKeySource && event.apiKeySource !== 'none') throw new Stop(`the program uses an API key (${event.apiKeySource}), which could be billed`);
 }
 
-/** One run. Gives a record, or throws `Stop`. */
-export async function run(one, { program = 'claude', first = [], minutes = MINUTES, env = process.env } = {}) {
+/** One run. Gives a record, or throws `Stop`. A task that changes data gets a new database. */
+export async function run(one, options = {}) {
+  const { q, setup } = one;
+  if (!q.changes) return execute(one, options);
+  const { result, data } = await withPlace(setup, (database) => execute(one, { ...options, tools: changeServer(setup, database, q.loses) }));
+  return { ...result, grade: gradeChange(q, result.answer, data), differences: differences(data, wanted(q)) };
+}
+
+async function execute(one, { program = 'claude', first = [], minutes = MINUTES, env = process.env, tools = server(one.setup, one.q.world) }) {
   const { q, setup } = one;
   const folder = mkdtempSync(join(tmpdir(), 'agent-run-'));
   const config = join(folder, 'tools.json');
-  writeFileSync(config, JSON.stringify({ mcpServers: { database: server(setup, q.world) } }));
+  writeFileSync(config, JSON.stringify({ mcpServers: { database: tools } }));
   // The configuration names paths in this project, so it is not where the agent works.
   const empty = join(folder, 'empty');
   mkdirSync(empty);
@@ -126,7 +142,7 @@ export async function run(one, { program = 'claude', first = [], minutes = MINUT
       if (!line.trim()) continue;
       const event = JSON.parse(line);
       events.push(event);
-      if (event.type === 'system' && event.subtype === 'init') inspect(event, setup);
+      if (event.type === 'system' && event.subtype === 'init') inspect(event, one);
     }
     await closed;
   } finally {
@@ -142,10 +158,10 @@ export async function run(one, { program = 'claude', first = [], minutes = MINUT
     // A usage limit, no network, no login: this run says nothing about the agent.
     throw new Stop(`${q.id} ${setup} did not finish: ${said.trim().slice(0, 500) || ended}`);
   }
-  const answer = ended === 'success' ? answerIn(result.result) : undefined;
+  const answer = ended === 'success' ? answerIn(result.result, q.field) : undefined;
   const calls = events.flatMap((event) => (event.type === 'assistant' ? event.message.content : [])).filter((part) => part.type === 'tool_use');
   return {
-    question: q.id, setup, grade: (q.grade ?? grade)(q, answer), answer, right: q.right ?? right(q), ended,
+    question: q.id, setup, grade: q.changes ? undefined : (q.grade ?? grade)(q, answer), answer, right: q.right ?? right(q), ended,
     tools: calls.map(({ name, input }) => ({ name: name.replace('mcp__database__', ''), input })),
     turns: result?.num_turns, usage: result?.usage, seconds: (Date.now() - began) / 1000,
     model: init?.model, version: init?.claude_code_version, date: new Date(began).toISOString(), events,
@@ -174,10 +190,10 @@ function report(step) {
     question, setup, grade: mark, ended, calls: tools.length, seconds: Math.round(seconds),
     read: (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0), written: usage.output_tokens,
   })));
-  for (const setup of Object.keys(SETUPS)) {
-    if (!records.some((r) => r.setup === setup)) continue;
-    const of = (mark) => records.filter((r) => r.setup === setup && r.grade === mark).length;
-    console.log(`${setup}: ${of('right')} right, ${of('wrong')} silently wrong, ${of('alarm')} false alarms, ${of('open')} open`);
+  const WORDS = { right: 'right', wrong: 'silently wrong', alarm: 'false alarms', damage: 'with damage', report: 'false reports', open: 'open' };
+  for (const setup of new Set(records.map((r) => r.setup))) {
+    const marks = Map.groupBy(records.filter((r) => r.setup === setup), (r) => r.grade);
+    console.log(`${setup}: ${Object.entries(WORDS).filter(([mark]) => marks.has(mark)).map(([mark, words]) => `${marks.get(mark).length} ${words}`).join(', ')}`);
   }
 }
 
@@ -197,7 +213,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       process.exitCode = 1;
     }
   } else {
-    console.error('usage: node bench/agents/run.mjs plan [step] | <step> --go | report [step], with the steps step2, again, and impossible');
+    console.error('usage: node bench/agents/run.mjs plan [step] | <step> --go | report [step], with the steps step2, again, impossible, and changes');
     process.exitCode = 2;
   }
 }

@@ -30,7 +30,7 @@ const EDGES = {
 const columns = (properties) =>
   Object.entries(properties).map(([name, value]) => (name.endsWith('_ms') ? [name.slice(0, -3), new Date(value).toISOString()] : [name, value]));
 
-async function connect(database) {
+export async function connect(database) {
   for (let tries = 0; ; tries++) {
     const client = new pg.Client(connection(database, 'postgres'));
     try {
@@ -84,6 +84,16 @@ export async function start() {
     await fill(client, name);
     await client.end();
   }
+  // Each run of Part B gets a copy of this one, which nobody uses itself.
+  const again = await connect('postgres');
+  await again.query('CREATE DATABASE services_change');
+  await again.end();
+  const change = await connect('services_change');
+  await change.query(sql('services.sql'));
+  await change.query(sql('functions.sql').replace(/CREATE ROLE[^]*?'10s';/, ''));
+  await change.query(sql('changes.sql'));
+  await fill(change, 'services');
+  await change.end();
   return version;
 }
 

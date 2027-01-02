@@ -1,6 +1,6 @@
 # A second look: impossible questions and changes
 
-**Date:** 2026-12-31. **Status:** The owner started both parts on 2027-01-02. **Part A ran on the same day and ended in a tie** (§8). Part B is not built yet. It follows the [first look](agent-experiment.md), where ManjoDB and PostgreSQL gave equally many right answers.
+**Date:** 2026-12-31. **Status:** The owner started both parts on 2027-01-02. **Part A ran on the same day and ended in a tie** (§8). Part B is built, and waits until the owner has read [its tasks](../bench/agents/CHANGES.md). It follows the [first look](agent-experiment.md), where ManjoDB and PostgreSQL gave equally many right answers.
 
 **Question.** Does a strict schema keep an AI agent from two quiet mistakes: answering a question that makes no sense, and leaving wrong data behind?
 

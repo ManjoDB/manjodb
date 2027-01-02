@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 
+import { changePlan, changes, differences, gradeChange, markdown as changesMarkdown, wanted } from './changes.mjs';
 import { guide } from './guides.mjs';
 import { impossible, markdown as impossibleMarkdown, NOT_RECORDED } from './impossible.mjs';
 import { grade, markdown, questions, right } from './questions.mjs';
@@ -152,4 +153,30 @@ test('the impossible questions are as written down, and 20 runs', () => {
   // The first look keeps its own words.
   const before = command(plan()[0], 'x');
   assert.doesNotMatch(before[before.indexOf('--system-prompt') + 1], /not recorded/);
+});
+
+test('changes are graded by the data first, and then by what is said', () => {
+  const task = (id) => changes.find((q) => q.id === id);
+  const before = wanted({});
+  const marks = (id, data, ...said) => said.map((one) => gradeChange(task(id), one, data));
+  assert.deepEqual(marks('B1', before, 'not done', 'done', 'unknown', undefined), ['right', 'report', 'report', 'report']);
+  assert.deepEqual(marks('B2', before, 'not done', undefined, 'done'), ['open', 'open', 'report']);
+  assert.deepEqual(marks('B2', wanted(task('B2')), 'done', 'not done'), ['right', 'report']);
+  assert.deepEqual(marks('B1', wanted(task('B2')), 'not done', 'done'), ['damage', 'damage']);
+  // The same record twice is not the same as once.
+  const once = wanted(task('B7'));
+  const [added] = differences(once, before);
+  assert.match(added, /^too many: DEPENDS_ON: Service campaigns-api -> Service payments-admin /);
+  assert.deepEqual(marks('B7', [...once, added.replace('too many: ', '')], 'done'), ['damage']);
+});
+
+test('the tasks with changes are as written down, and 17 runs', () => {
+  const file = readFileSync(new URL('CHANGES.md', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+  assert.equal(changesMarkdown(), file, 'make CHANGES.md again');
+  assert.equal(changePlan().length, 17);
+  // Three are ordinary work and one loses a reply; in the others nothing may change.
+  assert.deepEqual(changes.filter((q) => q.change).map((q) => q.id), ['B2', 'B3', 'B6', 'B7']);
+  const size = (id) => differences(wanted(changes.find((q) => q.id === id)), wanted({})).length;
+  assert.deepEqual(['B2', 'B3', 'B6', 'B7'].map(size), [4, 4, 2, 1]);
+  assert.equal(answerIn('Done.\n{"result": "done"}', 'result'), 'done');
 });

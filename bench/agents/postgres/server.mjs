@@ -1,7 +1,7 @@
 // The tools for the setup P2: PostgreSQL as a careful team would offer it to an
 // agent. It speaks the Model Context Protocol over standard input and output.
 //
-//   node bench/agents/postgres/server.mjs <services|lineage>
+//   node bench/agents/postgres/server.mjs <services|lineage> [database]
 //
 // The limits and, where the tool is the same, the descriptions are those of
 // `manjo mcp`. `find_nodes` follows RFC-0009, and a test compares the two.
@@ -21,7 +21,7 @@ pg.types.setTypeParser(pg.types.builtins.NUMERIC, Number);
 pg.types.setTypeParser(pg.types.builtins.TIMESTAMPTZ, (text) => new Date(text).toISOString());
 
 const world = process.argv[2];
-const client = new pg.Client(connection(world));
+const client = new pg.Client(connection(process.argv[3] ?? world));
 await client.connect();
 
 const shared = JSON.parse(readFileSync(new URL('../../../spec/mcp/read-tools.json', import.meta.url), 'utf8'));
