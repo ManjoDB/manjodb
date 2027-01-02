@@ -14,7 +14,7 @@ use manjo_store_redb::{CACHE, Redb};
 
 use crate::error::{Code, Error, Result};
 use crate::flight::Flights;
-use crate::queue::{Queue, Turn};
+use crate::queue::Queue;
 use crate::snapshot::Snapshot;
 use crate::transaction::Transaction;
 
@@ -24,8 +24,8 @@ pub(crate) const DATA: &str = "data.redb";
 const REBUILDING: &str = "rebuilding.redb";
 /// The file that says that a program uses the folder.
 const LOCK: &str = "manjo.lock";
-/// Who writes, as long as there are no users.
-const PRINCIPAL: &str = "local";
+/// Who writes without a server in between.
+pub(crate) const PRINCIPAL: &str = "local";
 /// The cache of each file while a database is rebuilt. More hardly helps, because the
 /// old file is read from beginning to end.
 const REBUILDING_CACHE: usize = 256 << 20;
@@ -303,10 +303,10 @@ impl Database {
         &self,
         work: impl FnOnce(&mut Transaction<'_, '_, '_>) -> Result<T>,
     ) -> Result<T> {
-        let _turn = self.turn()?;
+        let _turn = self.freely().turn()?;
         let request = Request {
             id: unrecorded_id(random()?),
-            ..self.request([0; 16], [0; 32])
+            ..self.freely().request([0; 16], [0; 32])
         };
         let done: Result<_> = self.graph.write_unrecorded(&request, |tx| {
             let mut transaction = Transaction::new(tx);
@@ -328,8 +328,8 @@ impl Database {
     /// The first rule that it breaks. Nothing is changed.
     pub fn migrate(&self, file: &str) -> Result<bool> {
         let digest = Migration::parse(file)?.digest();
-        let _turn = self.turn()?;
-        let request = self.request(self.request_id()?, digest);
+        let _turn = self.freely().turn()?;
+        let request = self.freely().request(self.request_id()?, digest);
         let done = self.graph.migrate(file, &request, Limits::default())?;
         self.tidy();
         Ok(done.is_some())
@@ -345,8 +345,8 @@ impl Database {
     /// `accept_data_loss`.
     pub fn push(&self, document: &str, accept_data_loss: bool) -> Result<bool> {
         let desired = Catalog::from_schema_document(document)?;
-        let _turn = self.turn()?;
-        let request = self.request(self.request_id()?, [0; 32]);
+        let _turn = self.freely().turn()?;
+        let request = self.freely().request(self.request_id()?, [0; 32]);
         let limits = Limits::default();
         let done = self
             .graph
@@ -479,24 +479,6 @@ impl Database {
             log: millis(self.options.log_kept),
             batch: BATCH,
         });
-    }
-
-    /// Waits for a turn to write.
-    pub(crate) fn turn(&self) -> Result<Turn<'_>> {
-        let wait = self.options.writer_wait;
-        self.queue.wait(wait).ok_or_else(|| {
-            let message = format!("other writes have taken longer than {wait:?}");
-            Error::new(Code::WriterBusy, message)
-        })
-    }
-
-    pub(crate) fn request(&self, id: [u8; 16], fingerprint: [u8; 32]) -> Request {
-        Request {
-            id,
-            fingerprint,
-            principal: PRINCIPAL.to_owned(),
-            time: self.options.clock.now(),
-        }
     }
 
     /// A new request ID: a UUIDv7, which starts with the time. If the clock was set

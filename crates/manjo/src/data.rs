@@ -93,7 +93,8 @@ pub(crate) fn init(arguments: &[String]) -> Result<String, Failure> {
         return Err(failed(format!("{shown} already holds a database")));
     }
     Database::open(&folder).map_err(refused(None))?;
-    Ok(format!("a new database in {shown}\n"))
+    let login = crate::serve::first(&folder)?;
+    Ok(format!("a new database in {shown}\n{login}"))
 }
 
 /// `manjo schema push`.

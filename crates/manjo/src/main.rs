@@ -6,6 +6,7 @@ mod data;
 mod failure;
 mod output;
 mod paths;
+mod serve;
 
 use std::io::Write as _;
 use std::process::ExitCode;

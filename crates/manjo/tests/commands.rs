@@ -351,7 +351,9 @@ fn every_end_has_its_exit_code() {
 /// `--help` lists.
 #[test]
 fn only_the_listed_commands_change_a_database() {
-    const CHANGE: [&str; 6] = [
+    const CHANGE: [&str; 7] = [
+        // For those who have a login that may write.
+        "serve",
         "run",
         "profile",
         "schema push",
@@ -362,7 +364,14 @@ fn only_the_listed_commands_change_a_database() {
     // They make a new one.
     const MAKE: [&str; 3] = ["init", "backup restore", "import"];
     // Neither opens a database.
-    const APART: [&str; 3] = ["validate", "schema diff", "migrate generate"];
+    const APART: [&str; 6] = [
+        "validate",
+        "schema diff",
+        "migrate generate",
+        "token create",
+        "token list",
+        "token revoke",
+    ];
     const READ: [&str; 8] = [
         "explain find.manjoql --data-dir db",
         "reach --data-dir db --start 1 --step out:KNOWS --max-depth 3",
@@ -378,7 +387,7 @@ fn only_the_listed_commands_change_a_database() {
     let help = place.ok("--help");
     let command = |line: &str| -> String {
         let words: Vec<&str> = line.split(' ').collect();
-        let groups = ["schema", "migrate", "backup"];
+        let groups = ["schema", "migrate", "backup", "token"];
         let count = if groups.contains(&words[0]) { 2 } else { 1 };
         words[..count].join(" ")
     };

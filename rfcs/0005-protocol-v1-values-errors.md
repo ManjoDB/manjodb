@@ -35,7 +35,7 @@ JSON, in UTF-8. A body with a repeated object key or a lone surrogate is `invali
 
 ### 3.1 Read
 
-As plan §8.8: `rows`; `columns`, each `{name, kind, may_be_missing}`; `page` `{limit, has_more, cursor, continuation, stopped_by}`, where `stopped_by` is `take`, `examined_edges`, `time`, or `null` on the last page ([RFC-0011](0011-large-answers.md) §4); `meta` `{snapshot, commit_seq, catalog_epoch, examined_edges}`. Every row holds every column.
+As plan §8.8: `rows`; `columns`, each `{name, kind, may_be_missing}`; `page` `{limit, has_more, cursor, continuation, stopped_by}`, where `stopped_by` is `take`, `examined_edges`, `time`, or `null` on the last page ([RFC-0011](0011-large-answers.md) §4); `meta` `{snapshot, commit_seq, catalog_epoch, examined_edges}`. Nothing takes a `snapshot` yet, so it is left out for now ([RFC-0012](0012-server.md) §2). Every row holds every column.
 
 `commit_seq` and `catalog_epoch` follow the Int rule. A cursor and a snapshot are opaque strings.
 

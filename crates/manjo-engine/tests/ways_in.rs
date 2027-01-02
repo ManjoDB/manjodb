@@ -8,7 +8,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use common::*;
-use manjo_engine::{Database, Depth, Options, Parameters};
+use manjo_engine::{Bounds, Database, Depth, Options, Parameters};
 use manjo_graph::store::{Read as _, Store as _};
 use serde_json::json;
 
@@ -37,7 +37,9 @@ const MAKE: [&str; 6] = [
 ];
 /// The store below, for tests. It is not part of the API.
 const HIDDEN: [&str; 1] = ["store"];
-const READ: [&str; 16] = [
+/// `within` gives the same functions for one request.
+const READ: [&str; 17] = [
+    "within",
     "snapshot",
     "read",
     "query",
@@ -71,6 +73,8 @@ fn public() -> Vec<String> {
         for line in text.lines() {
             match line {
                 "impl Database {" => inside = true,
+                // What one request can do has to be on the list as well.
+                "impl Within<'_> {" => inside = true,
                 "}" => inside = false,
                 _ => {}
             }
@@ -81,6 +85,8 @@ fn public() -> Vec<String> {
         }
     }
     names.sort();
+    // Most are there twice: for everybody, and for one request.
+    names.dedup();
     names
 }
 
@@ -114,6 +120,7 @@ fn what_only_reads_changes_nothing() {
         "steps": [{"direction": "out", "types": ["KNOWS"]}]});
     for name in READ {
         match name {
+            "within" => drop(db.within(Bounds::default()).query(find, &nothing).unwrap()),
             "snapshot" => drop(db.snapshot().unwrap().commit_seq().unwrap()),
             "read" => drop(db.read(|read| read.commit_seq()).unwrap()),
             "query" => drop(db.query(find, &nothing).unwrap()),

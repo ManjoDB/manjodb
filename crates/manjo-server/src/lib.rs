@@ -1,15 +1,11 @@
-//! HTTP protocol v1, authentication, and limits. Placeholder.
+//! Protocol v1 over HTTP, for programs on this computer (RFC-0012).
+//!
+//! It listens on this computer only, and there is no way to change that. Every request
+//! but the one for its health needs a token, and web pages are refused.
 
-// Declared now so the crate graph is real; delete once code uses it.
-use manjo_engine as _;
+mod answer;
+mod logins;
+mod server;
 
-/// Name of this crate.
-pub const NAME: &str = "manjo-server";
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn crate_has_its_name() {
-        assert_eq!(super::NAME, env!("CARGO_PKG_NAME"));
-    }
-}
+pub use logins::{ADMIN_TOKEN, Login, LoginError, Role, create, create_admin, list, revoke};
+pub use server::{Limits, Log, PORT, ServeError, Server, asked_to_stop};

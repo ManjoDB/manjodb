@@ -1327,7 +1327,7 @@ Then:
 ### 13.2 Transport and defaults
 
 - The transport is HTTP/1.1 and HTTP/2 with JSON bodies. A binary encoding is **[v0.2+ Experiment]**, adopted only if profiling shows JSON encoding dominates.
-- The default bind address is `127.0.0.1:7421`. The port is provisional and needs a conflict check.
+- The default bind address is `127.0.0.1:7421`. The port is provisional and needs a conflict check. In M5, part A, there is no other address ([RFC-0012](rfcs/0012-server.md)).
 - Remote binding requires explicit configuration **and** TLS, through either a certificate path or a terminating proxy with documented trust. Otherwise the server refuses to start.
 - **Local does not mean unauthenticated.** A browser can reach `localhost` through DNS rebinding and cross-site requests. The server therefore:
   - requires a bearer token even on loopback;
@@ -1338,6 +1338,8 @@ Then:
   This mirrors the MCP transport's own requirements for local servers [R4].
 
 ### 13.3 Endpoints (v1)
+
+The first ones, with their requests, are in [RFC-0012](rfcs/0012-server.md) §2, and go before this list.
 
 | Endpoint | Role | Purpose |
 | --- | --- | --- |
@@ -2020,7 +2022,7 @@ Distribution claims are made only after publication. Registry rules change, so t
 | Binding | Loopback only. Remote binding requires TLS and explicit configuration (§13.2). |
 | Authentication | Bearer tokens on every request, including loopback. `manjo init` creates an admin token file readable only by the owner. |
 | Browser protections | `Host` and `Origin` validation, no permissive CORS. This defends against DNS rebinding and cross-site requests. |
-| Credentials at rest | Tokens are stored as salted hashes in the database. Token files use OS permissions. Studio and CLI profiles use OS secret storage. |
+| Credentials at rest | Hashes of tokens are stored in a file beside the data, and not in the database, so that backups hold none ([RFC-0012](rfcs/0012-server.md) §3). Token files use OS permissions. Studio and CLI profiles use OS secret storage. |
 | Logs | No parameter values, property values, tokens, or full query literals by default (§20.2) |
 
 ### 19.2 Authorization

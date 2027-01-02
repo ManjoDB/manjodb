@@ -22,7 +22,7 @@ usage:
   Everywhere below, --format json prints what the API gives, also for an error.
 
   manjo init --data-dir <folder>
-      Make a new database without a schema.
+      Make a new database without a schema, and a login `admin` for its server.
 
 Queries and writes
   manjo run <document.manjoql> --data-dir <folder> [--param name=value]... [--dry-run]
@@ -84,6 +84,16 @@ Care
       Fill a database that has no data from <directory>/schema.json and
       <directory>/data.jsonl. The objects get new IDs.
 
+Server
+  manjo serve --data-dir <folder> [--port <n>]
+      Let programs on this computer use the database, at http://127.0.0.1:7421.
+      Every request needs a token. Ctrl+C stops it.
+  manjo token create <label> --role <reader|writer|admin> --data-dir <folder>
+      Make a login, and print its token. It is shown only now.
+  manjo token list --data-dir <folder>
+  manjo token revoke <label> --data-dir <folder>
+      These work while a server runs. It notices within a second.
+
 Agents
   manjo mcp --data-dir <folder> [--guide <text.md>]
       Experimental. Let an AI agent read a database, over standard input and
@@ -137,6 +147,11 @@ pub(crate) fn run(arguments: &[String]) -> Result<String, Failure> {
         }
         ("init", _) => crate::data::init(rest),
         ("load", _) => crate::data::load(rest),
+        ("serve", _) => crate::serve::serve(rest),
+        ("token", "create") => crate::serve::create(after),
+        ("token", "list") => crate::serve::list(after),
+        ("token", "revoke") => crate::serve::revoke(after),
+        ("token", _) => Err(of("`token create`, `token list`, and `token revoke`")),
         ("mcp", _) => crate::data::mcp(rest),
         ("reach", _) => crate::paths::run(rest, false),
         ("shortest-path", _) => crate::paths::run(rest, true),

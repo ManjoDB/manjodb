@@ -1,6 +1,6 @@
 # M5 implementation plan: server and client
 
-**Date:** 2027-01-02. **Status:** accepted 2027-01-02, with all recommendations of §8. Nothing here is built. **Plan:** M5 in §25.2, and §13, §14, §19, and §20 of the [spec](../ManjoDB-Grand-Plan.md). **Contracts:** RFC-0002 to [RFC-0005](0005-protocol-v1-values-errors.md), [RFC-0007](0007-paths.md), and [RFC-0009](0009-find-nodes.md) to [RFC-0011](0011-large-answers.md).
+**Date:** 2027-01-02. **Status:** accepted 2027-01-02, with all recommendations of §8. The server runs since the same day; the client is next. **Plan:** M5 in §25.2, and §13, §14, §19, and §20 of the [spec](../ManjoDB-Grand-Plan.md). **Contracts:** RFC-0002 to [RFC-0005](0005-protocol-v1-values-errors.md), [RFC-0007](0007-paths.md), and [RFC-0009](0009-find-nodes.md) to [RFC-0011](0011-large-answers.md).
 
 **Question:** is the contract usable from applications?
 
@@ -46,15 +46,17 @@ These go into **RFC-0012**, which the owner accepts before any code.
 
 ### Wave 5a: the rules
 
-- [ ] **T1. RFC-0012: the server.** Addresses, requests and responses, logins and roles, deadlines, limits, and the list of capabilities, with an OpenAPI description in `spec/protocol/`. *Done when* the owner has accepted it.
+- [ ] **T1. RFC-0012: the server.** Addresses, requests and responses, logins and roles, deadlines, limits, and the list of capabilities, with an OpenAPI description in `spec/protocol/`. *Done when* the owner has accepted it. **Accepted 2027-01-02;** the OpenAPI description is still to be written.
 
 ### Wave 5b: the server
 
-- [ ] **T2. Deadlines, limits, and cancelling in the engine.** *Done when* a cancelled read stops within 100 ms on 1 million edges, and a write that is cancelled at any moment is either whole with its receipt, or not there, in random tests with kills.
-- [ ] **T3. Logins.** `manjo init` makes an admin token in a file that only its owner can read. `manjo token create`, `list`, and `revoke`, with the roles reader, writer, and admin. *Done when* no token is ever in a log, an error, or the database, and a test looks for that.
+- [x] **T2. Deadlines, limits, and cancelling in the engine.** *Done when* a cancelled read stops within 100 ms on 1 million edges, and a write that is cancelled at any moment is either whole with its receipt, or not there, in random tests with kills.
+- [x] **T3. Logins.** `manjo init` makes an admin token in a file that only its owner can read. `manjo token create`, `list`, and `revoke`, with the roles reader, writer, and admin. *Done when* no token is ever in a log, an error, or the database, and a test looks for that.
 - [ ] **T4. `manjo serve`, reading.** Every address of part A except `write`. It listens **on this computer only, and has no switch to change that.** A token is needed here too, because any website open in a browser can send requests to this computer. `Host` and `Origin` are checked. *Done when* each answer is the same JSON as that of the engine, in the random comparison through the server, and a request from a foreign website is refused.
-- [ ] **T5. Writing.** With a request ID from the client, and the login's name in receipt and log. *Done when* the connection is cut at random moments, the client sends again, and each write is there exactly once.
+  - **So far:** every address answers as the engine does in fixed examples, and web pages are refused. The random comparison through the server is missing.
+- [x] **T5. Writing.** With a request ID from the client, and the login's name in receipt and log. *Done when* the connection is cut at random moments, the client sends again, and each write is there exactly once.
 - [ ] **T6. Many at once, and stopping.** Limits on reads at a time, on the queue of writers, and on memory. On stop it takes no new requests, and ends the running ones. *Done when* 100 clients at once get answers or `overloaded`, never anything else, and a kill at any moment leaves a database that passes `check`.
+  - **So far:** all of that, with up to 50 nodes. Large counts together, which the limit on memory is for, were not measured.
 
 ### Wave 5c: the client
 

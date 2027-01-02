@@ -13,7 +13,6 @@ mod meet;
 
 use std::collections::{BTreeSet, HashSet};
 use std::rc::Rc;
-use std::time::Instant;
 
 use manjo_core::{CatalogId, EdgeId, NodeId, Value, value_to_json};
 use manjo_graph::layout::{Direction, Properties, PropertyKey};
@@ -22,6 +21,7 @@ use manjo_mql::Code as Mql;
 use manjo_store_redb::Reader;
 use serde_json::{Map, Value as Json, json};
 
+use crate::bounds::{Going, Taken, Watch, Within, cancelled};
 use crate::database::{Database, Options};
 use crate::error::{Error, Result};
 use crate::path_request::{Hop, Parser, Request, Shown};
@@ -37,7 +37,7 @@ impl Database {
     /// Any error of RFC-0007 §4 and §7, `storage_failed`, or `corrupt`. There is
     /// never a partial result.
     pub fn reach(&self, request: &Json) -> Result<Json> {
-        self.path(request, &["max_nodes", "nearest", "include_start"], reach)
+        self.freely().reach(request)
     }
 
     /// Finds one shortest path between two nodes. Takes and gives the JSON of
@@ -46,6 +46,26 @@ impl Database {
     /// # Errors
     ///
     /// As for [`Database::reach`]. That there is no path is not an error.
+    pub fn shortest_path(&self, request: &Json) -> Result<Json> {
+        self.freely().shortest_path(request)
+    }
+}
+
+impl Within<'_> {
+    /// As [`Database::reach`], within the bounds.
+    ///
+    /// # Errors
+    ///
+    /// As there, and `cancelled`.
+    pub fn reach(&self, request: &Json) -> Result<Json> {
+        self.path(request, &["max_nodes", "nearest", "include_start"], reach)
+    }
+
+    /// As [`Database::shortest_path`], within the bounds.
+    ///
+    /// # Errors
+    ///
+    /// As there, and `cancelled`.
     pub fn shortest_path(&self, request: &Json) -> Result<Json> {
         self.path(request, &["target", "min_depth"], shortest_path)
     }
@@ -56,25 +76,28 @@ impl Database {
         own: &[&str],
         run: fn(&Request, &mut Search<'_>) -> Result<Json>,
     ) -> Result<Json> {
+        let options = &self.db.options;
         let snapshot = self
+            .db
             .graph
             .read()
             .map_err(|error| Error::from(error).of_read())?;
-        let deadline = Instant::now() + self.options.read_time;
+        let watch = self.watch(options.read_time);
         let answer = Parser {
             snapshot: &snapshot,
         }
         .request(request, own)
         .and_then(|request| {
             let most = match request.nearest {
-                Some(_) => self.options.counted_edges,
-                None => self.options.examined_edges,
+                Some(_) => options.counted_edges,
+                None => options.examined_edges,
             };
             let mut search = Search {
                 snapshot: &snapshot,
-                options: &self.options,
-                most,
-                deadline,
+                options,
+                most: self.edges(most),
+                watch,
+                memory: self.memory(),
                 arrivals: Vec::new(),
                 examined: 0,
                 complete: true,
@@ -177,12 +200,17 @@ struct Arrival {
     by: Option<(EdgeId, usize)>,
 }
 
+/// About what an arrival takes, in all the places that know of it. The lists double
+/// when they are full, so this is for the worst moment.
+const BYTES: usize = 160;
+
 struct Search<'s> {
     snapshot: &'s Snapshot<Reader>,
     options: &'s Options,
     /// How many edges it may look at.
     most: u64,
-    deadline: Instant,
+    watch: Watch,
+    memory: Taken,
     /// Each pair once, nearest first. An arrival looks at an edge at least once, so
     /// the budget for edges also bounds this list.
     arrivals: Vec<Arrival>,
@@ -264,12 +292,13 @@ impl Search<'_> {
     }
 
     fn in_time(&self) -> Result {
-        match Instant::now() >= self.deadline {
-            true => Err(Error::mql(
-                Mql::DeadlineExceeded,
-                "the search takes too long",
-            )),
-            false => Ok(()),
+        match self.watch.look() {
+            Going::On => Ok(()),
+            Going::Late => {
+                let message = "the search takes too long";
+                Err(Error::mql(Mql::DeadlineExceeded, message))
+            }
+            Going::Stopped => Err(cancelled()),
         }
     }
 
@@ -315,6 +344,7 @@ impl Search<'_> {
             let (edge, neighbor) = end?;
             if self.examined.is_multiple_of(32) {
                 self.in_time()?;
+                self.memory.grow(self.arrivals.len() * BYTES)?;
             }
             self.examined += 1;
             if let Some(begin) = hop.conditions
@@ -381,7 +411,11 @@ impl Search<'_> {
         let (snapshot, catalog) = (self.snapshot, self.snapshot.catalog());
         let gone = |what: String| manjo_graph::Error::Corrupt(format!("{what} is gone"));
         let (mut nodes, mut edges) = (Map::new(), Map::new());
-        for id in &self.nodes {
+        for (n, id) in self.nodes.iter().enumerate() {
+            // Each is read from the store, and there can be many.
+            if n % 32 == 31 {
+                self.in_time()?;
+            }
             let node = snapshot
                 .node(*id)?
                 .ok_or_else(|| gone(format!("node {id}")))?;
@@ -389,7 +423,10 @@ impl Search<'_> {
             let of = catalog.node_type_name(node.type_id);
             nodes.insert(id.to_string(), json!({"type": of, "properties": shown}));
         }
-        for id in &self.edges {
+        for (n, id) in self.edges.iter().enumerate() {
+            if n % 32 == 31 {
+                self.in_time()?;
+            }
             let edge = snapshot
                 .edge(*id)?
                 .ok_or_else(|| gone(format!("edge {id}")))?;

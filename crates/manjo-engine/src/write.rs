@@ -1,7 +1,7 @@
 //! Write documents (RFC-0002 §6, RFC-0004 §4).
 
 use std::collections::{BTreeSet, HashMap};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use manjo_core::Value;
 use manjo_graph::layout::{Properties, State};
@@ -10,6 +10,7 @@ use manjo_graph::{Effect, Element, Transaction, made, unrecorded_id};
 use manjo_mql::ir::{Bound, Constant, Expr, Property, PropertyUse, Statement, Term, WriteOp};
 use manjo_mql::{Code as Mql, Span, compile, request_fingerprint};
 
+use crate::bounds::{Going, Watch, Within, cancelled};
 use crate::database::{Database, Parameters};
 use crate::error::{Code, Error, Result};
 use crate::explain::Meter;
@@ -65,7 +66,8 @@ impl Database {
     /// outcome is unknown.
     pub fn write(&self, mql: &str, parameters: &Parameters) -> Result<Receipt> {
         let id = self.request_id()?;
-        self.write_with(id, mql, parameters, &mut Meter::default())
+        self.freely()
+            .write_with(id, mql, parameters, &mut Meter::default())
     }
 
     /// Runs a write document at most once for each request ID, which is a UUIDv7.
@@ -88,58 +90,14 @@ impl Database {
         mql: &str,
         parameters: &Parameters,
     ) -> Result<Receipt> {
-        let id = self.admit(request_id)?;
-        let request = self.request(id, request_fingerprint(mql, parameters));
-        let wait = self.options.writer_wait;
-        let until = after(wait.saturating_add(self.options.write_time));
-        let flight = self.flights.start(id, request.fingerprint, until);
-        let _flight = flight.map_err(|held| match held {
-            Held::Late => Error::new(Code::WriterBusy, "the same request is still running"),
-            Held::Other => manjo_graph::Error::Conflict.into(),
-        })?;
-        // One that has committed needs no turn to be answered.
-        if let Some(found) = self.graph.read()?.answer(&request)? {
-            return restore(id, &found);
-        }
-        self.write_with(id, mql, parameters, &mut Meter::default())
+        self.freely().write_once(request_id, mql, parameters)
     }
 
     /// Asks what became of a write whose answer was lost, and waits up to `wait` for
     /// one that is still running. If it has not committed, it never will: a copy that
     /// arrives later is refused. Whoever still wants the change sends it with a new ID.
     pub fn lookup(&self, request_id: &str, wait: Duration) -> Lookup {
-        self.ask(request_id, after(wait))
-            .unwrap_or_else(|error| Lookup::Unknown(error.of_read()))
-    }
-
-    fn ask(&self, request_id: &str, until: Instant) -> Result<Lookup> {
-        let id = self.admit(request_id)?;
-        let request = self.request(id, [0; 32]);
-        if !self.flights.wait(&id, until) {
-            return Ok(Lookup::Pending);
-        }
-        if let Some(found) = self.graph.read()?.known(&request)? {
-            return match found.state {
-                State::Committed => Ok(Lookup::Committed(Box::new(restore(id, &found)?))),
-                State::Fence => Ok(Lookup::NotCommitted),
-            };
-        }
-        let left = until.saturating_duration_since(Instant::now());
-        let Some(_turn) = self.queue.wait(left) else {
-            return match self.flights.has(&id) {
-                true => Ok(Lookup::Pending),
-                false => {
-                    let message = "other writes are in the way of finding out";
-                    Err(Error::new(Code::WriterBusy, message))
-                }
-            };
-        };
-        let found = self.graph.fence(&request)?;
-        self.tidy();
-        match found {
-            Some(found) => Ok(Lookup::Committed(Box::new(restore(id, &found)?))),
-            None => Ok(Lookup::NotCommitted),
-        }
+        self.freely().lookup(request_id, wait)
     }
 
     /// Reads a request ID, and refuses one that may not be used now (RFC-0004 §3).
@@ -176,6 +134,90 @@ impl Database {
         committed.map(|found| restore(id, &found)).transpose()
     }
 
+    /// Runs a write document and undoes it. Its receipt says what would have
+    /// happened. It waits for its turn like any write.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Database::write`]. Nothing is changed in any case.
+    pub fn dry_run(&self, mql: &str, parameters: &Parameters) -> Result<Receipt> {
+        self.freely().dry_run(mql, parameters)
+    }
+}
+
+impl Within<'_> {
+    /// As [`Database::write_once`], within the bounds.
+    ///
+    /// # Errors
+    ///
+    /// As there, and `cancelled`, after which nothing is changed.
+    pub fn write_once(
+        &self,
+        request_id: &str,
+        mql: &str,
+        parameters: &Parameters,
+    ) -> Result<Receipt> {
+        let id = self.db.admit(request_id)?;
+        let request = self.request(id, request_fingerprint(mql, parameters));
+        let options = &self.db.options;
+        let watch = self.watch(options.writer_wait.saturating_add(options.write_time));
+        let flight = self.db.flights.start(id, request.fingerprint, &watch);
+        let _flight = flight.map_err(|held| match held {
+            Held::Late if watch.is_stopped() => cancelled(),
+            Held::Late => Error::new(Code::WriterBusy, "the same request is still running"),
+            Held::Other => manjo_graph::Error::Conflict.into(),
+        })?;
+        // One that has committed needs no turn to be answered.
+        if let Some(found) = self.db.graph.read()?.answer(&request)? {
+            return restore(id, &found);
+        }
+        self.write_with(id, mql, parameters, &mut Meter::default())
+    }
+
+    /// As [`Database::lookup`], within the bounds.
+    pub fn lookup(&self, request_id: &str, wait: Duration) -> Lookup {
+        self.ask(request_id, &self.watch(wait))
+            .unwrap_or_else(|error| Lookup::Unknown(error.of_read()))
+    }
+
+    fn ask(&self, request_id: &str, watch: &Watch) -> Result<Lookup> {
+        let id = self.db.admit(request_id)?;
+        let request = self.request(id, [0; 32]);
+        if !self.db.flights.wait(&id, watch) {
+            return Ok(Lookup::Pending);
+        }
+        if let Some(found) = self.db.graph.read()?.known(&request)? {
+            return match found.state {
+                State::Committed => Ok(Lookup::Committed(Box::new(restore(id, &found)?))),
+                State::Fence => Ok(Lookup::NotCommitted),
+            };
+        }
+        let Some(_turn) = self.db.queue.wait(watch) else {
+            return match self.db.flights.has(&id) {
+                true => Ok(Lookup::Pending),
+                false => {
+                    let message = "other writes are in the way of finding out";
+                    Err(Error::new(Code::WriterBusy, message))
+                }
+            };
+        };
+        let found = self.db.graph.fence(&request)?;
+        self.db.tidy();
+        match found {
+            Some(found) => Ok(Lookup::Committed(Box::new(restore(id, &found)?))),
+            None => Ok(Lookup::NotCommitted),
+        }
+    }
+
+    /// As [`Database::dry_run`], within the bounds.
+    ///
+    /// # Errors
+    ///
+    /// As there, and `cancelled`.
+    pub fn dry_run(&self, mql: &str, parameters: &Parameters) -> Result<Receipt> {
+        self.dry_run_measured(mql, parameters, &mut Meter::default())
+    }
+
     /// Runs a write document under an ID that is known to be good, and measures its
     /// steps.
     pub(crate) fn write_with(
@@ -187,22 +229,12 @@ impl Database {
     ) -> Result<Receipt> {
         let request = self.request(id, request_fingerprint(mql, parameters));
         let _turn = self.turn()?;
-        let stored = self.graph.write_as(&request, |tx| {
+        let stored = self.db.graph.write_as(&request, |tx| {
             let receipt = self.document(tx, mql, parameters, meter)?;
             Ok::<_, Error>(receipt.encode())
         })?;
-        self.tidy();
+        self.db.tidy();
         restore(id, &stored)
-    }
-
-    /// Runs a write document and undoes it. Its receipt says what would have
-    /// happened. It waits for its turn like any write.
-    ///
-    /// # Errors
-    ///
-    /// As for [`Database::write`]. Nothing is changed in any case.
-    pub fn dry_run(&self, mql: &str, parameters: &Parameters) -> Result<Receipt> {
-        self.dry_run_measured(mql, parameters, &mut Meter::default())
     }
 
     pub(crate) fn dry_run_measured(
@@ -213,7 +245,8 @@ impl Database {
     ) -> Result<Receipt> {
         let _turn = self.turn()?;
         let request = self.request(unrecorded_id([0; 16]), [0; 32]);
-        self.graph
+        self.db
+            .graph
             .dry_run(&request, |tx| self.document(tx, mql, parameters, meter))
     }
 
@@ -226,7 +259,7 @@ impl Database {
         parameters: &Parameters,
         meter: &mut Meter,
     ) -> Result<Receipt> {
-        let deadline = Instant::now() + self.options.write_time;
+        let watch = self.watch(self.db.options.write_time);
         let catalog = tx.catalog().clone();
         let bound = compile(mql, &catalog)?;
         let arguments = bound.arguments(parameters)?;
@@ -234,7 +267,7 @@ impl Database {
             let message = "a read document is not a write";
             return Err(Error::mql(Mql::UnsupportedCapability, message));
         };
-        let changes = self.options.changed_objects;
+        let changes = self.db.options.changed_objects;
         tx.allow_objects(changes + STEPS);
         let mut run = Run {
             tx,
@@ -248,7 +281,7 @@ impl Database {
         for (index, step) in plan.steps.iter().enumerate() {
             meter.enter(index, 0);
             run.span = step.span;
-            run.in_time(deadline)?;
+            run.in_time(&watch)?;
             run.tx.next_step();
             run.step(&step.op)?;
         }
@@ -263,15 +296,9 @@ impl Database {
         meter.stop(0);
         // The last moment at which a write can be stopped.
         run.span = Span::default();
-        run.in_time(deadline)?;
+        run.in_time(&watch)?;
         Ok(receipt)
     }
-}
-
-/// The moment after this long. "For ever" has no moment, and is a year here.
-fn after(wait: Duration) -> Instant {
-    let year = Duration::from_secs(365 * 24 * 60 * 60);
-    Instant::now() + wait.min(year)
 }
 
 /// The receipt as the client first got it.
@@ -351,10 +378,11 @@ impl<W: store::Write> Run<'_, '_, W> {
         }
     }
 
-    fn in_time(&self, deadline: Instant) -> Result {
-        match Instant::now() < deadline {
-            true => Ok(()),
-            false => Err(self.error(Mql::DeadlineExceeded, "the write takes too long")),
+    fn in_time(&self, watch: &Watch) -> Result {
+        match watch.look() {
+            Going::On => Ok(()),
+            Going::Late => Err(self.error(Mql::DeadlineExceeded, "the write takes too long")),
+            Going::Stopped => Err(cancelled()),
         }
     }
 
