@@ -523,6 +523,52 @@ fn searches_share_their_memory() {
     assert_eq!(place.post("/v1/paths/reach", &reach).1["total"], 50);
 }
 
+/// A count can take seconds. Whoever asks for something small must not wait for it.
+#[test]
+fn large_counts_do_not_hold_up_others() {
+    let limits = Limits {
+        counts: 1,
+        waiting_counts: 1,
+        reads: 1,
+        waiting_reads: 0,
+        ..Limits::default()
+    };
+    let place = Place::with(limits, |db| {
+        let schema = r#"{"format": 1, "nodeTypes": {"T": {}}, "relationshipTypes": {
+            "R": {"endpoints": [{"from": "T", "to": "T"}], "properties": {"v": {"kind": "int"}}}}}"#;
+        db.push(schema, false).unwrap();
+        db.write_tx(|tx| {
+            let nodes = (0..1000).map(|_| tx.add_node("T", []));
+            let nodes = nodes.collect::<Result<Vec<_>, _>>()?;
+            for (n, from) in nodes.iter().enumerate() {
+                for m in 0..30 {
+                    let to = nodes[(n * 31 + m * 97 + 1) % 1000];
+                    tx.add_edge("R", *from, to, [("v", Value::Int(1))])?;
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+    });
+    let count = json!({"start": {"id": "1"}, "max_depth": 32, "nearest": 0,
+        "steps": [{"direction": "out", "types": ["R"], "where": "e.v = 1"}]});
+    let counts: Vec<_> = (0..3)
+        .map(|_| place.begin("/v1/paths/reach", &count))
+        .collect();
+    let small = json!({"mql": "find t: T\nwhere t._id = \"5\"\nshow t._id"});
+    for _ in 0..20 {
+        // There is one place for reads, and nobody may wait for it.
+        assert_eq!(place.post("/v1/query", &small).0, 200);
+    }
+    // Of the three, one runs, one waits, and one is refused.
+    let mut answers: Vec<u16> = counts
+        .into_iter()
+        .map(|one| common::read(one).unwrap().0)
+        .collect();
+    answers.sort_unstable();
+    assert_eq!(answers, [200, 200, 429]);
+}
+
 /// The connection breaks at any moment, and the client sends the same again.
 #[test]
 fn a_write_whose_answer_is_lost_happens_once() {

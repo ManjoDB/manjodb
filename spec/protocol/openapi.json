@@ -1,0 +1,1292 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "ManjoDB protocol v1",
+  "version": "1",
+  "license": {
+   "name": "Apache-2.0",
+   "identifier": "Apache-2.0"
+  },
+  "description": "RFC-0012 has the rules, and RFC-0005 the values and errors. A test holds the answers of the server against this file."
+ },
+ "servers": [
+  {
+   "url": "http://127.0.0.1:7421"
+  }
+ ],
+ "security": [
+  {
+   "token": []
+  }
+ ],
+ "paths": {
+  "/v1/health": {
+   "get": {
+    "summary": "Whether it runs",
+    "x-role": "none",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Health"
+        }
+       }
+      }
+     },
+     "403": {
+      "$ref": "#/components/responses/403"
+     }
+    },
+    "security": []
+   }
+  },
+  "/v1/capabilities": {
+   "get": {
+    "summary": "What this server can do",
+    "x-role": "reader",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Capabilities"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/401"
+     },
+     "403": {
+      "$ref": "#/components/responses/403"
+     },
+     "429": {
+      "$ref": "#/components/responses/429"
+     }
+    }
+   }
+  },
+  "/v1/schema": {
+   "get": {
+    "summary": "The schema of the database",
+    "x-role": "reader",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Schema"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/401"
+     },
+     "403": {
+      "$ref": "#/components/responses/403"
+     },
+     "429": {
+      "$ref": "#/components/responses/429"
+     },
+     "500": {
+      "$ref": "#/components/responses/500"
+     }
+    }
+   }
+  },
+  "/v1/query": {
+   "post": {
+    "summary": "Run a read",
+    "x-role": "reader",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Page"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/400"
+     },
+     "401": {
+      "$ref": "#/components/responses/401"
+     },
+     "403": {
+      "$ref": "#/components/responses/403"
+     },
+     "413": {
+      "$ref": "#/components/responses/413"
+     },
+     "422": {
+      "$ref": "#/components/responses/422"
+     },
+     "429": {
+      "$ref": "#/components/responses/429"
+     },
+     "500": {
+      "$ref": "#/components/responses/500"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Query"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/validate": {
+   "post": {
+    "summary": "Check a document against the schema",
+    "x-role": "reader",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Signature"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/400"
+     },
+     "401": {
+      "$ref": "#/components/responses/401"
+     },
+     "403": {
+      "$ref": "#/components/responses/403"
+     },
+     "413": {
+      "$ref": "#/components/responses/413"
+     },
+     "422": {
+      "$ref": "#/components/responses/422"
+     },
+     "429": {
+      "$ref": "#/components/responses/429"
+     },
+     "500": {
+      "$ref": "#/components/responses/500"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Document"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/explain": {
+   "post": {
+    "summary": "Show how a document would run",
+    "x-role": "reader",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Plan"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/400"
+     },
+     "401": {
+      "$ref": "#/components/responses/401"
+     },
+     "403": {
+      "$ref": "#/components/responses/403"
+     },
+     "413": {
+      "$ref": "#/components/responses/413"
+     },
+     "422": {
+      "$ref": "#/components/responses/422"
+     },
+     "429": {
+      "$ref": "#/components/responses/429"
+     },
+     "500": {
+      "$ref": "#/components/responses/500"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Document"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/paths/reach": {
+   "post": {
+    "summary": "Find everything that can be reached",
+    "x-role": "reader",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../paths.schema.json#/$defs/reach_response"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/400"
+     },
+     "401": {
+      "$ref": "#/components/responses/401"
+     },
+     "403": {
+      "$ref": "#/components/responses/403"
+     },
+     "413": {
+      "$ref": "#/components/responses/413"
+     },
+     "422": {
+      "$ref": "#/components/responses/422"
+     },
+     "429": {
+      "$ref": "#/components/responses/429"
+     },
+     "500": {
+      "$ref": "#/components/responses/500"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Reach"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/paths/shortest": {
+   "post": {
+    "summary": "Find one shortest path",
+    "x-role": "reader",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../paths.schema.json#/$defs/shortest_response"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/400"
+     },
+     "401": {
+      "$ref": "#/components/responses/401"
+     },
+     "403": {
+      "$ref": "#/components/responses/403"
+     },
+     "413": {
+      "$ref": "#/components/responses/413"
+     },
+     "422": {
+      "$ref": "#/components/responses/422"
+     },
+     "429": {
+      "$ref": "#/components/responses/429"
+     },
+     "500": {
+      "$ref": "#/components/responses/500"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Shortest"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/nodes/find": {
+   "post": {
+    "summary": "Find nodes by a part of a name",
+    "x-role": "reader",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Candidates"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/400"
+     },
+     "401": {
+      "$ref": "#/components/responses/401"
+     },
+     "403": {
+      "$ref": "#/components/responses/403"
+     },
+     "413": {
+      "$ref": "#/components/responses/413"
+     },
+     "422": {
+      "$ref": "#/components/responses/422"
+     },
+     "429": {
+      "$ref": "#/components/responses/429"
+     },
+     "500": {
+      "$ref": "#/components/responses/500"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Find"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/write": {
+   "post": {
+    "summary": "Run a write, at most once for each request ID",
+    "x-role": "writer",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Receipt"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/400"
+     },
+     "401": {
+      "$ref": "#/components/responses/401"
+     },
+     "403": {
+      "$ref": "#/components/responses/403"
+     },
+     "409": {
+      "$ref": "#/components/responses/409"
+     },
+     "413": {
+      "$ref": "#/components/responses/413"
+     },
+     "422": {
+      "$ref": "#/components/responses/422"
+     },
+     "429": {
+      "$ref": "#/components/responses/429"
+     },
+     "500": {
+      "$ref": "#/components/responses/500"
+     },
+     "503": {
+      "$ref": "#/components/responses/503"
+     },
+     "507": {
+      "$ref": "#/components/responses/507"
+     }
+    },
+    "description": "If the answer is lost, send the same request again with the same ID, or ask `/v1/writes/{request_id}`.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Write"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/writes/{request_id}": {
+   "get": {
+    "summary": "What became of a write",
+    "x-role": "writer",
+    "responses": {
+     "200": {
+      "description": "Done",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Asked"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/400"
+     },
+     "401": {
+      "$ref": "#/components/responses/401"
+     },
+     "403": {
+      "$ref": "#/components/responses/403"
+     },
+     "429": {
+      "$ref": "#/components/responses/429"
+     }
+    },
+    "description": "`not_committed` is final: a copy that arrives later is refused.",
+    "parameters": [
+     {
+      "name": "request_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "wait_ms",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "minimum": 0,
+       "default": 0
+      },
+      "description": "How long to wait for one that is still running"
+     }
+    ]
+   }
+  }
+ },
+ "components": {
+  "securitySchemes": {
+   "token": {
+    "type": "http",
+    "scheme": "bearer",
+    "description": "`manjo token create` makes one"
+   }
+  },
+  "responses": {
+   "400": {
+    "description": "The request or the document is wrong",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   },
+   "401": {
+    "description": "No valid token",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   },
+   "403": {
+    "description": "The role is not enough, or the request comes from a web page",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   },
+   "409": {
+    "description": "Cancelled, or the request ID was used for something else",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   },
+   "413": {
+    "description": "The body is too large",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   },
+   "422": {
+    "description": "Refused by the data, or over a limit",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   },
+   "429": {
+    "description": "Too many others. Try again",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   },
+   "500": {
+    "description": "The storage failed, the data is damaged, or a mistake in ManjoDB",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   },
+   "503": {
+    "description": "Other writes took too long. Try again",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   },
+   "507": {
+    "description": "The disk is full",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   }
+  },
+  "schemas": {
+   "Query": {
+    "type": "object",
+    "required": [
+     "mql"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "mql": {
+      "type": "string",
+      "description": "A document in MQL, at most 64 KiB"
+     },
+     "params": {
+      "type": "object",
+      "additionalProperties": {
+       "$ref": "../paths.schema.json#/$defs/value"
+      },
+      "description": "The values of the parameters, by name without $"
+     },
+     "timeout_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 10000,
+      "description": "Milliseconds, waiting included. More than the server allows counts as what it allows"
+     },
+     "max_examined_edges": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "How many edges it may look at. More than the server allows counts as what it allows"
+     }
+    }
+   },
+   "Document": {
+    "type": "object",
+    "required": [
+     "mql"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "mql": {
+      "type": "string",
+      "description": "A document in MQL, at most 64 KiB"
+     },
+     "timeout_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 10000,
+      "description": "Milliseconds, waiting included. More than the server allows counts as what it allows"
+     }
+    }
+   },
+   "Write": {
+    "type": "object",
+    "required": [
+     "mql"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "request_id": {
+      "type": "string",
+      "description": "A UUID of version 7. Send the same one again if the answer is lost. Only a dry run goes without"
+     },
+     "mql": {
+      "type": "string",
+      "description": "A document in MQL, at most 64 KiB"
+     },
+     "params": {
+      "type": "object",
+      "additionalProperties": {
+       "$ref": "../paths.schema.json#/$defs/value"
+      },
+      "description": "The values of the parameters, by name without $"
+     },
+     "dry_run": {
+      "type": "boolean",
+      "default": false
+     },
+     "timeout_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 10000,
+      "description": "Milliseconds, waiting included. More than the server allows counts as what it allows"
+     }
+    }
+   },
+   "Reach": {
+    "type": "object",
+    "required": [
+     "start",
+     "steps",
+     "max_depth"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "start": {
+      "$ref": "../paths.schema.json#/$defs/reach_request/properties/start"
+     },
+     "steps": {
+      "$ref": "../paths.schema.json#/$defs/reach_request/properties/steps"
+     },
+     "finish": {
+      "$ref": "../paths.schema.json#/$defs/reach_request/properties/finish"
+     },
+     "ends_at": {
+      "$ref": "../paths.schema.json#/$defs/reach_request/properties/ends_at"
+     },
+     "max_depth": {
+      "$ref": "../paths.schema.json#/$defs/reach_request/properties/max_depth"
+     },
+     "show": {
+      "$ref": "../paths.schema.json#/$defs/reach_request/properties/show"
+     },
+     "max_nodes": {
+      "$ref": "../paths.schema.json#/$defs/reach_request/properties/max_nodes"
+     },
+     "nearest": {
+      "$ref": "../paths.schema.json#/$defs/reach_request/properties/nearest"
+     },
+     "include_start": {
+      "$ref": "../paths.schema.json#/$defs/reach_request/properties/include_start"
+     },
+     "params": {
+      "$ref": "../paths.schema.json#/$defs/reach_request/properties/params"
+     },
+     "timeout_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 10000,
+      "description": "Milliseconds, waiting included. More than the server allows counts as what it allows"
+     },
+     "max_examined_edges": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "How many edges it may look at. More than the server allows counts as what it allows"
+     }
+    },
+    "description": "RFC-0007, RFC-0010, and RFC-0011"
+   },
+   "Shortest": {
+    "type": "object",
+    "required": [
+     "start",
+     "target",
+     "steps",
+     "max_depth"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "start": {
+      "$ref": "../paths.schema.json#/$defs/shortest_request/properties/start"
+     },
+     "target": {
+      "$ref": "../paths.schema.json#/$defs/shortest_request/properties/target"
+     },
+     "steps": {
+      "$ref": "../paths.schema.json#/$defs/shortest_request/properties/steps"
+     },
+     "finish": {
+      "$ref": "../paths.schema.json#/$defs/shortest_request/properties/finish"
+     },
+     "ends_at": {
+      "$ref": "../paths.schema.json#/$defs/shortest_request/properties/ends_at"
+     },
+     "max_depth": {
+      "$ref": "../paths.schema.json#/$defs/shortest_request/properties/max_depth"
+     },
+     "show": {
+      "$ref": "../paths.schema.json#/$defs/shortest_request/properties/show"
+     },
+     "min_depth": {
+      "$ref": "../paths.schema.json#/$defs/shortest_request/properties/min_depth"
+     },
+     "params": {
+      "$ref": "../paths.schema.json#/$defs/shortest_request/properties/params"
+     },
+     "timeout_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 10000,
+      "description": "Milliseconds, waiting included. More than the server allows counts as what it allows"
+     },
+     "max_examined_edges": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "How many edges it may look at. More than the server allows counts as what it allows"
+     }
+    },
+    "description": "RFC-0007, RFC-0010, and RFC-0011"
+   },
+   "Find": {
+    "type": "object",
+    "required": [
+     "text"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+     },
+     "in": {
+      "type": "object",
+      "additionalProperties": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 50,
+      "default": 10
+     },
+     "timeout_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 10000,
+      "description": "Milliseconds, waiting included. More than the server allows counts as what it allows"
+     }
+    },
+    "description": "RFC-0009"
+   },
+   "Page": {
+    "type": "object",
+    "required": [
+     "rows",
+     "columns",
+     "page",
+     "meta"
+    ],
+    "properties": {
+     "rows": {
+      "type": "array",
+      "maxItems": 1000,
+      "items": {
+       "type": "object"
+      }
+     },
+     "columns": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [
+        "name",
+        "kind",
+        "may_be_missing"
+       ],
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "kind": {
+         "enum": [
+          "boolean",
+          "int",
+          "float",
+          "string",
+          "node_id",
+          "edge_id",
+          "unknown"
+         ]
+        },
+        "may_be_missing": {
+         "type": "boolean"
+        }
+       }
+      }
+     },
+     "page": {
+      "type": "object",
+      "required": [
+       "limit",
+       "has_more",
+       "cursor",
+       "continuation",
+       "stopped_by"
+      ],
+      "properties": {
+       "limit": {
+        "type": "integer"
+       },
+       "has_more": {
+        "type": "boolean"
+       },
+       "cursor": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "continuation": {
+        "enum": [
+         "cursor",
+         "none",
+         "unsupported_distinct"
+        ]
+       },
+       "stopped_by": {
+        "enum": [
+         "take",
+         "examined_edges",
+         "time",
+         null
+        ]
+       }
+      }
+     },
+     "meta": {
+      "type": "object",
+      "required": [
+       "commit_seq",
+       "catalog_epoch",
+       "examined_edges"
+      ],
+      "properties": {
+       "commit_seq": {
+        "$ref": "../paths.schema.json#/$defs/value"
+       },
+       "catalog_epoch": {
+        "$ref": "../paths.schema.json#/$defs/value"
+       },
+       "examined_edges": {
+        "$ref": "../paths.schema.json#/$defs/value"
+       }
+      }
+     }
+    }
+   },
+   "Receipt": {
+    "type": "object",
+    "required": [
+     "commit_outcome",
+     "dry_run",
+     "ids_provisional",
+     "catalog_epoch",
+     "counts",
+     "created",
+     "row"
+    ],
+    "properties": {
+     "request_id": {
+      "type": "string"
+     },
+     "commit_outcome": {
+      "enum": [
+       "committed",
+       "not_committed"
+      ]
+     },
+     "dry_run": {
+      "type": "boolean"
+     },
+     "ids_provisional": {
+      "type": "boolean"
+     },
+     "commit_seq": {
+      "$ref": "../paths.schema.json#/$defs/value"
+     },
+     "catalog_epoch": {
+      "$ref": "../paths.schema.json#/$defs/value"
+     },
+     "counts": {
+      "type": "object"
+     },
+     "created": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [
+        "alias",
+        "kind",
+        "id"
+       ],
+       "properties": {
+        "alias": {
+         "type": "string"
+        },
+        "kind": {
+         "enum": [
+          "node",
+          "edge"
+         ]
+        },
+        "id": {
+         "$ref": "../paths.schema.json#/$defs/id"
+        }
+       }
+      }
+     },
+     "row": {
+      "anyOf": [
+       {
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    }
+   },
+   "Asked": {
+    "type": "object",
+    "required": [
+     "state",
+     "receipt"
+    ],
+    "properties": {
+     "state": {
+      "enum": [
+       "committed",
+       "not_committed",
+       "pending",
+       "unknown"
+      ]
+     },
+     "receipt": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Receipt"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    }
+   },
+   "Candidates": {
+    "type": "object",
+    "required": [
+     "candidates",
+     "total",
+     "has_more",
+     "words",
+     "meta"
+    ],
+    "properties": {
+     "candidates": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+       "type": "object",
+       "required": [
+        "node",
+        "type",
+        "match",
+        "property",
+        "text",
+        "keys"
+       ],
+       "properties": {
+        "node": {
+         "$ref": "../paths.schema.json#/$defs/id"
+        },
+        "type": {
+         "type": "string"
+        },
+        "match": {
+         "enum": [
+          "exact",
+          "same_words",
+          "start",
+          "words",
+          "part"
+         ]
+        },
+        "property": {
+         "type": "string"
+        },
+        "text": {
+         "type": "string"
+        },
+        "keys": {
+         "type": "object"
+        }
+       }
+      }
+     },
+     "total": {
+      "$ref": "../paths.schema.json#/$defs/value"
+     },
+     "has_more": {
+      "type": "boolean"
+     },
+     "words": {
+      "anyOf": [
+       {
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "type": "object"
+     }
+    }
+   },
+   "Signature": {
+    "type": "object",
+    "required": [
+     "signature"
+    ],
+    "properties": {
+     "signature": {
+      "$ref": "../signature.schema.json"
+     }
+    }
+   },
+   "Plan": {
+    "type": "object",
+    "description": "For people and tools to look at. Its fields can change"
+   },
+   "Schema": {
+    "type": "object",
+    "required": [
+     "catalog_epoch",
+     "schema"
+    ],
+    "properties": {
+     "catalog_epoch": {
+      "$ref": "../paths.schema.json#/$defs/value"
+     },
+     "schema": {
+      "type": "object"
+     }
+    }
+   },
+   "Health": {
+    "type": "object",
+    "required": [
+     "status"
+    ],
+    "properties": {
+     "status": {
+      "const": "ok"
+     }
+    }
+   },
+   "Capabilities": {
+    "type": "object",
+    "required": [
+     "server_version",
+     "protocol",
+     "profiles",
+     "capabilities",
+     "limits"
+    ],
+    "properties": {
+     "server_version": {
+      "type": "string"
+     },
+     "protocol": {
+      "const": "v1"
+     },
+     "profiles": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "capabilities": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "limits": {
+      "type": "object",
+      "required": [
+       "timeout_ms",
+       "max_examined_edges",
+       "max_counted_edges",
+       "body_bytes"
+      ],
+      "properties": {
+       "timeout_ms": {
+        "type": "integer"
+       },
+       "max_examined_edges": {
+        "type": "integer"
+       },
+       "max_counted_edges": {
+        "type": "integer"
+       },
+       "body_bytes": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   },
+   "Error": {
+    "type": "object",
+    "required": [
+     "error"
+    ],
+    "properties": {
+     "error": {
+      "type": "object",
+      "required": [
+       "code",
+       "name",
+       "category",
+       "message",
+       "retryable",
+       "commit_outcome",
+       "request_id",
+       "spans",
+       "details"
+      ],
+      "properties": {
+       "code": {
+        "type": "string",
+        "description": "Stable. All are in ../errors.json"
+       },
+       "name": {
+        "type": "string"
+       },
+       "category": {
+        "type": "string"
+       },
+       "message": {
+        "type": "string",
+        "description": "For people. It can change"
+       },
+       "retryable": {
+        "enum": [
+         "no",
+         "same_request",
+         "after_backoff"
+        ]
+       },
+       "commit_outcome": {
+        "enum": [
+         "not_applicable",
+         "not_committed",
+         "unknown"
+        ]
+       },
+       "request_id": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "spans": {
+        "type": "array",
+        "items": {
+         "type": "object"
+        }
+       },
+       "details": {
+        "type": "object",
+        "description": "`retry_after_ms`, or the `cursor` of a read that found nothing yet"
+       }
+      }
+     }
+    }
+   }
+  }
+ }
+}
