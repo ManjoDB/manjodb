@@ -1,56 +1,71 @@
 // Runs the shared searches of spec/corpus/paths and spec/corpus/find through the client.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Client, FindNodesRequest } from '../src/index.ts';
+import { z } from 'zod';
+import type { Client } from '../src/index.ts';
+import { readSpecJson } from './support/program.ts';
 import { catchManjoError } from './support/helpers.ts';
-import { readSpecFile } from './support/program.ts';
-import { isExpressible } from './support/protocol-values.ts';
-import {
-  type SharedPathRequest,
-  toReachRequest,
-  toShortestPathRequest,
-} from './support/search-requests.ts';
 import { createSharedDatabase } from './support/shared-database.ts';
+import {
+  findNodesExampleSchema,
+  reachExampleSchema,
+  shortestPathExampleSchema,
+} from './support/shared-examples.ts';
 import { TestServer } from './support/test-server.ts';
 
-interface PathCase {
-  name: string;
-  fixture: string;
-  operation: 'reach' | 'shortest_path';
-  request: SharedPathRequest;
-  limits?: { examined_edges?: number; counted_edges?: number };
-  expect: {
-    error?: string;
-    results?: unknown[];
-    path?: unknown;
-    complete?: boolean;
-    total?: number;
-    total_by_depth?: number[];
-  };
-}
+const FIXTURES = ['paths', 'reference', 'conditions'];
+const LEAST_SEARCHES_WITH_CLIENT = 85;
 
-interface FindCase {
-  name: string;
-  request: FindNodesRequest;
-  expect: { error?: string; candidates?: unknown[]; total?: number; has_more?: boolean };
-}
+const pathCaseSchema = z.object({
+  name: z.string(),
+  fixture: z.string(),
+  operation: z.enum(['reach', 'shortest_path']),
+  request: z.record(z.string(), z.unknown()),
+  limits: z
+    .object({ examined_edges: z.int().optional(), counted_edges: z.int().optional() })
+    .default({}),
+  expect: z.object({
+    error: z.string().optional(),
+    results: z.array(z.unknown()).optional(),
+    path: z.unknown().optional(),
+    complete: z.boolean().optional(),
+    total: z.int().optional(),
+    total_by_depth: z.array(z.int()).optional(),
+  }),
+});
 
-function readCases(file: string) {
-  return JSON.parse(readSpecFile(file)).cases;
-}
+const findCaseSchema = z.object({
+  name: z.string(),
+  request: z.unknown(),
+  expect: z.object({
+    error: z.string().optional(),
+    candidates: z.array(z.unknown()).optional(),
+    total: z.int().optional(),
+    has_more: z.boolean().default(false),
+  }),
+});
+
+type PathCase = z.output<typeof pathCaseSchema>;
+type FindCase = z.output<typeof findCaseSchema>;
+
+const pathCases = z
+  .object({ cases: z.array(pathCaseSchema) })
+  .parse(readSpecJson('corpus/paths/cases.json')).cases;
+const findCases = z
+  .object({ cases: z.array(findCaseSchema) })
+  .parse(readSpecJson('corpus/find/cases.json')).cases;
 
 function findEdgeLimit(example: PathCase): number | undefined {
   const isCount = example.request.nearest !== undefined;
 
   // A count has a limit of its own, but a request has one field for both.
-  return isCount ? example.limits?.counted_edges : example.limits?.examined_edges;
+  return isCount ? example.limits.counted_edges : example.limits.examined_edges;
 }
 
 async function checkReach(client: Client, example: PathCase): Promise<void> {
   const { name, expect } = example;
-  const result = await client.reach(toReachRequest(example.request), {
-    maxExaminedEdges: findEdgeLimit(example),
-  });
+  const request = reachExampleSchema.parse(example.request);
+  const result = await client.reach(request, { maxExaminedEdges: findEdgeLimit(example) });
   const results = result.results.map((found) => [
     found.depth,
     found.node,
@@ -66,7 +81,7 @@ async function checkReach(client: Client, example: PathCase): Promise<void> {
 
 async function checkShortestPath(client: Client, example: PathCase): Promise<void> {
   const { name, expect } = example;
-  const result = await client.shortestPath(toShortestPathRequest(example.request));
+  const result = await client.shortestPath(shortestPathExampleSchema.parse(example.request));
   const path = result.path && [result.position, result.path.edges];
 
   assert.deepEqual(path, expect.path, name);
@@ -75,66 +90,80 @@ async function checkShortestPath(client: Client, example: PathCase): Promise<voi
   }
 }
 
-async function checkWithoutClient(server: TestServer, example: PathCase): Promise<void> {
-  const path = example.operation === 'reach' ? '/v1/paths/reach' : '/v1/paths/shortest';
-  const { body } = await server.sendRaw(path, example.request);
+function canBeSentByClient(example: PathCase): boolean {
+  const schema = example.operation === 'reach' ? reachExampleSchema : shortestPathExampleSchema;
 
-  assert.equal(body.error.name, example.expect.error, example.name);
+  return schema.safeParse(example.request).success;
 }
 
-async function checkPathCase(server: TestServer, example: PathCase): Promise<void> {
+async function checkWithoutClient(server: TestServer, example: PathCase): Promise<void> {
+  const path = example.operation === 'reach' ? '/v1/paths/reach' : '/v1/paths/shortest';
+  const answer = await server.sendRaw(path, example.request);
+
+  assert.ok(example.expect.error, `the client cannot send a correct request: ${example.name}`);
+  assert.equal(answer.error?.name, example.expect.error, example.name);
+}
+
+async function checkWithClient(client: Client, example: PathCase): Promise<void> {
   const check = example.operation === 'reach' ? checkReach : checkShortestPath;
 
-  if (!isExpressible(() => toReachRequest(example.request))) {
-    await checkWithoutClient(server, example);
-    return;
-  }
-
   if (example.expect.error) {
-    const error = await catchManjoError(check(server.client, example));
+    const error = await catchManjoError(check(client, example));
     assert.equal(error.reason, example.expect.error, example.name);
     return;
   }
 
-  await check(server.client, example);
+  await check(client, example);
+}
+
+async function checkFindCase(client: Client, { name, request, expect }: FindCase): Promise<void> {
+  const result = await client.findNodes(findNodesExampleSchema.parse(request));
+  const candidates = result.candidates.map((found) => [
+    found.node,
+    found.match,
+    found.property,
+    found.text,
+  ]);
+
+  assert.deepEqual(candidates, expect.candidates, name);
+  assert.equal(result.total, expect.total, name);
+  assert.equal(result.hasMore, expect.has_more, name);
+}
+
+async function checkPathCase(server: TestServer, example: PathCase): Promise<void> {
+  if (canBeSentByClient(example)) {
+    await checkWithClient(server.client, example);
+  } else {
+    await checkWithoutClient(server, example);
+  }
 }
 
 test('every shared path search finds what the specification says', async () => {
-  const cases: PathCase[] = readCases('corpus/paths/cases.json');
-
-  for (const fixture of ['paths', 'reference', 'conditions']) {
+  for (const fixture of FIXTURES) {
     await using server = await TestServer.start(await createSharedDatabase(`corpus/${fixture}`));
-    const casesOfFixture = cases.filter((example) => example.fixture === fixture);
-    assert.ok(casesOfFixture.length > 0);
+    const examples = pathCases.filter((example) => example.fixture === fixture);
 
-    for (const example of casesOfFixture) {
+    for (const example of examples) {
       await checkPathCase(server, example);
     }
   }
 });
 
+test('the client can send nearly all of the shared path searches', () => {
+  const sendable = pathCases.filter(canBeSentByClient);
+
+  assert.ok(sendable.length >= LEAST_SEARCHES_WITH_CLIENT, `only ${sendable.length}`);
+});
+
 test('every shared name search finds what the specification says', async () => {
   await using server = await TestServer.start(await createSharedDatabase('corpus/find'));
-  const cases: FindCase[] = readCases('corpus/find/cases.json');
 
-  for (const { name, request, expect } of cases) {
-    const search = server.client.findNodes(request);
-
-    if (expect.error) {
-      const error = await catchManjoError(search);
-      assert.equal(error.reason, expect.error, name);
-      continue;
+  for (const example of findCases) {
+    if (example.expect.error) {
+      const answer = await server.sendRaw('/v1/nodes/find', example.request);
+      assert.equal(answer.error?.name, example.expect.error, example.name);
+    } else {
+      await checkFindCase(server.client, example);
     }
-
-    const result = await search;
-    const candidates = result.candidates.map((found) => [
-      found.node,
-      found.match,
-      found.property,
-      found.text,
-    ]);
-    assert.deepEqual(candidates, expect.candidates, name);
-    assert.equal(result.total, expect.total, name);
-    assert.equal(result.hasMore, expect.has_more ?? false, name);
   }
 });

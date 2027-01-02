@@ -2,36 +2,50 @@
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import { test } from 'node:test';
-import { createRequestId, type Receipt, type Row } from '../src/index.ts';
+import { z } from 'zod';
+import {
+  createRequestId,
+  type ManjoError,
+  mql,
+  type MqlQuery,
+  type Receipt,
+  type Value,
+} from '../src/index.ts';
 import { catchManjoError } from './support/helpers.ts';
-import { copyDatabase, findSpecFile, readSpecFile } from './support/program.ts';
-import { isExpressible, toParameters } from './support/protocol-values.ts';
+import { copyDatabase, findSpecFile, readSpecFile, readSpecJson } from './support/program.ts';
 import { createSharedDatabase } from './support/shared-database.ts';
+import { parametersSchema } from './support/shared-examples.ts';
 import { TestServer } from './support/test-server.ts';
 
 const CASES_FOLDER = 'corpus/reference/cases';
 const EXPECTED_RUNS = 40;
 
-interface Expectation {
-  error?: string;
-  line?: number;
-  rows?: Row[];
-  has_more?: boolean;
-  counts?: Partial<Receipt['counts']>;
-  replayed?: boolean;
-  unchanged?: boolean;
-}
+const expectationSchema = z.strictObject({
+  error: z.string().optional(),
+  line: z.int().optional(),
+  rows: z.array(z.unknown()).optional(),
+  has_more: z.boolean().optional(),
+  counts: z.looseObject({}).optional(),
+  replayed: z.boolean().optional(),
+  unchanged: z.boolean().optional(),
+});
 
-interface Run {
+const runSchema = z.strictObject({
   /** A write that only prepares the next run. */
-  apply?: string;
-  mql?: string;
-  params?: Record<string, unknown>;
+  apply: z.string().optional(),
+  mql: z.string().optional(),
+  params: z.record(z.string(), z.unknown()).default({}),
   /** Runs with the same label send the same request ID. */
-  request?: string;
-  limits?: { examined_edges?: number };
-  expect: Expectation;
-}
+  request: z.string().optional(),
+  limits: z.object({ examined_edges: z.int() }).optional(),
+  expect: expectationSchema.default({}),
+});
+
+const caseSchema = z.object({ runs: z.array(runSchema) });
+const cursorReferenceSchema = z.object({ $cursor_of_run: z.int() });
+
+type Expectation = z.output<typeof expectationSchema>;
+type Run = z.output<typeof runSchema>;
 
 interface SentWrite {
   requestId: string;
@@ -43,79 +57,77 @@ class CasePlayer {
   private readonly server: TestServer;
   private readonly name: string;
   private readonly sentWrites = new Map<string, SentWrite>();
-  private readonly cursors: (string | null)[] = [];
+  private readonly cursorOfRun = new Map<number, string | null>();
 
   constructor(server: TestServer, name: string) {
     this.server = server;
     this.name = name;
   }
 
-  async play(run: Run, defaultQuery: string): Promise<void> {
+  async play(run: Run, runNumber: number, defaultText: string): Promise<void> {
     if (run.apply) {
-      await this.server.client.write(run.apply);
-      this.cursors.push(null);
+      await this.server.client.write({ text: run.apply, parameters: {} });
       return;
     }
 
-    const query = run.mql ?? defaultQuery;
-    const values = this.fillInCursors(run.params ?? {});
+    const text = run.mql ?? defaultText;
+    const values = this.fillInCursors(run.params);
+    const parameters = parametersSchema.safeParse(values);
 
-    if (!isExpressible(() => toParameters(values))) {
-      await this.playWithoutClient(run, query, values);
-    } else if (isWrite(query)) {
-      await this.playWrite(run, query, values);
+    if (!parameters.success) {
+      await this.playWithoutClient(run, text, values);
+      return;
+    }
+
+    const query = { text, parameters: parameters.data };
+    if (isWrite(text)) {
+      await this.playWrite(run, query);
     } else {
-      await this.playRead(run, query, values);
+      await this.playRead(run, runNumber, query);
     }
   }
 
-  // A run can ask for the cursor of an earlier run, whose number starts at 1.
   private fillInCursors(values: Record<string, unknown>): Record<string, unknown> {
     const filled: Record<string, unknown> = {};
     for (const [name, value] of Object.entries(values)) {
-      const runNumber = Object(value).$cursor_of_run;
-      filled[name] = runNumber ? this.cursors[runNumber - 1] : value;
+      const reference = cursorReferenceSchema.safeParse(value);
+      filled[name] = reference.success
+        ? this.cursorOfRun.get(reference.data.$cursor_of_run)
+        : value;
     }
 
     return filled;
   }
 
-  private async playWithoutClient(
-    run: Run,
-    query: string,
-    values: Record<string, unknown>,
-  ): Promise<void> {
-    const { body } = await this.server.sendRaw('/v1/query', { mql: query, params: values });
+  private async playWithoutClient(run: Run, text: string, values: unknown): Promise<void> {
+    const answer = await this.server.sendRaw('/v1/query', { mql: text, params: values });
 
-    assert.equal(body.error.name, run.expect.error, this.name);
-    this.cursors.push(null);
+    assert.equal(answer.error?.name, run.expect.error, this.name);
   }
 
-  private async playRead(run: Run, query: string, values: Record<string, unknown>): Promise<void> {
+  private async playRead(run: Run, runNumber: number, query: MqlQuery): Promise<void> {
     const options = { maxExaminedEdges: run.limits?.examined_edges };
-    const request = this.server.client.query(query, toParameters(values), options);
+    const request = this.server.client.query(query, options);
 
     if (run.expect.error) {
-      await this.expectError(request, run.expect);
-      this.cursors.push(null);
+      this.checkError(await catchManjoError(request), run.expect);
       return;
     }
 
     const page = await request;
     assert.deepEqual(page.rows, run.expect.rows, this.name);
     assert.equal(page.hasMore, run.expect.has_more, this.name);
-    this.cursors.push(page.cursor);
+    this.cursorOfRun.set(runNumber, page.cursor);
   }
 
-  private async playWrite(run: Run, query: string, values: Record<string, unknown>): Promise<void> {
+  private async playWrite(run: Run, query: MqlQuery): Promise<void> {
     const commitsBefore = await this.countCommits();
     const sentWrite = this.findSentWrite(run.request);
-    const request = this.server.client.write(query, toParameters(values), {
-      requestId: sentWrite.requestId,
-    });
+    const request = this.server.client.write(query, { requestId: sentWrite.requestId });
 
     if (run.expect.error) {
-      const error = await this.expectError(request, run.expect);
+      const error = await catchManjoError(request);
+      this.checkError(error, run.expect);
       assert.equal(error.commitOutcome, 'not_committed', this.name);
     } else {
       this.checkReceipt(await request, sentWrite, run.expect);
@@ -124,20 +136,17 @@ class CasePlayer {
     if (run.expect.unchanged) {
       assert.equal(await this.countCommits(), commitsBefore, this.name);
     }
-
-    this.cursors.push(null);
   }
 
-  private findSentWrite(label: string | undefined): SentWrite {
-    const earlierWrite = label && this.sentWrites.get(label);
+  // A run without a label is always a new write.
+  private findSentWrite(label = createRequestId()): SentWrite {
+    const earlierWrite = this.sentWrites.get(label);
     if (earlierWrite) {
       return earlierWrite;
     }
 
     const newWrite: SentWrite = { requestId: createRequestId() };
-    if (label) {
-      this.sentWrites.set(label, newWrite);
-    }
+    this.sentWrites.set(label, newWrite);
 
     return newWrite;
   }
@@ -158,26 +167,24 @@ class CasePlayer {
     sentWrite.receipt = receipt;
   }
 
-  private async expectError(request: Promise<unknown>, expected: Expectation) {
-    const error = await catchManjoError(request);
+  private checkError(error: ManjoError, expected: Expectation): void {
     assert.equal(error.reason, expected.error, this.name);
 
     if (expected.line) {
-      assert.equal(error.spans[0]?.start.line, expected.line, this.name);
+      assert.equal(error.spans[0].start.line, expected.line, this.name);
     }
-
-    return error;
   }
 
-  private async countCommits() {
-    const page = await this.server.client.query('find u: User\nshow u._id\ntake 1');
+  private async countCommits(): Promise<Value> {
+    const page = await this.server.client.query(mql`find u: User
+      show u._id`);
 
     return page.commitSequence;
   }
 }
 
-function isWrite(query: string): boolean {
-  return query.trimStart().startsWith('write');
+function isWrite(text: string): boolean {
+  return text.trimStart().startsWith('write');
 }
 
 function findCaseNames(): string[] {
@@ -191,13 +198,13 @@ test('every shared query does what the specification says', async () => {
   let playedRuns = 0;
 
   for (const name of findCaseNames()) {
-    const query = readSpecFile(`${CASES_FOLDER}/${name}.manjoql`);
-    const { runs } = JSON.parse(readSpecFile(`${CASES_FOLDER}/${name}.json`)) as { runs: Run[] };
+    const text = readSpecFile(`${CASES_FOLDER}/${name}.manjoql`);
+    const { runs } = caseSchema.parse(readSpecJson(`${CASES_FOLDER}/${name}.json`));
     await using server = await TestServer.start(copyDatabase(databaseFolder));
     const player = new CasePlayer(server, name);
 
-    for (const run of runs) {
-      await player.play(run, query);
+    for (const [index, run] of runs.entries()) {
+      await player.play(run, index + 1, text);
       playedRuns++;
     }
   }

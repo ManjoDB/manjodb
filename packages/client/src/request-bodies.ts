@@ -1,7 +1,13 @@
-import type { NodeReference, PathRequest, ReachRequest, ShortestPathRequest } from './types.ts';
+import type { MqlQuery } from './mql.ts';
+import type { NodeReference, PathRequest, ReachRequest, ShortestPathRequest } from './requests.ts';
 import { encodeParameters, encodeValue } from './values.ts';
 
 type Body = Record<string, unknown>;
+
+/** Writes a query with the names of the protocol. */
+export function createQueryBody(query: MqlQuery): Body {
+  return { mql: query.text, params: encodeParameters(query.parameters) };
+}
 
 /** Writes a request for `reach` with the names of the protocol. */
 export function createReachBody(request: ReachRequest): Body {
@@ -39,8 +45,7 @@ function createPathBody(request: PathRequest): Body {
 }
 
 function encodeNodeReference(reference: NodeReference): unknown {
-  const isFoundByKey = typeof reference === 'object' && reference !== null && 'value' in reference;
-  if (!isFoundByKey) {
+  if ('id' in reference) {
     return reference;
   }
 

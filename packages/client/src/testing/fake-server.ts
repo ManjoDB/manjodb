@@ -1,6 +1,10 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { text } from 'node:stream/consumers';
+import { z } from 'zod';
 import { Client } from '../client.ts';
+import { findPort } from './find-port.ts';
+
+const bodySchema = z.record(z.string(), z.unknown());
 
 /** How the fake server reacts to one request. */
 export type Reaction = (response: ServerResponse) => void;
@@ -31,8 +35,7 @@ export class FakeServer {
   }
 
   get url(): string {
-    const { port } = this.server.address() as AddressInfo;
-    return `http://127.0.0.1:${port}`;
+    return `http://127.0.0.1:${findPort(this.server)}`;
   }
 
   /** Creates a client that talks to this server. */
@@ -47,25 +50,16 @@ export class FakeServer {
   }
 
   private async receive(request: IncomingMessage, response: ServerResponse): Promise<void> {
-    const text = await readText(request);
+    const body = await text(request);
     const reaction = this.reactions[this.requests.length] ?? this.reactions.at(-1);
 
     this.requests.push({
       path: request.url ?? '',
       token: request.headers.authorization,
-      body: text === '' ? {} : JSON.parse(text),
+      body: body === '' ? {} : bodySchema.parse(JSON.parse(body)),
     });
     reaction?.(response);
   }
-}
-
-async function readText(request: IncomingMessage): Promise<string> {
-  let text = '';
-  for await (const part of request) {
-    text += part;
-  }
-
-  return text;
 }
 
 /** Answers with JSON. */

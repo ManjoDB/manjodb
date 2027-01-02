@@ -1,20 +1,29 @@
-import type { Client, Parameters } from '../../src/index.ts';
+import { z } from 'zod';
+import { type Client, type MqlQuery, type Parameters } from '../../src/index.ts';
 import { chooseNewFolder, findSpecFile, readSpecFile, runManjo } from './program.ts';
-import { toParameter } from './protocol-values.ts';
+import { parametersSchema } from './shared-examples.ts';
 import { TestServer } from './test-server.ts';
 
-interface SharedNode {
-  node: string;
-  type: string;
-  properties?: Record<string, unknown>;
-}
+const nodeSchema = z.object({
+  node: z.string(),
+  type: z.string(),
+  properties: parametersSchema.default({}),
+});
 
-interface SharedEdge {
-  edge: string;
-  type: string;
-  from: string;
-  to: string;
-  properties?: Record<string, unknown>;
+const edgeSchema = z.object({
+  edge: z.string(),
+  type: z.string(),
+  from: z.string(),
+  to: z.string(),
+  properties: parametersSchema.default({}),
+});
+
+type SharedNode = z.output<typeof nodeSchema>;
+type SharedEdge = z.output<typeof edgeSchema>;
+
+interface SharedObjects {
+  nodes: SharedNode[];
+  edges: SharedEdge[];
 }
 
 /** Creates an empty database with a schema of the specification. */
@@ -44,25 +53,29 @@ export async function createSharedDatabase(specFolder: string): Promise<string> 
   return folder;
 }
 
-function readObjects(dataFile: string): { nodes: SharedNode[]; edges: SharedEdge[] } {
+function readObjects(dataFile: string): SharedObjects {
   // The first line has the counters for new IDs, which follow from the objects.
   const [, ...lines] = readSpecFile(dataFile).trim().split('\n');
-  const objects = lines.map((line) => JSON.parse(line));
+  const objects: SharedObjects = { nodes: [], edges: [] };
 
-  return {
-    nodes: objects.filter((object) => object.node),
-    edges: objects.filter((object) => object.edge),
-  };
+  for (const line of lines) {
+    const object = z.union([nodeSchema, edgeSchema]).parse(JSON.parse(line));
+    if ('node' in object) {
+      objects.nodes.push(object);
+    } else {
+      objects.edges.push(object);
+    }
+  }
+
+  return objects;
 }
 
 async function addNode(client: Client, node: SharedNode): Promise<void> {
   const { setLine, parameters } = describeProperties(node.properties);
-  const receipt = await client.write(
-    `write\n  add object: ${node.type}${setLine}\nend`,
-    parameters,
-  );
+  const text = `write\n  add object: ${node.type}${setLine}\nend`;
+  const receipt = await client.write({ text, parameters });
 
-  checkId(receipt.created[0]!.id, node.node);
+  checkId(receipt.created[0].id, node.node);
 }
 
 async function addEdge(
@@ -70,49 +83,50 @@ async function addEdge(
   edge: SharedEdge,
   typeOfNode: Map<string, string>,
 ): Promise<void> {
-  const { setLine, parameters } = describeProperties(edge.properties);
-  const query = [
-    'write',
-    `  node source: ${typeOfNode.get(edge.from)} by _id = $source`,
-    `  node target: ${typeOfNode.get(edge.to)} by _id = $target`,
-    `  connect source through object: ${edge.type} to target${setLine}`,
-    'end',
-  ].join('\n');
-  const allParameters = { ...parameters, source: edge.from, target: edge.to };
+  const query = createEdgeQuery(edge, typeOfNode);
+  let edgeId = await connectNodes(client, query);
 
-  let edgeId = await connectNodes(client, query, allParameters);
   // The examples leave out some IDs, so we use them up with edges that we remove again.
   while (Number(edgeId) < Number(edge.edge)) {
-    await client.write(
-      `write\n  edge object: ${edge.type} by _id = $id\n  remove edge object\nend`,
-      { id: edgeId },
-    );
-    edgeId = await connectNodes(client, query, allParameters);
+    await removeEdge(client, edge.type, edgeId);
+    edgeId = await connectNodes(client, query);
   }
 
   checkId(edgeId, edge.edge);
 }
 
-async function connectNodes(
-  client: Client,
-  query: string,
-  parameters: Parameters,
-): Promise<string> {
-  const receipt = await client.write(query, parameters);
+function createEdgeQuery(edge: SharedEdge, typeOfNode: Map<string, string>): MqlQuery {
+  const { setLine, parameters } = describeProperties(edge.properties);
+  const text = `
+    write
+      node source: ${typeOfNode.get(edge.from)} by _id = $source
+      node target: ${typeOfNode.get(edge.to)} by _id = $target
+      connect source through object: ${edge.type} to target ${setLine}
+    end`;
 
-  return receipt.created[0]!.id;
+  return { text, parameters: { ...parameters, source: edge.from, target: edge.to } };
 }
 
-function describeProperties(properties: Record<string, unknown> = {}): {
-  setLine: string;
-  parameters: Parameters;
-} {
+async function connectNodes(client: Client, query: MqlQuery): Promise<string> {
+  const receipt = await client.write(query);
+
+  return receipt.created[0].id;
+}
+
+async function removeEdge(client: Client, type: string, id: string): Promise<void> {
+  const text = `write\n  edge object: ${type} by _id = $id\n  remove edge object\nend`;
+
+  await client.write({ text, parameters: { id } });
+}
+
+function describeProperties(properties: Parameters): { setLine: string; parameters: Parameters } {
   const parameters: Parameters = {};
   const assignments: string[] = [];
 
-  for (const [index, [name, value]] of Object.entries(properties).entries()) {
-    parameters[`value${index}`] = toParameter(value);
-    assignments.push(`object.\`${name}\` = $value${index}`);
+  for (const [name, value] of Object.entries(properties)) {
+    const parameterName = `value${assignments.length}`;
+    parameters[parameterName] = value;
+    assignments.push(`object.\`${name}\` = $${parameterName}`);
   }
 
   const setLine = assignments.length > 0 ? `\n  set ${assignments.join(', ')}` : '';

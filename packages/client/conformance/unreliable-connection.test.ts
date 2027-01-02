@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Client, type CommitOutcome, createRequestId, ManjoError } from '../src/index.ts';
+import { type Client, type CommitOutcome, createRequestId, ManjoError, mql } from '../src/index.ts';
 import { collectRows, runAtTheSameTime } from './support/helpers.ts';
 import {
   ADD_REGION,
@@ -47,7 +47,7 @@ async function tryToWrite(
   timeoutMs: number,
 ): Promise<CommitOutcome | 'committed'> {
   try {
-    await client.write(ADD_REGION, {}, { requestId, timeoutMs });
+    await client.write(ADD_REGION, { requestId, timeoutMs });
     return 'committed';
   } catch (error) {
     assert.ok(error instanceof ManjoError, String(error));
@@ -82,7 +82,7 @@ test('over an unreliable connection, each write happens once or not at all', asy
   const regions = await collectRows(server.client.pages(ALL_REGIONS));
   assert.equal(regions.length, INITIAL_REGIONS + committedWrites);
   for (const fault of FAULTS) {
-    assert.ok(connection.faultCounts.get(fault)! > LEAST_FAULTS_OF_EACH_KIND, fault);
+    assert.ok(connection.countFaults(fault) > LEAST_FAULTS_OF_EACH_KIND, fault);
   }
 });
 
@@ -95,8 +95,10 @@ test('over an unreliable connection, a program sees what it has written', async 
       const key = `program-${program}-service-${number}`;
       await addService(connection.client, key, ENOUGH_TIME);
 
-      const query = 'find s: Service\nwhere s.key = $key\nshow s.key';
-      const page = await connection.client.query(query, { key }, ENOUGH_TIME);
+      const query = mql`find s: Service
+        where s.key = ${key}
+        show s.key`;
+      const page = await connection.client.query(query, ENOUGH_TIME);
       assert.deepEqual(page.rows, [{ s_key: key }]);
     }
   });

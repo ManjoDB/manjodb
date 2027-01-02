@@ -5,8 +5,9 @@ import {
   type Server,
   type ServerResponse,
 } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { buffer } from 'node:stream/consumers';
 import { Client } from '../../src/index.ts';
+import { findPort } from '../../src/testing/find-port.ts';
 import { wait } from './helpers.ts';
 import type { TestServer } from './test-server.ts';
 
@@ -33,16 +34,15 @@ interface Answer {
 /** A program between client and server, which spoils more than half of all messages. */
 export class UnreliableConnection {
   readonly client: Client;
-  readonly faultCounts = new Map<Fault, number>();
   private readonly target: TestServer;
   private readonly proxy: Server;
+  private readonly faultCounts = new Map<Fault, number>();
   private messagesOnTheirWay = 0;
 
   private constructor(target: TestServer, proxy: Server) {
     this.target = target;
     this.proxy = proxy;
-    const { port } = proxy.address() as AddressInfo;
-    this.client = new Client({ url: `http://127.0.0.1:${port}`, token: target.token });
+    this.client = new Client({ url: `http://127.0.0.1:${findPort(proxy)}`, token: target.token });
     proxy.on('request', (request, response) => this.receive(request, response));
   }
 
@@ -52,6 +52,11 @@ export class UnreliableConnection {
     await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
 
     return new UnreliableConnection(target, proxy);
+  }
+
+  /** Counts how often this has gone wrong. */
+  countFaults(fault: Fault): number {
+    return this.faultCounts.get(fault) ?? 0;
   }
 
   /** Waits for the last copies, which can arrive long after the client has gone on. */
@@ -71,7 +76,7 @@ export class UnreliableConnection {
     this.messagesOnTheirWay++;
 
     try {
-      const body = await readBody(request);
+      const body = await buffer(request);
       await this.passOn(request, body, response);
     } catch {
       response.destroy();
@@ -129,8 +134,8 @@ export class UnreliableConnection {
       return undefined;
     }
 
-    const fault = FAULTS[Math.floor(Math.random() * FAULTS.length)]!;
-    this.faultCounts.set(fault, (this.faultCounts.get(fault) ?? 0) + 1);
+    const fault = FAULTS[Math.floor(Math.random() * FAULTS.length)];
+    this.faultCounts.set(fault, this.countFaults(fault) + 1);
 
     return fault;
   }
@@ -148,17 +153,8 @@ export class UnreliableConnection {
       forwarded.end(body);
     });
 
-    return { status: answer.statusCode!, body: await readBody(answer) };
+    return { status: answer.statusCode ?? 500, body: await buffer(answer) };
   }
-}
-
-async function readBody(message: IncomingMessage): Promise<Buffer> {
-  const parts: Buffer[] = [];
-  for await (const part of message) {
-    parts.push(part);
-  }
-
-  return Buffer.concat(parts);
 }
 
 function sendWhole(response: ServerResponse, answer: Answer): void {

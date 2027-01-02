@@ -8,7 +8,7 @@ const TAKE_LINE = /^\s*take\s+\d+/;
 const TAKE_LINE_WITH_CURSOR = /^\s*take\s+\d+\s+after\b/;
 
 /** Adds the cursor to a query, so that it continues where the last page ended. */
-export function createNextPageQuery(query: string): string {
+export function createNextPageText(query: string): string {
   const lines = query.split('\n');
   const takeLineNumber = lines.findLastIndex((line) => TAKE_LINE.test(line));
 
@@ -16,7 +16,7 @@ export function createNextPageQuery(query: string): string {
     return `${query.trimEnd()}\ntake ${DEFAULT_PAGE_SIZE} after $${CURSOR_PARAMETER}`;
   }
 
-  const takeLine = lines[takeLineNumber]!;
+  const takeLine = lines[takeLineNumber];
   if (TAKE_LINE_WITH_CURSOR.test(takeLine)) {
     throw new QueryHasCursorError();
   }

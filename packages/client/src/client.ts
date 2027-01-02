@@ -4,29 +4,39 @@ import {
   NoNextPageError,
   UnsupportedProtocolError,
 } from './errors.ts';
-import { createNextPageQuery, CURSOR_PARAMETER } from './next-page.ts';
-import { createReachBody, createShortestPathBody } from './request-bodies.ts';
+import type { MqlQuery } from './mql.ts';
+import { createNextPageText, CURSOR_PARAMETER } from './next-page.ts';
+import { createQueryBody, createReachBody, createShortestPathBody } from './request-bodies.ts';
 import { createRequestId } from './request-id.ts';
-import { RequestSender } from './request-sender.ts';
-import * as responses from './responses.ts';
+import { RequestSender, type ServerRequest } from './request-sender.ts';
 import type {
-  Capabilities,
-  DatabaseSchema,
   FindNodesRequest,
-  FindNodesResult,
   LookupOptions,
-  Page,
   ReachRequest,
-  ReachResult,
   ReadOptions,
-  Receipt,
   RequestOptions,
   ShortestPathRequest,
-  ShortestPathResult,
   WriteOptions,
-  WriteStatus,
-} from './types.ts';
-import { encodeParameters, type Parameters } from './values.ts';
+} from './requests.ts';
+import {
+  type Capabilities,
+  capabilitiesSchema,
+  type DatabaseSchema,
+  databaseSchemaSchema,
+  type FindNodesResult,
+  findNodesResultSchema,
+  type Page,
+  pageSchema,
+  type ReachResult,
+  reachResultSchema,
+  type Receipt,
+  receiptSchema,
+  type ShortestPathResult,
+  shortestPathResultSchema,
+  validationSchema,
+  type WriteStatus,
+  writeStatusSchema,
+} from './responses.ts';
 
 const DEFAULT_URL = 'http://127.0.0.1:7421';
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -79,37 +89,18 @@ export class Client {
     });
   }
 
-  /** Reads the first page of a query. Put values into the parameters, never into the query text. */
-  async query(
-    query: string,
-    parameters: Parameters = {},
-    options: ReadOptions = {},
-  ): Promise<Page> {
-    const body = {
-      mql: query,
-      params: encodeParameters(parameters),
-      max_examined_edges: options.maxExaminedEdges,
-    };
-    const answer = await this.sender.send(
-      {
-        method: 'POST',
-        path: '/v1/query',
-        body,
-      },
-      options,
-    );
+  /** Reads the first page of a query. */
+  async query(query: MqlQuery, options: ReadOptions = {}): Promise<Page> {
+    const body = { ...createQueryBody(query), max_examined_edges: options.maxExaminedEdges };
+    const answer = await this.sender.send({ method: 'POST', path: '/v1/query', body }, options);
 
-    return responses.readPage(answer);
+    return pageSchema.parse(answer);
   }
 
   /** Reads all pages of a query. A later page can already show what was written in the meantime. */
-  async *pages(
-    query: string,
-    parameters: Parameters = {},
-    options: ReadOptions = {},
-  ): AsyncGenerator<Page> {
-    const nextPageQuery = createNextPageQuery(query);
-    let attempt = await this.tryToReadPage(query, parameters, options);
+  async *pages(query: MqlQuery, options: ReadOptions = {}): AsyncGenerator<Page> {
+    const nextPageText = createNextPageText(query.text);
+    let attempt = await this.tryToReadPage(query, options);
 
     while (true) {
       if (attempt.page) {
@@ -124,22 +115,15 @@ export class Client {
         throw new NoNextPageError();
       }
 
-      const nextParameters = {
-        ...parameters,
-        [CURSOR_PARAMETER]: attempt.cursor,
-      };
-      attempt = await this.tryToReadPage(nextPageQuery, nextParameters, options);
+      const parameters = { ...query.parameters, [CURSOR_PARAMETER]: attempt.cursor };
+      attempt = await this.tryToReadPage({ text: nextPageText, parameters }, options);
     }
   }
 
   // If the server reaches a limit before it finds a row, its error says where to continue.
-  private async tryToReadPage(
-    query: string,
-    parameters: Parameters,
-    options: ReadOptions,
-  ): Promise<PageAttempt> {
+  private async tryToReadPage(query: MqlQuery, options: ReadOptions): Promise<PageAttempt> {
     try {
-      const page = await this.query(query, parameters, options);
+      const page = await this.query(query, options);
       return { page, cursor: page.cursor };
     } catch (error) {
       if (error instanceof ManjoError && error.cursor !== undefined) {
@@ -151,54 +135,18 @@ export class Client {
   }
 
   /** Changes the database, and never does it twice, even if the connection breaks. */
-  async write(
-    query: string,
-    parameters: Parameters = {},
-    options: WriteOptions = {},
-  ): Promise<Receipt> {
-    if (options.dryRun) {
-      return this.tryOutWrite(query, parameters, options);
-    }
-
-    const requestId = options.requestId ?? createRequestId();
+  async write(query: MqlQuery, options: WriteOptions = {}): Promise<Receipt> {
+    // A dry run writes nothing, so it needs no ID.
+    const requestId = options.dryRun ? undefined : (options.requestId ?? createRequestId());
     const body = {
-      mql: query,
-      params: encodeParameters(parameters),
+      ...createQueryBody(query),
       request_id: requestId,
+      dry_run: options.dryRun,
     };
-    const answer = await this.sender.send(
-      {
-        method: 'POST',
-        path: '/v1/write',
-        body,
-        requestId,
-      },
-      options,
-    );
+    const request: ServerRequest = { method: 'POST', path: '/v1/write', body, requestId };
+    const answer = await this.sender.send(request, options);
 
-    return responses.readReceipt(answer);
-  }
-
-  private async tryOutWrite(
-    query: string,
-    parameters: Parameters,
-    options: RequestOptions,
-  ): Promise<Receipt> {
-    const body = {
-      mql: query,
-      params: encodeParameters(parameters),
-      dry_run: true,
-    };
-    const answer = await this.sender.send(
-      {
-        method: 'POST',
-        path: '/v1/write',
-        body,
-      },
-      options,
-    );
-
-    return responses.readReceipt(answer);
+    return receiptSchema.parse(answer);
   }
 
   /** Finds out what became of a write, for example after its answer was lost. */
@@ -207,7 +155,7 @@ export class Client {
     const path = `/v1/writes/${encodeURIComponent(requestId)}?wait_ms=${waitMs}`;
     const answer = await this.sender.send({ method: 'GET', path }, options);
 
-    return responses.readWriteStatus(answer);
+    return writeStatusSchema.parse(answer);
   }
 
   /** Finds every node that can be reached from a start, nearest first. */
@@ -225,7 +173,7 @@ export class Client {
       options,
     );
 
-    return responses.readReachResult(answer);
+    return reachResultSchema.parse(answer);
   }
 
   /** Finds one shortest path between two nodes. If there is none, that is not an error. */
@@ -246,7 +194,7 @@ export class Client {
       options,
     );
 
-    return responses.readShortestPathResult(answer);
+    return shortestPathResultSchema.parse(answer);
   }
 
   /** Finds nodes by a part of their name, for example for a search box. */
@@ -263,37 +211,37 @@ export class Client {
       options,
     );
 
-    return responses.readFindNodesResult(answer);
+    return findNodesResultSchema.parse(answer);
   }
 
   /** Reads the schema of the database. */
   async schema(options: RequestOptions = {}): Promise<DatabaseSchema> {
     const answer = await this.sender.send({ method: 'GET', path: '/v1/schema' }, options);
 
-    return responses.readSchema(answer);
+    return databaseSchemaSchema.parse(answer);
   }
 
   /** Checks a query without running it, and describes its parameters and columns. */
-  async validate(query: string, options: RequestOptions = {}): Promise<unknown> {
+  async validate(query: MqlQuery, options: RequestOptions = {}): Promise<unknown> {
     const answer = await this.sender.send(
       {
         method: 'POST',
         path: '/v1/validate',
-        body: { mql: query },
+        body: { mql: query.text },
       },
       options,
     );
 
-    return (answer as { signature: unknown }).signature;
+    return validationSchema.parse(answer).signature;
   }
 
   /** Shows how a query would run. This is for people, so its form can change. */
-  async explain(query: string, options: RequestOptions = {}): Promise<unknown> {
+  async explain(query: MqlQuery, options: RequestOptions = {}): Promise<unknown> {
     return this.sender.send(
       {
         method: 'POST',
         path: '/v1/explain',
-        body: { mql: query },
+        body: { mql: query.text },
       },
       options,
     );
@@ -309,6 +257,6 @@ export class Client {
       options,
     );
 
-    return responses.readCapabilities(answer);
+    return capabilitiesSchema.parse(answer);
   }
 }

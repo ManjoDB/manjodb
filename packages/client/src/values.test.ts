@@ -1,21 +1,22 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { z } from 'zod';
 import { InvalidValueError } from './errors.ts';
-import { decodeValue, encodeValue, float } from './values.ts';
+import { encodeValue, float, valueSchema } from './values.ts';
 
 const SHARED_EXAMPLES = new URL('../../../spec/conformance/values.json', import.meta.url);
 // `null` is a missing property, and JavaScript reads the other two as whole numbers.
 const ACCEPTED_BY_JAVASCRIPT = ['null', '1.0', '1e3'];
 
-interface SharedExamples {
-  accept: { json: string; kind: string; value: string }[];
-  reject: { json: string }[];
-}
+const sharedExamplesSchema = z.object({
+  accept: z.array(z.object({ json: z.string(), kind: z.string(), value: z.string() })),
+  reject: z.array(z.object({ json: z.string() })),
+});
 
-function readSharedExamples(): SharedExamples {
-  return JSON.parse(readFileSync(SHARED_EXAMPLES, 'utf8'));
-}
+const sharedExamples = sharedExamplesSchema.parse(
+  JSON.parse(readFileSync(SHARED_EXAMPLES, 'utf8')),
+);
 
 test('a value is sent without losing anything', () => {
   const examples = [
@@ -41,19 +42,19 @@ test('a value that would be changed is not sent', () => {
 });
 
 test('a large Int arrives as a bigint', () => {
-  assert.equal(decodeValue({ $int: '9007199254740991' }), 9007199254740991);
-  assert.equal(decodeValue({ $int: '9007199254740993' }), 9007199254740993n);
+  assert.equal(valueSchema.parse({ $int: '9007199254740991' }), 9007199254740991);
+  assert.equal(valueSchema.parse({ $int: '9007199254740993' }), 9007199254740993n);
 });
 
 test('a value of an unknown form is refused', () => {
   for (const value of [1.5, [], { $date: '2027-01-02' }, { $float: '' }, undefined]) {
-    assert.throws(() => decodeValue(value), InvalidValueError, JSON.stringify(value));
+    assert.throws(() => valueSchema.parse(value), z.ZodError, JSON.stringify(value));
   }
 });
 
 test('the examples that all clients share are accepted', () => {
-  for (const { json, kind, value } of readSharedExamples().accept) {
-    const decoded = decodeValue(JSON.parse(json));
+  for (const { json, kind, value } of sharedExamples.accept) {
+    const decoded = valueSchema.parse(JSON.parse(json));
 
     if (kind === 'float') {
       assert.equal(decoded, Number(value), json);
@@ -64,11 +65,11 @@ test('the examples that all clients share are accepted', () => {
 });
 
 test('the wrong examples that all clients share are refused', () => {
-  for (const { json } of readSharedExamples().reject) {
+  for (const { json } of sharedExamples.reject) {
     if (ACCEPTED_BY_JAVASCRIPT.includes(json)) {
       continue;
     }
 
-    assert.throws(() => decodeValue(JSON.parse(json)), Error, json);
+    assert.throws(() => valueSchema.parse(JSON.parse(json)), Error, json);
   }
 });

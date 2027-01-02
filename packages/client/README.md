@@ -5,14 +5,16 @@ The TypeScript client for a ManjoDB server ([RFC-0012](../../rfcs/0012-server.md
 **Status:** an experiment, like the rest of ManjoDB. It is not on npm.
 
 ```ts
-import { connect, ManjoError } from '@manjodb/client';
+import { connect, ManjoError, mql } from '@manjodb/client';
 
-const database = await connect({ token: process.env.MANJO_TOKEN! });
+const database = await connect({ token: 'manjo_...' });
 
-const services = await database.query(
-  'find s: Service\nwhere s.tier = $tier\nshow s.name',
-  { tier: 1 },
-);
+const tier = 1;
+const services = await database.query(mql`
+  find s: Service
+  where s.tier = ${tier}
+  show s.name
+`);
 console.log(services.rows); // [{ s_name: 'Billing' }]
 
 const dependents = await database.reach({
@@ -23,11 +25,14 @@ const dependents = await database.reach({
 });
 console.log(dependents.total);
 
+const service = { key: 'mail', name: 'Mail' };
 try {
-  await database.write(
-    'write\n  add s: Service\n  set s.key = $key, s.name = $name\nend',
-    { key: 'mail', name: 'Mail' },
-  );
+  await database.write(mql`
+    write
+      add s: Service
+      set s.key = ${service.key}, s.name = ${service.name}
+    end
+  `);
 } catch (error) {
   if (error instanceof ManjoError && error.reason === 'unique_violation') {
     console.log('this service exists already');
@@ -37,6 +42,7 @@ try {
 }
 ```
 
+- **Values go into `${...}`.** They are sent apart from the query, so a value can never change what the query does. Names of types and properties, and the number after `take`, are part of the query and cannot be a `${...}`. A query from a file works too, as `{ text, parameters }`.
 - **Use it on your server.** A web page must not have a token, and ManjoDB refuses requests of web pages.
 - **A write happens at most once.** The client gives it an ID. If the connection breaks or the server is busy, it sends the same write again with the same ID, until `timeoutMs` is over. If an error has `commitOutcome: 'unknown'`, `lookup(error.requestId)` says what became of the write.
 - **Numbers keep their value.** An Int that is too large for a `number` arrives as a `bigint`. `1` is sent as an Int, and `float(1)` as 1.0.
@@ -47,10 +53,12 @@ try {
 | File | What it does |
 | --- | --- |
 | [`client.ts`](src/client.ts) | Everything that a program can call |
+| [`mql.ts`](src/mql.ts) | Turns a query with `${...}` into text and parameters |
 | [`request-sender.ts`](src/request-sender.ts) | Sends a request, and tries again if that can help |
 | [`values.ts`](src/values.ts) | Turns values into the form of the protocol, and back |
-| [`request-bodies.ts`](src/request-bodies.ts), [`responses.ts`](src/responses.ts) | The same for whole requests and answers |
-| [`errors.ts`](src/errors.ts), [`types.ts`](src/types.ts) | What can go wrong, and what everything looks like |
+| [`requests.ts`](src/requests.ts), [`request-bodies.ts`](src/request-bodies.ts) | What a program can ask for, and how it is sent |
+| [`responses.ts`](src/responses.ts) | What the server answers. Zod checks each answer and gives it its type |
+| [`errors.ts`](src/errors.ts) | What can go wrong |
 | [`conformance/`](conformance) | Tests with a real server, also over a connection that loses, repeats, cuts, and delays messages |
 
 Build the server before you run the tests: `cargo build -p manjo`. Run `pnpm format` after a change.

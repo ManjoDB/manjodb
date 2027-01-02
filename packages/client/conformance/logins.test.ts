@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { connect } from '../src/index.ts';
+import { connect, mql } from '../src/index.ts';
 import { catchManjoError } from './support/helpers.ts';
 import { runManjo } from './support/program.ts';
 import {
@@ -64,23 +64,21 @@ test('a wrong token is refused, and does not appear in the error', async () => {
 test('a web page is refused', async () => {
   await using server = await startServerAsReader();
 
-  const { body } = await server.sendRaw(
+  const { error } = await server.sendRaw(
     '/v1/query',
-    { mql: ALL_SERVICES },
+    { mql: ALL_SERVICES.text },
     { origin: 'https://example.com' },
   );
 
-  assert.equal(body.error.name, 'forbidden');
+  assert.equal(error?.name, 'forbidden');
 });
 
 test('a request that is too large is refused', async () => {
   await using server = await startServerAsReader();
-  const largeText = 'x'.repeat(MORE_THAN_ALLOWED_BYTES);
+  const largeQuery = mql`find s: Service where s.name = ${'x'.repeat(MORE_THAN_ALLOWED_BYTES)} show s._id`;
 
-  const error = await catchManjoError(
-    server.client.query(ALL_SERVICES, { largeText }, { timeoutMs: 1000 }),
-  );
+  const error = await catchManjoError(server.client.query(largeQuery, { timeoutMs: 1000 }));
 
   // The server can close the connection before it has read everything.
-  assert.ok(['payload_too_large', 'transient'].includes(error.reason), error.reason);
+  assert.match(error.reason, /^(payload_too_large|transient)$/);
 });

@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ConnectionLostError, ManjoError } from './errors.ts';
 import { readError } from './responses.ts';
-import type { RequestOptions } from './types.ts';
+import type { RequestOptions } from './requests.ts';
 
 const REASONS_TO_TRY_AGAIN = ['transient', 'overloaded', 'writer_busy'];
 const FIRST_PAUSE_MS = 50;
@@ -31,6 +31,12 @@ interface AttemptLimits {
   signal?: AbortSignal;
 }
 
+/** How one attempt has ended: with an answer, or with an error. */
+interface AttemptResult {
+  answer?: unknown;
+  error?: ManjoError;
+}
+
 /** Sends requests, so that the client does not have to care about broken connections. */
 export class RequestSender {
   private readonly connection: Connection;
@@ -47,24 +53,21 @@ export class RequestSender {
     let mayAlreadyBeWritten = false;
 
     for (let failedAttempts = 0; ; failedAttempts++) {
-      try {
-        return await this.sendOnce(request, limits);
-      } catch (error) {
-        if (!(error instanceof ManjoError)) {
-          throw error;
-        }
-
-        if (isWrite(request) && error instanceof ConnectionLostError) {
-          mayAlreadyBeWritten = true;
-        }
-
-        // The server speaks only about the last attempt. An earlier one may still have been written.
-        if (mayAlreadyBeWritten) {
-          error.commitOutcome = 'unknown';
-        }
-
-        await pauseOrGiveUp(error, failedAttempts, limits);
+      const { answer, error } = await this.sendOnce(request, limits);
+      if (!error) {
+        return answer;
       }
+
+      if (isWrite(request) && error instanceof ConnectionLostError) {
+        mayAlreadyBeWritten = true;
+      }
+
+      // The server speaks only about the last attempt. An earlier one may still have been written.
+      if (mayAlreadyBeWritten) {
+        error.commitOutcome = 'unknown';
+      }
+
+      await pauseOrGiveUp(error, failedAttempts, limits);
     }
   }
 
@@ -74,27 +77,19 @@ export class RequestSender {
     return { deadline: performance.now() + timeoutMs, signal: options.signal };
   }
 
-  private async sendOnce(request: ServerRequest, limits: AttemptLimits): Promise<unknown> {
+  private async sendOnce(request: ServerRequest, limits: AttemptLimits): Promise<AttemptResult> {
     try {
-      const response = await fetch(
-        this.connection.url + request.path,
-        this.createFetchOptions(request, limits),
-      );
+      const url = this.connection.url + request.path;
+      const response = await fetch(url, this.createFetchOptions(request, limits));
       const body: unknown = await response.json();
 
-      if (!response.ok) {
-        throw readError(response.status, body, request.requestId);
-      }
-
-      return body;
-    } catch (error) {
-      if (error instanceof ManjoError) {
-        throw error;
-      }
-
-      // The program stopped the request itself, so it gets its own reason back.
+      return response.ok
+        ? { answer: body }
+        : { error: readError(response.status, body, request.requestId) };
+    } catch (cause) {
+      // If the program stopped the request itself, it gets its own reason back.
       limits.signal?.throwIfAborted();
-      throw new ConnectionLostError(request.requestId, error);
+      return { error: new ConnectionLostError(request.requestId, cause) };
     }
   }
 

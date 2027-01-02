@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { InvalidValueError } from './errors.ts';
 
 const SMALLEST_INT = -(2n ** 63n);
@@ -7,9 +8,46 @@ const LARGEST_INT = 2n ** 63n - 1n;
 export type Parameter = string | boolean | number | bigint | Float;
 export type Parameters = Record<string, Parameter>;
 
+// The protocol writes special numbers as an object with one field, such as { "$int": "5" }.
+const intSchema = z
+  .strictObject({ $int: z.string().regex(/^(0|-?[1-9][0-9]*)$/) })
+  .transform((value) => BigInt(value.$int))
+  .pipe(z.int64())
+  .transform(useNumberIfExact);
+
+const floatSchema = z
+  .strictObject({ $float: z.string().trim().min(1) })
+  .transform((value) => Number(value.$float))
+  .pipe(z.number())
+  .transform(removeNegativeZero);
+
+/** Reads a value of a result. An unknown form is an error, because a guess could be wrong. */
+export const valueSchema = z.union([
+  z.null(),
+  z.string(),
+  z.boolean(),
+  z.int(),
+  intSchema,
+  floatSchema,
+]);
+
+/** Reads a row of a result. */
+export const rowSchema = z.record(z.string(), valueSchema);
+
 /** What a result can contain. `null` means that the property is missing. */
-export type Value = string | boolean | number | bigint | null;
-export type Row = Record<string, Value>;
+export type Value = z.output<typeof valueSchema>;
+export type Row = z.output<typeof rowSchema>;
+
+function useNumberIfExact(value: bigint): number | bigint {
+  const number = Number(value);
+
+  return Number.isSafeInteger(number) ? number : value;
+}
+
+// ManjoDB has only one zero, and adding 0 turns -0 into it.
+function removeNegativeZero(value: number): number {
+  return value + 0;
+}
 
 /** A number with a decimal point, because JavaScript cannot tell 1.0 from 1. */
 export class Float {
@@ -37,7 +75,7 @@ export function encodeParameters(parameters: Parameters): Record<string, unknown
     try {
       encoded[name] = encodeValue(value);
     } catch (error) {
-      throw new InvalidValueError(`the parameter \`${name}\`: ${(error as Error).message}`);
+      throw new InvalidValueError(`the parameter \`${name}\` cannot be sent`, { cause: error });
     }
   }
 
@@ -92,82 +130,4 @@ function encodeFloat(float: Float): unknown {
   const looksLikeAnInt = !text.includes('.') && !text.includes('e');
 
   return { $float: looksLikeAnInt ? `${text}.0` : text };
-}
-
-/** Reads a whole row of a result. */
-export function decodeRow(row: Record<string, unknown>): Row {
-  const decoded: Row = {};
-
-  for (const [name, value] of Object.entries(row)) {
-    decoded[name] = decodeValue(value);
-  }
-
-  return decoded;
-}
-
-/** Reads a value in the form of the protocol. An unknown form is an error, because a guess could be wrong. */
-export function decodeValue(value: unknown): Value {
-  if (value === null || typeof value === 'string' || typeof value === 'boolean') {
-    return value;
-  }
-
-  if (typeof value === 'number' && Number.isSafeInteger(value)) {
-    return value;
-  }
-
-  const int = readOnlyField(value, '$int');
-  if (int !== undefined) {
-    return decodeInt(int);
-  }
-
-  const float = readOnlyField(value, '$float');
-  if (float !== undefined) {
-    return decodeFloat(float);
-  }
-
-  throw new InvalidValueError(`this client does not know such a value: ${JSON.stringify(value)}`);
-}
-
-// The protocol writes special numbers as an object with one field, such as { "$int": "5" }.
-function readOnlyField(value: unknown, name: string): string | undefined {
-  if (typeof value !== 'object' || value === null) {
-    return undefined;
-  }
-
-  const fields = Object.entries(value);
-  if (fields.length !== 1) {
-    return undefined;
-  }
-
-  const [fieldName, fieldValue] = fields[0]!;
-  if (fieldName !== name || typeof fieldValue !== 'string') {
-    return undefined;
-  }
-
-  return fieldValue;
-}
-
-function decodeInt(text: string): number | bigint {
-  const isWholeNumber = /^(0|-?[1-9][0-9]*)$/.test(text);
-  if (!isWholeNumber) {
-    throw new InvalidValueError(`this is not an Int: ${text}`);
-  }
-
-  const exactValue = BigInt(text);
-  if (exactValue < SMALLEST_INT || exactValue > LARGEST_INT) {
-    throw new InvalidValueError(`this Int has more than 64 bits: ${text}`);
-  }
-
-  const number = Number(exactValue);
-  return Number.isSafeInteger(number) ? number : exactValue;
-}
-
-function decodeFloat(text: string): number {
-  const number = Number(text);
-  if (text.trim() === '' || !Number.isFinite(number)) {
-    throw new InvalidValueError(`this is not a Float: ${text}`);
-  }
-
-  // ManjoDB has only one zero, and adding 0 turns -0 into it.
-  return number + 0;
 }

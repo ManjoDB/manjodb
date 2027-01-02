@@ -57,3 +57,8 @@ export function findSpecFile(name: string): string {
 export function readSpecFile(name: string): string {
   return readFileSync(findSpecFile(name), 'utf8');
 }
+
+/** Reads a JSON file of the specification. Its reader has to check what is in it. */
+export function readSpecJson(name: string): unknown {
+  return JSON.parse(readSpecFile(name));
+}

@@ -3,15 +3,25 @@ import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { z } from 'zod';
 import { Client } from '../../src/index.ts';
 import { programPath } from './program.ts';
 
 /** An answer of the server, without the help of the client. */
-export interface RawAnswer {
-  status: number;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a test reads any field of it
-  body: any;
-}
+const rawAnswerSchema = z.object({
+  error: z
+    .object({
+      code: z.string(),
+      name: z.string(),
+      category: z.string(),
+      retryable: z.string(),
+      commit_outcome: z.string(),
+      spans: z.array(z.object({ start: z.object({ line: z.int() }) })),
+    })
+    .optional(),
+});
+
+export type RawAnswer = z.output<typeof rawAnswerSchema>;
 
 const runningServers = new Set<ChildProcess>();
 process.on('exit', stopRemainingServers);
@@ -50,8 +60,8 @@ export class TestServer {
     runningServers.add(server);
 
     const log = createInterface({ input: server.stderr });
-    const [firstLine] = await once(log, 'line');
-    const port = Number(String(firstLine).split(':').at(-1));
+    const firstLine = await new Promise<string>((resolve) => log.once('line', resolve));
+    const port = Number(firstLine.split(':').at(-1));
     if (!port) {
       throw new Error(`the server did not start: ${firstLine}`);
     }
@@ -101,7 +111,7 @@ export class TestServer {
       body: JSON.stringify(body),
     });
 
-    return { status: response.status, body: await response.json() };
+    return rawAnswerSchema.parse(await response.json());
   }
 }
 

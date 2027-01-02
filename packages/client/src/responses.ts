@@ -1,51 +1,25 @@
-import { type CommitOutcome, ManjoError, NotAManjoServerError, type Span } from './errors.ts';
-import type {
-  Capabilities,
-  Column,
-  CreatedObject,
-  DatabaseSchema,
-  FindNodesResult,
-  FoundNode,
-  Page,
-  ReachResult,
-  Receipt,
-  ShortestPathResult,
-  ShownObject,
-  ShownObjects,
-  WriteStatus,
-} from './types.ts';
-import { decodeRow, decodeValue } from './values.ts';
+import { z } from 'zod';
+import { ManjoError, NotAManjoServerError } from './errors.ts';
+import { rowSchema, valueSchema } from './values.ts';
 
-// The server writes names with underscores. These types describe its answers as they arrive.
+// Each schema checks an answer of the server, and gives its fields the names that this client uses.
 
-interface ErrorAnswer {
-  error?: {
-    code: string;
-    name: string;
-    message: string;
-    commit_outcome: CommitOutcome;
-    request_id: string | null;
-    spans: Span[];
-    details: { cursor?: string; retry_after_ms?: number };
-  };
-}
+const positionSchema = z.object({ line: z.int(), column: z.int(), offset: z.int() });
 
-interface PageAnswer {
-  rows: Record<string, unknown>[];
-  columns: { name: string; kind: Column['kind']; may_be_missing: boolean }[];
-  page: { has_more: boolean; cursor: string | null; stopped_by: Page['stoppedBy'] };
-  meta: { commit_seq: unknown; examined_edges: unknown };
-}
-
-interface ReceiptAnswer {
-  request_id?: string;
-  commit_outcome: Receipt['commitOutcome'];
-  dry_run: boolean;
-  commit_seq?: unknown;
-  counts: Partial<Receipt['counts']>;
-  created: CreatedObject[];
-  row: Record<string, unknown> | null;
-}
+const errorAnswerSchema = z.object({
+  error: z.object({
+    code: z.string(),
+    name: z.string(),
+    message: z.string(),
+    commit_outcome: z.enum(['not_applicable', 'not_committed', 'unknown']),
+    request_id: z.string().nullable(),
+    spans: z.array(z.object({ start: positionSchema, end: positionSchema })),
+    details: z.object({
+      cursor: z.string().optional(),
+      retry_after_ms: z.number().optional(),
+    }),
+  }),
+});
 
 /** Turns the answer to a failed request into an error that a program can act on. */
 export function readError(
@@ -53,11 +27,12 @@ export function readError(
   answer: unknown,
   requestId: string | undefined,
 ): ManjoError {
-  const error = (answer as ErrorAnswer | null)?.error;
-  if (!error) {
+  const result = errorAnswerSchema.safeParse(answer);
+  if (!result.success) {
     return new NotAManjoServerError(status, requestId);
   }
 
+  const { error } = result.data;
   return new ManjoError({
     reason: error.name,
     message: error.message,
@@ -71,119 +46,193 @@ export function readError(
   });
 }
 
-/** Reads one page of a query. */
-export function readPage(answer: unknown): Page {
-  const { rows, columns, page, meta } = answer as PageAnswer;
+const columnSchema = z
+  .object({
+    name: z.string(),
+    kind: z.enum(['boolean', 'int', 'float', 'string', 'node_id', 'edge_id', 'unknown']),
+    may_be_missing: z.boolean(),
+  })
+  .transform((column) => ({
+    name: column.name,
+    kind: column.kind,
+    mayBeMissing: column.may_be_missing,
+  }));
 
-  return {
-    rows: rows.map(decodeRow),
-    columns: columns.map((column) => ({
-      name: column.name,
-      kind: column.kind,
-      mayBeMissing: column.may_be_missing,
-    })),
+/** One part of the result of a query. */
+export const pageSchema = z
+  .object({
+    rows: z.array(rowSchema),
+    columns: z.array(columnSchema),
+    page: z.object({
+      has_more: z.boolean(),
+      cursor: z.string().nullable(),
+      stopped_by: z.enum(['take', 'examined_edges', 'time']).nullable(),
+    }),
+    meta: z.object({ commit_seq: valueSchema, examined_edges: valueSchema }),
+  })
+  .transform(({ rows, columns, page, meta }) => ({
+    rows,
+    columns,
     hasMore: page.has_more,
+    /** Why the page ended before the last row. */
     stoppedBy: page.stopped_by,
     cursor: page.cursor,
-    commitSequence: decodeValue(meta.commit_seq),
-    examinedEdges: decodeValue(meta.examined_edges),
-  };
-}
+    commitSequence: meta.commit_seq,
+    examinedEdges: meta.examined_edges,
+  }));
 
-/** Reads what a write has done. */
-export function readReceipt(answer: unknown): Receipt {
-  const receipt = answer as ReceiptAnswer;
+export type Page = z.output<typeof pageSchema>;
 
-  return {
+const changeCountsSchema = z.record(
+  z.string(),
+  z.object({ created: z.int(), updated: z.int(), removed: z.int() }),
+);
+
+/** What a write has done. */
+export const receiptSchema = z
+  .object({
+    request_id: z.string().optional(),
+    commit_outcome: z.enum(['committed', 'not_committed']),
+    dry_run: z.boolean(),
+    commit_seq: valueSchema.default(null),
+    counts: z.object({
+      nodes: changeCountsSchema.default({}),
+      edges: changeCountsSchema.default({}),
+    }),
+    created: z.array(
+      z.object({ alias: z.string(), kind: z.enum(['node', 'edge']), id: z.string() }),
+    ),
+    row: rowSchema.nullable(),
+  })
+  .transform((receipt) => ({
+    /** A dry run has no ID. */
     requestId: receipt.request_id,
     commitOutcome: receipt.commit_outcome,
     dryRun: receipt.dry_run,
-    // A dry run has no place in the order of all writes.
-    commitSequence: decodeValue(receipt.commit_seq ?? null),
-    counts: {
-      nodes: receipt.counts.nodes ?? {},
-      edges: receipt.counts.edges ?? {},
-    },
+    /** `null` for a dry run, which has no place in the order of all writes. */
+    commitSequence: receipt.commit_seq,
+    /** How many objects of each type have changed. */
+    counts: receipt.counts,
     created: receipt.created,
-    row: receipt.row && decodeRow(receipt.row),
-  };
-}
+    /** The result of `show`, if the write has one. */
+    row: receipt.row,
+  }));
 
-/** Reads what became of a write. */
-export function readWriteStatus(answer: unknown): WriteStatus {
-  const { state, receipt } = answer as { state: WriteStatus['state']; receipt: unknown };
+export type Receipt = z.output<typeof receiptSchema>;
 
-  return { state, receipt: receipt ? readReceipt(receipt) : null };
-}
+/** What became of a write. After `not_committed` it can never happen any more. */
+export const writeStatusSchema = z.object({
+  state: z.enum(['committed', 'not_committed', 'pending', 'unknown']),
+  receipt: receiptSchema.nullable(),
+});
 
-/** Reads all nodes that a search has reached. */
-export function readReachResult(answer: unknown): ReachResult {
-  const result = answer as ReachResult & { total_by_depth?: number[] };
+export type WriteStatus = z.output<typeof writeStatusSchema>;
 
-  return {
+/** The IDs along a path, from the start to the end. */
+const pathSchema = z.object({ nodes: z.array(z.string()), edges: z.array(z.string()) });
+
+/** The number of a step, starting at 1, or the extra last step. */
+const stepPositionSchema = z.union([z.int(), z.literal('finish')]);
+
+const shownObjectsSchema = z.record(
+  z.string(),
+  z.object({ type: z.string(), properties: rowSchema }),
+);
+
+/** The nodes and edges of an answer, by their ID. */
+const objectsSchema = z.object({ nodes: shownObjectsSchema, edges: shownObjectsSchema });
+
+/** All nodes that a search has reached. */
+export const reachResultSchema = z
+  .object({
+    results: z.array(
+      z.object({
+        node: z.string(),
+        depth: z.int(),
+        position: stepPositionSchema,
+        path: pathSchema,
+      }),
+    ),
+    complete: z.boolean(),
+    total: z.int().optional(),
+    total_by_depth: z.array(z.int()).optional(),
+    objects: objectsSchema,
+  })
+  .transform((result) => ({
     results: result.results,
+    /** False if there may be more nodes beyond `maxDepth`. */
     complete: result.complete,
+    /** How many nodes there are in total. Only known if the request has `nearest`. */
     total: result.total,
     totalByDepth: result.total_by_depth,
-    objects: readShownObjects(result.objects),
-  };
-}
+    objects: result.objects,
+  }));
 
-/** Reads one shortest path, which may not exist. */
-export function readShortestPathResult(answer: unknown): ShortestPathResult {
-  const result = answer as ShortestPathResult;
+export type ReachResult = z.output<typeof reachResultSchema>;
 
-  return {
-    path: result.path,
-    position: result.position,
-    complete: result.complete,
-    objects: readShownObjects(result.objects),
-  };
-}
+/** One shortest path. It is `null` if there is none within `maxDepth`. */
+export const shortestPathResultSchema = z.object({
+  path: pathSchema.nullable(),
+  position: stepPositionSchema.nullable(),
+  /** True if there is no path of any length. */
+  complete: z.boolean().optional(),
+  objects: objectsSchema,
+});
 
-function readShownObjects(objects: ShownObjects): ShownObjects {
-  return {
-    nodes: decodeProperties(objects.nodes),
-    edges: decodeProperties(objects.edges),
-  };
-}
+export type ShortestPathResult = z.output<typeof shortestPathResultSchema>;
 
-function decodeProperties(objects: Record<string, ShownObject>): Record<string, ShownObject> {
-  const decoded: Record<string, ShownObject> = {};
-
-  for (const [id, object] of Object.entries(objects)) {
-    decoded[id] = { type: object.type, properties: decodeRow(object.properties) };
-  }
-
-  return decoded;
-}
-
-/** Reads the nodes that match a text. */
-export function readFindNodesResult(answer: unknown): FindNodesResult {
-  const result = answer as { candidates: FoundNode[]; total: number; has_more: boolean };
-
-  return {
-    candidates: result.candidates.map((candidate) => ({
-      ...candidate,
-      keys: decodeRow(candidate.keys),
-    })),
+/** The nodes that match a text, best first. */
+export const findNodesResultSchema = z
+  .object({
+    candidates: z.array(
+      z.object({
+        node: z.string(),
+        type: z.string(),
+        match: z.enum(['exact', 'same_words', 'start', 'words', 'part']),
+        property: z.string(),
+        text: z.string(),
+        /** The unique properties of the node. */
+        keys: rowSchema,
+      }),
+    ),
+    total: z.int(),
+    has_more: z.boolean(),
+  })
+  .transform((result) => ({
+    candidates: result.candidates,
     total: result.total,
     hasMore: result.has_more,
-  };
-}
+  }));
 
-/** Reads the schema of the database. */
-export function readSchema(answer: unknown): DatabaseSchema {
-  const { catalog_epoch, schema } = answer as { catalog_epoch: number; schema: unknown };
+export type FindNodesResult = z.output<typeof findNodesResultSchema>;
 
-  return { epoch: catalog_epoch, document: schema };
-}
+/** The schema of the database. */
+export const databaseSchemaSchema = z
+  .object({ catalog_epoch: z.int(), schema: z.unknown() })
+  .transform((answer) => ({
+    /** It grows with every change of the schema. */
+    epoch: answer.catalog_epoch,
+    document: answer.schema,
+  }));
 
-/** Reads what the server can do. */
-export function readCapabilities(answer: unknown): Capabilities {
-  const { server_version, protocol, capabilities, limits } = answer as Capabilities & {
-    server_version: string;
-  };
+export type DatabaseSchema = z.output<typeof databaseSchemaSchema>;
 
-  return { serverVersion: server_version, protocol, capabilities, limits };
-}
+/** The parameters and columns of a query. */
+export const validationSchema = z.object({ signature: z.unknown() });
+
+/** What the server can do. */
+export const capabilitiesSchema = z
+  .object({
+    server_version: z.string(),
+    protocol: z.string(),
+    capabilities: z.array(z.string()),
+    limits: z.record(z.string(), z.number()),
+  })
+  .transform((answer) => ({
+    serverVersion: answer.server_version,
+    protocol: answer.protocol,
+    capabilities: answer.capabilities,
+    limits: answer.limits,
+  }));
+
+export type Capabilities = z.output<typeof capabilitiesSchema>;

@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Client, createRequestId, float, type Parameter, type Value } from '../src/index.ts';
+import {
+  type Client,
+  createRequestId,
+  float,
+  mql,
+  type Parameter,
+  type Value,
+} from '../src/index.ts';
 import { createServiceDatabase } from './support/service-database.ts';
 import { TestServer } from './support/test-server.ts';
 
@@ -10,25 +17,34 @@ const SMALLEST_INT = -(2n ** 63n);
 const LARGEST_ID = '4503599627370495';
 const TOO_LARGE_ID = '18446744073709551615';
 
+const QUERIES = {
+  tier: {
+    write: 'write\n add s: Service\n set s.key = $key, s.name = "any", s.tier = $value\nend',
+    read: 'find s: Service\nwhere s.key = $key\nshow s.tier as stored',
+  },
+  weight: {
+    write: 'write\n add s: Service\n set s.key = $key, s.name = "any", s.weight = $value\nend',
+    read: 'find s: Service\nwhere s.key = $key\nshow s.weight as stored',
+  },
+  name: {
+    write: 'write\n add s: Service\n set s.key = $key, s.name = $value\nend',
+    read: 'find s: Service\nwhere s.key = $key\nshow s.name as stored',
+  },
+};
+
 /** Stores a value in the database, and reads it back. */
 async function storeAndRead(
   client: Client,
-  property: 'tier' | 'weight' | 'name',
+  property: keyof typeof QUERIES,
   value: Parameter,
 ): Promise<Value> {
   const key = createRequestId();
-  const otherAssignments = property === 'name' ? '' : ', s.name = "any"';
+  const { write, read } = QUERIES[property];
 
-  await client.write(
-    `write\n  add s: Service\n  set s.key = $key, s.${property} = $value${otherAssignments}\nend`,
-    { key, value },
-  );
-  const page = await client.query(
-    `find s: Service\nwhere s.key = $key\nshow s.${property} as stored`,
-    { key },
-  );
+  await client.write({ text: write, parameters: { key, value } });
+  const page = await client.query({ text: read, parameters: { key } });
 
-  return page.rows[0]!.stored!;
+  return page.rows[0].stored;
 }
 
 async function reachFrom(client: Client, id: string) {
@@ -96,7 +112,11 @@ test('an Int can become a Float, but never the other way', async () => {
 test('a missing property is null', async () => {
   await using server = await TestServer.start(createServiceDatabase());
 
-  const page = await server.client.query('find s: Service\nwhere s.key = "gateway"\nshow s.tier');
+  const page = await server.client.query(mql`
+    find s: Service
+    where s.key = "gateway"
+    show s.tier
+  `);
 
   assert.deepEqual(page.rows, [{ s_tier: null }]);
 });

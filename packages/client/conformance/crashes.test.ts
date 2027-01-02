@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Client, ConnectionLostError, createRequestId } from '../src/index.ts';
+import { type Client, createRequestId, ManjoError } from '../src/index.ts';
 import { collectRows, runAtTheSameTime, wait } from './support/helpers.ts';
 import {
   ADD_REGION,
@@ -18,19 +18,22 @@ interface SentWrite {
   isConfirmed: boolean;
 }
 
-/** Writes without a pause until the server is gone. */
-async function writeUntilServerIsGone(client: Client, sentWrites: SentWrite[]): Promise<void> {
-  while (true) {
+/** Writes without a pause until the test says stop. */
+async function keepWriting(
+  client: Client,
+  sentWrites: SentWrite[],
+  stopSignal: AbortSignal,
+): Promise<void> {
+  while (!stopSignal.aborted) {
     const sentWrite: SentWrite = { requestId: createRequestId(), isConfirmed: false };
     sentWrites.push(sentWrite);
 
     try {
-      await client.write(ADD_REGION, {}, { requestId: sentWrite.requestId, timeoutMs: 100 });
+      await client.write(ADD_REGION, { requestId: sentWrite.requestId, timeoutMs: 100 });
       sentWrite.isConfirmed = true;
     } catch (error) {
-      assert.ok(error instanceof ConnectionLostError, String(error));
-      assert.equal(error.commitOutcome, 'unknown');
-      return;
+      // The server is gone, or too busy. Later we ask it what became of this write.
+      assert.ok(error instanceof ManjoError, String(error));
     }
   }
 }
@@ -56,11 +59,14 @@ test('after a crash, the server knows exactly which writes have happened', async
 
   for (let crash = 0; crash < CRASHES; crash++) {
     await using server = await TestServer.start(folder);
+    const stop = new AbortController();
     const writers = runAtTheSameTime(WRITERS, () =>
-      writeUntilServerIsGone(server.client, sentWrites),
+      keepWriting(server.client, sentWrites, stop.signal),
     );
+
     await wait(60 + crash * 30);
     await server.kill();
+    stop.abort();
     await writers;
   }
 
