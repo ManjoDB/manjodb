@@ -1,6 +1,6 @@
 # Plan: questions on large graphs
 
-**Date:** 2027-01-02. **Status:** proposed; nothing here is built. **Follows** the [report on the core](../research/core/report.md) §3, where 44 of 155 questions on 10 million edges got no answer.
+**Date:** 2027-01-02. **Status:** accepted 2027-01-02, with all recommendations of §5; nothing here is built. **Follows** the [report on the core](../research/core/report.md) §3, where 44 of 155 questions on 10 million edges got no answer.
 
 **In one sentence:** answer what has a short answer, say how large the rest is, and never cut an answer without saying so.
 
@@ -87,7 +87,9 @@ The 155 questions once more, with a test program that reads to the end, and the 
 
 **Left out:** pages for `reach`, because each page would search again from the start; counting and sorting in MQL, which the plan has for v0.2; and "which ones are *not* used", which D2-11 needs to be quick.
 
-## 5. Questions for the owner
+## 5. Questions, settled on 2027-01-02
+
+The owner accepted each recommendation.
 
 | Question | Recommendation |
 | --- | --- |
