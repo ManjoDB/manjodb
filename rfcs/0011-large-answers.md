@@ -60,7 +60,9 @@ The response has two more fields, and only if `nearest` was given:
 
 **Without `nearest` nothing changes.** Too many results are still `budget_exceeded`, and the message now names `nearest`.
 
-**The limit of edges is 2 million with `nearest`,** and stays 100,000 without. A count does not read the nodes, and most of the time of a `reach` goes into the answer. A search that passes the limit is refused, because its count would be wrong. The time limit of 10 seconds holds as always.
+**The limit of edges is 10 million with `nearest`,** and stays 100,000 without. A count does not read the nodes, and most of the time of a `reach` goes into the answer. A search that passes the limit is refused, because its count would be wrong. The time limit of 10 seconds holds as always.
+
+*Raised from 2 million on 2027-01-02, by the owner, after counts of 7 to 8 million edges had taken about 4 seconds ([measured](../research/large-graphs/raw/count-d2.txt)).* **The price is memory:** about 100 bytes for each result, so up to about 1 GB for 10 million, while the request runs. A server that answers many at once (M5) has to limit how many of these run together.
 
 ## 4. A page that ends early
 

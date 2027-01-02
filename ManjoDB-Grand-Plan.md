@@ -1081,7 +1081,7 @@ These are proposed defaults to be tuned during M3–M5. They are policy, not per
 | AST, predicate depth, query size, parameter size | Bounded (defined in RFC-0002) |
 | Writer wait | 5 s (fail with `writer_busy`) |
 | Write document | 10,000 changed objects. Incident edges count toward `with edges`. Execution capped at 5 s. |
-| Path operations | Maximum depth 32 and maximum results 10,000, plus edge and time budgets. With `nearest`, which counts all results and shows few, 2 million edges ([RFC-0011](rfcs/0011-large-answers.md)) |
+| Path operations | Maximum depth 32 and maximum results 10,000, plus edge and time budgets. With `nearest`, which counts all results and shows few, 10 million edges ([RFC-0011](rfcs/0011-large-answers.md)) |
 
 Other rules:
 

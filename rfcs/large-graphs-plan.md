@@ -94,5 +94,5 @@ The owner accepted each recommendation.
 | Question | Recommendation |
 | --- | --- |
 | Build all of L1 to L4? | **Yes.** If only one, then L1 |
-| How many edges may a search with `nearest` pass? | **2 million,** if L4 shows that it stays within 10 seconds. In plain arrays in memory, 2 million took 0.3 seconds; the engine will be slower, and slower still right after a start |
+| How many edges may a search with `nearest` pass? | *Raised to 10 million by the owner on the same day, after counts of 7 to 8 million edges had taken about 4 seconds.* Before: **2 million,** if L4 shows that it stays within 10 seconds. In plain arrays in memory, 2 million took 0.3 seconds; the engine will be slower, and slower still right after a start |
 | May a page return fewer rows than asked for, and say so? | **Yes.** It is the only change here to a rule that programs may rely on, and nobody relies on it yet |

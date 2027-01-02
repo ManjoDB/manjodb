@@ -34,7 +34,7 @@ const requests = {
 }[app]();
 
 for (const [title, limits] of [
-  ['the usual limits: 2 million edges, 10 seconds', []],
+  ['the usual limits: 10 million edges, 10 seconds', []],
   ['20 million edges, 120 seconds', ['--edges', '20000000', '--seconds', '120']],
 ]) {
   console.log(`${title}`);

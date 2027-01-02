@@ -107,7 +107,7 @@ impl Default for Options {
             changed_objects: 10_000,
             read_time: Duration::from_secs(10),
             examined_edges: 100_000,
-            counted_edges: 2_000_000,
+            counted_edges: 10_000_000,
             output_bytes: 10 << 20,
             cache_bytes: CACHE,
             receipts_kept: Duration::from_secs(24 * 60 * 60),

@@ -35,7 +35,7 @@ impl Default for Limits {
             deadline: None,
             examined_objects: 10_000_000,
             examined_edges: 100_000,
-            counted_edges: 2_000_000,
+            counted_edges: 10_000_000,
             records: 10_000,
             output_bytes: 10 << 20,
             changes: 10_000,

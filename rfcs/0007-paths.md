@@ -146,7 +146,7 @@ The request in §2 returns:
 | Results | `max_nodes` |
 
 - Exceeding a budget is an error, never a shorter list or a false "no path". As with reads, implementations may differ in whether a request exceeds the edge budget (RFC-0002 §7).
-- Paths have no paging in v0.1. A request that is too large is narrowed by depth, types, or `ends_at`, or asks for the `nearest` only. That may look at 2 million edges, since it shows little.
+- Paths have no paging in v0.1. A request that is too large is narrowed by depth, types, or `ends_at`, or asks for the `nearest` only. That may look at 10 million edges, since it shows little.
 - **The depth limit rises from the plan's 16 to 32.** Each stage of a two-step pattern takes two hops, so 16 allows only 8 stages, and the reference applications define 10. Depth is not what makes a search expensive: the number of edges is, and it has its own budget.
 
 ## 8. Command line
