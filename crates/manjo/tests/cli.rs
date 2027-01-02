@@ -255,6 +255,37 @@ fn reach_prints_what_was_found_and_how() {
 }
 
 #[test]
+fn reach_counts_and_shows_the_nearest() {
+    let run = |nearest: &str| {
+        let args = [
+            "--start",
+            "Material.name=ore",
+            "--step",
+            "in:CONSUMES",
+            "--step",
+            "out:PRODUCES",
+            "--finish",
+            "in:NEEDS",
+            "--max-depth",
+            "16",
+            "--nearest",
+            nearest,
+        ];
+        let output = paths("reach", &args);
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let by_depth = "3 at depth 1, 1 at depth 2, 1 at depth 3, 1 at depth 4, 2 at depth 5.";
+    let some = run("2");
+    assert!(
+        some.contains(&format!("8 results, the nearest 2 are shown: {by_depth}")),
+        "{some}"
+    );
+    assert!(run("0").contains(&format!("8 results, none is shown: {by_depth}")));
+    assert!(run("50").ends_with("\n8 results\n"));
+}
+
+#[test]
 fn reach_takes_the_short_form_and_gives_json() {
     let args = [
         "--start",

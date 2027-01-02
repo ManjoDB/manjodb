@@ -92,7 +92,7 @@ impl Search<'_> {
                 costs[1] = Some(self.cost(hops)?);
             }
             let [from_start, from_target] = costs.map(Option::unwrap_or_default);
-            let most = self.options.examined_edges - self.examined;
+            let most = self.most - self.examined;
             if from_start.min(from_target) > most {
                 let many = |edges: u64| match edges > most.saturating_mul(10) {
                     true => format!("more than {}", most.saturating_mul(10)),
@@ -102,7 +102,7 @@ impl Search<'_> {
                     "the next step has {} edges from the start and {} edges from the target, and this search may look at {most} more of its {}; narrow the request",
                     many(from_start),
                     many(from_target),
-                    self.options.examined_edges
+                    self.most
                 );
                 return Err(Error::mql(Mql::BudgetExceeded, message));
             }
@@ -202,7 +202,7 @@ impl Search<'_> {
     /// How many edges these hops have together. It stops counting when they are far more
     /// than the search may still look at.
     fn cost<'h>(&self, hops: impl Iterator<Item = (NodeId, &'h Hop, Direction)>) -> Result<u64> {
-        let most = (self.options.examined_edges - self.examined).saturating_mul(10);
+        let most = (self.most - self.examined).saturating_mul(10);
         let mut edges = 0;
         for (n, (node, hop, way)) in hops.enumerate() {
             if n % 32 == 0 {

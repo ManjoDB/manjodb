@@ -220,6 +220,40 @@ fn everything_that_is_affected_is_found_and_counted() {
     assert!(body["hint"].as_str().unwrap().contains("direction"));
 }
 
+/// More than 10,000 results were refused before RFC-0011, and nobody learned how many.
+#[test]
+fn a_very_large_answer_is_counted() {
+    let db = Database::open_in_memory().unwrap();
+    let schema = r#"{"format": 1,
+        "nodeTypes": {"T": {"properties": {"key": {"kind": "string", "unique": true}}}},
+        "relationshipTypes": {"R": {"endpoints": [{"from": "T", "to": "T"}]}}}"#;
+    db.push(schema, false).unwrap();
+    db.write_tx(|tx| {
+        let key = |n: usize| [("key", Value::String(n.to_string()))];
+        let hub = tx.add_node("T", key(0))?;
+        for n in 1..=10_500 {
+            let near = tx.add_node("T", key(n))?;
+            tx.add_edge("R", near, hub, [])?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    let tools = Tools::new(Reader::of(db), None);
+    let request = json!({"start": {"type": "T", "key": "key", "value": "0"}, "max_depth": 3,
+                         "limit": 5, "steps": [{"direction": "in", "types": ["R"]}]});
+    let body = ok(&tools, "reach", request);
+    assert_eq!(body["results"].as_array().unwrap().len(), 5);
+    assert_eq!(body["total"], 10_500);
+    assert_eq!(body["total_by_depth"], json!([0, 10_500]));
+    assert!(body.get("total_by_type").is_none());
+    assert!(
+        body["hint"]
+            .as_str()
+            .unwrap()
+            .contains("5 nearest of 10500")
+    );
+}
+
 #[test]
 fn a_path_reads_from_node_to_edge_to_node() {
     let tools = tools();

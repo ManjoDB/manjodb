@@ -40,6 +40,7 @@ No query for the [reference tasks](../research/product-proof/reference-tasks.md)
 | `ends_at` | Which positions (§3) count as results: step numbers from 1, and `"finish"` | All |
 | `max_depth` | The most hops, 1 to 32. `finish` counts as a hop | Required |
 | `max_nodes` | The most results, 1 to 10,000. `reach` only | 10,000 |
+| `nearest` | Show at most this many, 0 to 10,000, and count all ([RFC-0011](0011-large-answers.md) §3). Not with `max_nodes`. `reach` only | None |
 | `include_start` | Also return the start, at depth 0. `reach` only | `false` |
 | `min_depth` | 0 or 1. `shortest_path` only (§5) | 0 |
 | `show` | Property names to return: `nodes` by node type, `edges` by relationship type (§6). The two were split on 2026-12-24, after acceptance, because a node type and a relationship type may share a name | None |
@@ -145,7 +146,7 @@ The request in §2 returns:
 | Results | `max_nodes` |
 
 - Exceeding a budget is an error, never a shorter list or a false "no path". As with reads, implementations may differ in whether a request exceeds the edge budget (RFC-0002 §7).
-- Paths have no paging in v0.1. A request that is too large is narrowed by depth, types, or `ends_at`.
+- Paths have no paging in v0.1. A request that is too large is narrowed by depth, types, or `ends_at`, or asks for the `nearest` only. That may look at 2 million edges, since it shows little.
 - **The depth limit rises from the plan's 16 to 32.** Each stage of a two-step pattern takes two hops, so 16 allows only 8 stages, and the reference applications define 10. Depth is not what makes a search expensive: the number of edges is, and it has its own budget.
 
 ## 8. Command line

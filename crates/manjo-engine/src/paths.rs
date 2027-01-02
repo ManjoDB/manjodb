@@ -37,7 +37,7 @@ impl Database {
     /// Any error of RFC-0007 §4 and §7, `storage_failed`, or `corrupt`. There is
     /// never a partial result.
     pub fn reach(&self, request: &Json) -> Result<Json> {
-        self.path(request, &["max_nodes", "include_start"], reach)
+        self.path(request, &["max_nodes", "nearest", "include_start"], reach)
     }
 
     /// Finds one shortest path between two nodes. Takes and gives the JSON of
@@ -66,9 +66,14 @@ impl Database {
         }
         .request(request, own)
         .and_then(|request| {
+            let most = match request.nearest {
+                Some(_) => self.options.counted_edges,
+                None => self.options.examined_edges,
+            };
             let mut search = Search {
                 snapshot: &snapshot,
                 options: &self.options,
+                most,
                 deadline,
                 arrivals: Vec::new(),
                 examined: 0,
@@ -92,18 +97,30 @@ fn reach(request: &Request, search: &mut Search<'_>) -> Result<Json> {
         false => request.ends[found.place],
     });
     let mut results: Vec<usize> = results.map(|(at, _)| at).collect();
-    if results.len() > request.max_nodes {
+    let total = results.len();
+    if request.nearest.is_none() && total > request.max_nodes {
         let message = format!(
-            "{} results, and at most {} were asked for; narrow the request",
+            "{} results, and at most {} were asked for; narrow the request, or ask for the `nearest`",
             results.len(),
             request.max_nodes
         );
         return Err(Error::mql(Mql::BudgetExceeded, message));
     }
+    // The search goes depth by depth, so only the depths that are shown need an order.
+    let depth = |at: &usize| search.arrivals[*at].depth;
+    let mut by_depth = vec![0; results.last().map_or(0, |at| depth(at) + 1)];
+    for at in &results {
+        by_depth[depth(at)] += 1;
+    }
+    if let Some(nearest) = request.nearest {
+        let last = results.get(nearest).map(depth);
+        results.truncate(last.map_or(total, |last| by_depth[..=last].iter().sum()));
+    }
     results.sort_by_key(|at| {
         let found = &search.arrivals[*at];
         (found.depth, found.node, found.place)
     });
+    results.truncate(request.nearest.unwrap_or(total));
     let results = results.into_iter().map(|at| {
         let found = &search.arrivals[at];
         let (node, depth) = (found.node.to_string(), found.depth);
@@ -111,7 +128,12 @@ fn reach(request: &Request, search: &mut Search<'_>) -> Result<Json> {
         json!({"node": node, "depth": depth, "position": position, "path": search.trace(at)})
     });
     let results: Vec<Json> = results.collect();
-    Ok(json!({"results": results, "complete": search.complete}))
+    let mut body = json!({"results": results, "complete": search.complete});
+    if request.nearest.is_some() {
+        body["total"] = json!(total);
+        body["total_by_depth"] = json!(by_depth);
+    }
+    Ok(body)
 }
 
 fn shortest_path(request: &Request, search: &mut Search<'_>) -> Result<Json> {
@@ -158,6 +180,8 @@ struct Arrival {
 struct Search<'s> {
     snapshot: &'s Snapshot<Reader>,
     options: &'s Options,
+    /// How many edges it may look at.
+    most: u64,
     deadline: Instant,
     /// Each pair once, nearest first. An arrival looks at an edge at least once, so
     /// the budget for edges also bounds this list.
@@ -261,7 +285,7 @@ impl Search<'_> {
     ) -> Result {
         let snapshot = self.snapshot;
         // A hub is refused before its edges are read.
-        let left = self.options.examined_edges - self.examined;
+        let left = self.most - self.examined;
         let most = left.saturating_mul(10);
         let mut edges = 0;
         let mut lists = Vec::with_capacity(hop.types.len());
@@ -274,7 +298,7 @@ impl Search<'_> {
             let message = format!(
                 "node {node} has {more}{} edges for one step, and this search may look at {left} more of its {}; narrow the request",
                 edges.min(most),
-                self.options.examined_edges
+                self.most
             );
             return Err(Error::mql(Mql::BudgetExceeded, message));
         }

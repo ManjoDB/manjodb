@@ -56,6 +56,9 @@ fn the_corpus_cases_hold() {
         if let Some(edges) = case["limits"]["examined_edges"].as_u64() {
             limits.examined_edges = edges;
         }
+        if let Some(edges) = case["limits"]["counted_edges"].as_u64() {
+            limits.counted_edges = edges;
+        }
         let db = fixture(case["fixture"].as_str().unwrap());
         let operation = case["operation"].as_str().unwrap();
         let expect = &case["expect"];
@@ -67,6 +70,9 @@ fn the_corpus_cases_hold() {
             }
         };
         assert!(expect["error"].is_null(), "{name}: {body}");
+        for number in ["total", "total_by_depth"] {
+            assert_eq!(body.get(number), expect.get(number), "{name}");
+        }
         if operation == "reach" {
             assert_eq!(compact(&body), expect["results"], "{name}");
         } else if expect["path"].is_null() {

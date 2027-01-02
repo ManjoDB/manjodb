@@ -157,6 +157,10 @@ impl Options {
                     let most = json!(number(value()?)?);
                     options.fields.insert("max_nodes".into(), most);
                 }
+                "--nearest" if !shortest => {
+                    let most = json!(number(value()?)?);
+                    options.fields.insert("nearest".into(), most);
+                }
                 "--min-depth" if shortest => {
                     let least = json!(number(value()?)?);
                     options.fields.insert("min_depth".into(), least);
@@ -328,7 +332,21 @@ fn print_results(body: &Json, options: &Options) -> String {
         })
         .collect();
     let mut out = table(&header, &rows);
-    let _ = writeln!(out, "\n{}", count(rows.len(), "result"));
+    let _ = match body["total"].as_u64() {
+        Some(total) if total > rows.len() as u64 => {
+            let shown = match rows.len() {
+                0 => "none is shown".to_owned(),
+                1 => "the nearest is shown".to_owned(),
+                n => format!("the nearest {n} are shown"),
+            };
+            let by_depth = body["total_by_depth"].as_array().into_iter().flatten();
+            let by_depth = by_depth.enumerate().filter(|(_, n)| **n != 0);
+            let by_depth = by_depth.map(|(depth, n)| format!("{n} at depth {depth}"));
+            let by_depth = by_depth.collect::<Vec<_>>().join(", ");
+            writeln!(out, "\n{total} results, {shown}: {by_depth}.")
+        }
+        _ => writeln!(out, "\n{}", count(rows.len(), "result")),
+    };
     if body["complete"] == false {
         let depth = options.max_depth;
         let _ = writeln!(

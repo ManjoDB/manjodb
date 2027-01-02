@@ -49,6 +49,8 @@ export const FAULTS = [
   ['lets a requirement pass that is unknown', WRITE, 'if !truth.is_true() {', 'if truth == manjo_core::Truth::False {'],
   ['blames the first step that touched an object', WRITE, 'changed.map_err(|error| self.failed(error))?; self.last.insert(element, self.span);', 'changed.map_err(|error| self.failed(error))?; self.last.entry(element).or_insert(self.span);'],
   ['takes the later of two shortest paths', PATHS, 'next.min().and_then(', 'next.max().and_then('],
+  ['cuts the nearest before they are in order', PATHS, 'by_depth[..=last].iter().sum()', 'nearest.max(last)'],
+  ['counts only up to three', PATHS, 'body["total"] = json!(total);', 'body["total"] = json!(total.min(3));'],
   ['where two searches meet, prefers `finish`', MEET, 'for end in 0..2 {', 'for end in [1, 0] {'],
   ['rules out every longer path', MEET, 'if gone + left == request.max_depth { self.complete = false;', 'if gone + left == request.max_depth {'],
   ['prefers `finish` to a step at the same depth', PATHS, 'target[0].or(target[1])', 'target[1].or(target[0])'],

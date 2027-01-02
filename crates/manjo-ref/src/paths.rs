@@ -157,8 +157,19 @@ impl Database {
     /// Any error of RFC-0007 §4 and §7. There is never a partial result.
     pub fn reach(&self, request: &Json, limits: Limits) -> Result<Json> {
         let fields = object(request, "the request")?;
-        only(fields, &["max_nodes", "include_start"])?;
+        only(fields, &["max_nodes", "nearest", "include_start"])?;
         let max_nodes = whole(fields, "max_nodes", 1, NODES)?.unwrap_or(NODES);
+        let nearest = whole(fields, "nearest", 0, NODES)?;
+        if nearest.is_some() && fields.contains_key("max_nodes") {
+            return Err(invalid("give `nearest` or `max_nodes`, and not both"));
+        }
+        let limits = match nearest {
+            Some(_) => Limits {
+                examined_edges: limits.counted_edges,
+                ..limits
+            },
+            None => limits,
+        };
         let include_start = match fields.get("include_start") {
             None => false,
             Some(Json::Bool(include)) => *include,
@@ -176,14 +187,23 @@ impl Database {
                 request.ends(found.position)
             })
             .collect();
-        if rows.len() as u64 > max_nodes {
-            let message = format!("more than {max_nodes} results; narrow the request");
+        if nearest.is_none() && rows.len() as u64 > max_nodes {
+            let message = format!(
+                "more than {max_nodes} results; narrow the request, or ask for the `nearest`"
+            );
             return Err(fail(Code::BudgetExceeded, message));
         }
         rows.sort_by_key(|&at| {
             let found = &search.found[at];
             (found.depth, found.node, found.position)
         });
+
+        let total = rows.len();
+        let mut by_depth = vec![0; rows.last().map_or(0, |&at| search.found[at].depth + 1)];
+        for &at in &rows {
+            by_depth[search.found[at].depth] += 1;
+        }
+        rows.truncate(nearest.map_or(total, |nearest| nearest as usize));
 
         let mut objects = Objects::default();
         let results: Vec<Json> = rows
@@ -198,7 +218,11 @@ impl Database {
                 })
             })
             .collect();
-        let body = json!({"results": results, "complete": search.complete});
+        let mut body = json!({"results": results, "complete": search.complete});
+        if nearest.is_some() {
+            body["total"] = json!(total);
+            body["total_by_depth"] = json!(by_depth);
+        }
         self.respond(body, &objects, &request.show, search.examined, &limits)
     }
 

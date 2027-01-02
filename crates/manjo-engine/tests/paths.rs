@@ -47,13 +47,16 @@ fn run(db: &Database, operation: &str, request: &Json) -> Result<Json, Error> {
 fn the_corpus_cases_hold() {
     let file: Json = serde_json::from_str(CASES).unwrap();
     let cases = file["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 90);
+    assert_eq!(cases.len(), 100);
     for case in cases {
         let name = case["name"].as_str().unwrap();
-        let limit = case["limits"]["examined_edges"].as_u64();
+        let limit = |name: &str| case["limits"][name].as_u64();
         let db = named(
             case["fixture"].as_str().unwrap(),
-            options(|o| o.examined_edges = limit.unwrap_or(o.examined_edges)),
+            options(|o| {
+                o.examined_edges = limit("examined_edges").unwrap_or(o.examined_edges);
+                o.counted_edges = limit("counted_edges").unwrap_or(o.counted_edges);
+            }),
         );
         let operation = case["operation"].as_str().unwrap();
         let expect = &case["expect"];
@@ -71,6 +74,9 @@ fn the_corpus_cases_hold() {
             let results =
                 results.map(|r| json!([r["depth"], r["node"], r["position"], r["path"]["edges"]]));
             assert_eq!(results.collect::<Json>(), expect["results"], "{name}");
+            for number in ["total", "total_by_depth"] {
+                assert_eq!(body.get(number), expect.get(number), "{name}");
+            }
         } else if expect["path"].is_null() {
             assert_eq!(body["path"], Json::Null, "{name}");
             assert_eq!(body["outcome"], "no_path_within_depth", "{name}");

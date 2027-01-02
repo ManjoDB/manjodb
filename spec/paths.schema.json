@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Path requests and responses",
-  "$comment": "RFC-0007 and RFC-0010. Rules that need the database schema or the data, and the positions `ends_at` may name, are checked by the server. Clients ignore response fields they do not know.",
+  "$comment": "RFC-0007, RFC-0010, and RFC-0011. Rules that need the database schema or the data, and the positions `ends_at` may name, are checked by the server. Clients ignore response fields they do not know.",
   "$ref": "#/$defs/reach_request",
   "$defs": {
     "reach_request": {
@@ -16,6 +16,7 @@
         "max_depth": { "$ref": "#/$defs/max_depth" },
         "show": { "$ref": "#/$defs/show" },
         "max_nodes": { "type": "integer", "minimum": 1, "maximum": 10000, "default": 10000 },
+        "nearest": { "type": "integer", "minimum": 0, "maximum": 10000, "description": "Show at most this many, and count all. Not together with `max_nodes`" },
         "include_start": { "type": "boolean", "default": false },
         "params": { "$ref": "#/$defs/params" }
       }
@@ -54,6 +55,8 @@
             }
           }
         },
+        "total": { "type": "integer", "minimum": 0, "description": "With `nearest` only: all results, shown or not" },
+        "total_by_depth": { "type": "array", "maxItems": 33, "items": { "type": "integer", "minimum": 0 } },
         "complete": { "type": "boolean" },
         "objects": { "$ref": "#/$defs/objects" },
         "meta": { "type": "object" }

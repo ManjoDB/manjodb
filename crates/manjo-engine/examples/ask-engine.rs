@@ -24,7 +24,10 @@ fn main() -> Result<(), String> {
         let value = arguments.next().and_then(|v| v.parse::<u32>().ok());
         let value = value.ok_or_else(|| format!("`{name}` needs a number"))?;
         match name.as_str() {
-            "--edges" => options.examined_edges = value.into(),
+            "--edges" => {
+                options.examined_edges = value.into();
+                options.counted_edges = options.counted_edges.max(value.into());
+            }
             "--seconds" => options.read_time = Duration::from_secs(value.into()),
             "--megabytes" => options.output_bytes = (value as usize) << 20,
             _ => return Err(format!("unknown option `{name}`")),

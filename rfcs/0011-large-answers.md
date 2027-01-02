@@ -86,7 +86,7 @@ This replaces the last sentence of the first rule of RFC-0002 §5.3, "if that ca
 
 ## 5. Command line and tools
 
-- `manjo reach --nearest 50`. The table ends with "194,975 results, the nearest 50 are shown".
+- `manjo reach --nearest 50`. The table ends with "194975 results, the nearest 50 are shown", and the number at each depth.
 - `manjo run` prints the rows, and then that the page ended early, with the command for the next one. **It never goes on by itself.**
 - **For AI agents,** the tool `reach` uses `nearest` for its `limit`. So `total` works for large answers too. `total_by_type` needs each node to be read, so it is given up to 10,000 results, and `total_by_depth` above that.
 - The tool `run_read_query` gives a hint when a page ends early: "These are not all rows. The search stopped after 100,000 edges. Go on with the cursor."

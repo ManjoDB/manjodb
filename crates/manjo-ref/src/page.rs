@@ -19,6 +19,8 @@ pub struct Limits {
     pub examined_objects: u64,
     /// Adjacency entries read, whether or not they match.
     pub examined_edges: u64,
+    /// The same for a `reach` with `nearest` (RFC-0011 §3).
+    pub counted_edges: u64,
     /// Binding records held at once.
     pub records: usize,
     /// The size of the rows, as compact JSON.
@@ -33,6 +35,7 @@ impl Default for Limits {
             deadline: None,
             examined_objects: 10_000_000,
             examined_edges: 100_000,
+            counted_edges: 2_000_000,
             records: 10_000,
             output_bytes: 10 << 20,
             changes: 10_000,

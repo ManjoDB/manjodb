@@ -42,8 +42,9 @@ Paths
       --start <node> --step <in|out>:<TYPE>... --max-depth <n>
       [--finish <in|out>:<TYPE>] [--ends-at 1,finish] [--show Type.property]
       [--where <condition>]... [--param name=value]...
-      [--max-nodes <n>] [--include-start]
-      List everything that can be reached. Steps repeat in order. A node is an
+      [--nearest <n> | --max-nodes <n>] [--include-start]
+      List everything that can be reached. Steps repeat in order. --nearest shows
+      only the nearest, and counts all. With 0 it only counts. A node is an
       ID or Type.key=value. One step can be --direction <in|out> --types <TYPE>.
       --where belongs to the --step or --finish before it, and calls the edge e:
       --step in:DEPENDS_ON --where 'e.environment = $env' --param env=prod
