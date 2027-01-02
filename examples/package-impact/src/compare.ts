@@ -21,7 +21,7 @@ const EMPTY_LIST: PackageList = { packages: [], dependencies: [] };
 const SEARCHES = ['zod', 'serde', 'a', 'types', 'parser'];
 
 const CODE_FILES = {
-  ManjoDB: ['src/manjo-store.ts', 'schema.json'],
+  ManjoDB: ['src/manjo-store.ts', 'src/schema.ts'],
   PostgreSQL: ['src/postgres-store.ts', 'postgres-schema.sql'],
 };
 

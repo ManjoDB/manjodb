@@ -1,13 +1,12 @@
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { fileURLToPath } from 'node:url';
 import { Client } from '@manjodb/client';
 import { PROJECT_FOLDER } from './project-packages.ts';
+import schema from './schema.ts';
 import { settings } from './settings.ts';
 
-const SCHEMA_FILE = fileURLToPath(new URL('../schema.json', import.meta.url));
 const PROGRAM_NAME = process.platform === 'win32' ? 'manjo.exe' : 'manjo';
 
 /** Thrown if the ManjoDB program was not built, or does not start. */
@@ -30,8 +29,12 @@ export class ManjoServer {
     const program = findProgram();
     if (!existsSync(databaseFolder)) {
       execFileSync(program, ['init', '--data-dir', databaseFolder]);
-      execFileSync(program, ['schema', 'push', SCHEMA_FILE, '--data-dir', databaseFolder]);
     }
+
+    // If the schema is still the same, this changes nothing.
+    const schemaFile = join(databaseFolder, 'schema.json');
+    writeFileSync(schemaFile, JSON.stringify(schema));
+    execFileSync(program, ['schema', 'push', schemaFile, '--data-dir', databaseFolder]);
 
     // Port 0 means any port that is free.
     const server = spawn(program, ['serve', '--data-dir', databaseFolder, '--port', '0'], {

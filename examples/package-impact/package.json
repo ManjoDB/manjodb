@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@manjodb/client": "workspace:*",
+    "@manjodb/schema": "workspace:*",
     "pg": "8.23.1",
     "smol-toml": "^1.9.1",
     "yaml": "^2.9.1",

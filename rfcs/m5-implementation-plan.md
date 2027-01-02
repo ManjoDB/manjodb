@@ -96,9 +96,16 @@ Written down before building, so that the answer is not fitted afterwards.
 
 **One application by the author of the database cannot show that others want it.** Talking to two or three teams that have such data would say more, and can happen at any time.
 
-## 6. Part B, only listed
+## 6. Part B
 
-Changing the schema through the server; `@manjodb/schema`; `manjo run` and the others against a running server; `manjo mcp` behind the server, with a token that only reads; backups and logins through the server; cancelling by address; metrics, logs for operators, and the audit log; a configuration file; other computers, with TLS; containers; releases.
+**The rule of §5 said to stop here, and the owner decided on 2027-01-02 to go on.** ManjoDB is an experiment that the owner wants to finish, and not a product that has to win the comparison. The rule and its result stay as they are.
+
+- [x] **T10. `@manjodb/schema`.** The schema in TypeScript, with the document, a check for rows, and types. *Done when* the real ManjoDB accepts what it writes, and the application uses it.
+  - **Done 2027-01-02.** A property is a Zod schema, so the options are `string({ unique: true })` and `optional(int())`, and not the chains of plan §7.4. TypeScript then knows every type without an assertion. There is no command of its own: `write-document.ts` writes the file.
+- [ ] **T11. Changing the schema through the server.** Seeing what would change, and changing it, while programs use the database. Only for the role `admin`, and never with a loss of data that nobody has confirmed.
+- [ ] **T12. Commands and agents through a running server.** `manjo run` and the others, and `manjo mcp` with a token that only reads.
+
+**Left out for now:** the embedded package, which the plan decides after interviews (plan §14.6); backups and logins through the server; cancelling by address; metrics, logs for operators, and the audit log; a configuration file; other computers, with TLS; containers; releases.
 
 ## 7. Risks
 

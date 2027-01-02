@@ -1,13 +1,8 @@
-/** Where a package comes from. `ours` are the packages of this project itself. */
-export type Registry = 'npm' | 'cargo' | 'ours';
+import type { z } from 'zod';
+import type { PackageNode } from './schema.ts';
 
-export interface Package {
-  /** Different for every package and version, such as `npm:zod@4.6.7`. */
-  key: string;
-  name: string;
-  version: string;
-  registry: Registry;
-}
+export type Package = z.output<typeof PackageNode.rowSchema>;
+export type Registry = Package['registry'];
 
 /** One package needs another one. Both are named by their key. */
 export interface Dependency {
