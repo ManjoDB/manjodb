@@ -51,6 +51,21 @@ An empty question takes PostgreSQL 0.5 to 1.3 ms, part of which is the way into 
 - **Good:** the impact with its reasons worked at once. Errors name the exact place. `mql` queries read well.
 - **In the way:** six things, listed in the [README](../examples/package-impact/README.md). Three of them cause nearly all of the extra code: no import of whole lists in one change, `findNodes` without other properties, and no counting. How much time each one cost was not written down, although the plan asked for it.
 
+## After the three gaps were closed
+
+The same day, on the owner's request. [RFC-0013](../rfcs/0013-sync-count-show.md) adds `sync` for whole lists, `count`, and `show` in a name search.
+
+| | Before | After | PostgreSQL |
+| --- | ---: | ---: | ---: |
+| Lines of the whole database part | 234 | **95** | 147 |
+| First import | 133 to 140 ms, in about 20 writes | **29 to 31 ms, in one** | 81 to 100 ms |
+| Impact, median | 0.9 ms | **0.5 ms** | 1.8 to 2.1 ms |
+| Search, median | 3.9 to 6.0 ms | 1.0 to 1.6 ms | **0.9 to 1.2 ms** |
+
+That is 35% fewer lines than with PostgreSQL. The import happens completely or not at all now.
+
+**This does not undo the result above.** The functions were made after seeing what this application lacks, and then counted with the same application. It is like practising with the questions of the exam. It shows that the gaps were the cause, and not the idea of the database. Whether another application does as well takes another application, whose needs nobody has built for.
+
 ## What this does not show
 
 - The same author wrote both versions, and ManjoDB.
@@ -61,5 +76,5 @@ An empty question takes PostgreSQL 0.5 to 1.3 ms, part of which is the way into 
 ## What could come next
 
 1. **Ask two or three people who have such data** whether they have this problem, and what they use today. No amount of building answers that.
-2. **Close the three gaps.** They are ordinary features that any application would miss, and not special to this one. A new count afterwards would be a count after practice on the same test, so it needs another application.
+2. **Close the three gaps.** *Done, see above.* A fair count now needs another application.
 3. **Pause.** What is there is tested, and can wait.

@@ -74,6 +74,7 @@ These go into **RFC-0012**, which the owner accepts before any code.
 - [ ] **T9. What breaks if this package has a problem?** A small web page over **real data that is already here:** the packages that this project itself depends on, from `Cargo.lock` and `pnpm-lock.yaml`. Search a package, see what depends on it directly and indirectly, and why; import a new version of the lists. Written only with the client. *Done when* the owner has used it, and the questions of §5 are answered in a report.
   - **So far, 2027-01-02:** [the application](../examples/package-impact/README.md) runs on ManjoDB, with a list of what got in the way.
   - **The [report](../research/m5-part-a.md) says: part B does not start.** The same application needs 234 lines with ManjoDB and 147 with PostgreSQL. For the impact alone it is 29 against 55. The owner has not used the application yet.
+  - **Three gaps caused the difference, and are closed** ([RFC-0013](0013-sync-count-show.md)). The application now needs 95 lines. That was measured with the application that the functions were made for, so it is no second answer to §5.
   - **Real data is much less dense than the made-up data.** Of 570 packages, a problem in one that is not our own reaches 7 in the median, 24 at p90, and 112 at most. The longest chain has 10 steps. Through the server, such a question takes 2.4 ms in the median and 14 ms at most.
 
 ## 5. What part A has to answer

@@ -3,12 +3,10 @@ import { test } from 'node:test';
 import { mql } from './mql.ts';
 
 test('a value becomes a parameter', () => {
-  const query = mql`find s: Service where s.tier = ${1} and s.name = ${'Billing'} show s._id`;
+  const query = mql`find s: Service
+where s.tier = ${1} and s.name = ${'Billing'}`;
 
-  assert.equal(
-    query.text,
-    'find s: Service where s.tier = $value1 and s.name = $value2 show s._id',
-  );
+  assert.equal(query.text, 'find s: Service\nwhere s.tier = $value1 and s.name = $value2');
   assert.deepEqual(query.parameters, { value1: 1, value2: 'Billing' });
 });
 
