@@ -63,7 +63,7 @@ These go into **RFC-0012**, which the owner accepts before any code.
 ### Wave 5c: the client
 
 - [x] **T7. `@manjodb/client`.** `connect`, `query`, `write`, `reach`, `shortestPath`, `findNodes`, and pages one after the other. It sends a write again by itself, with the same ID. Large whole numbers become `bigint`, and never a wrong number. *Done when* it passes T8 on Linux and Windows.
-  - **Done 2027-01-02 on Windows.** Linux follows with the pull request.
+  - **Done 2027-01-02.**
 - [x] **T8. Conformance.** The corpus and the cases of §14.3 that part A covers, against a real server, also through a program that loses, repeats, and delays messages. *Done when* each error that the server of part A can send has a case.
   - **Done 2027-01-02.** The whole corpus, [requests for each error](../spec/conformance/errors.json), and 12 programs that write over a connection which spoils more than half of the messages. Each write is there once or not at all, as the client says.
   - **It found three mistakes.** A failed `validate` said `not_committed`, and a write that was refused at the door said `not_applicable`. And the client passed on `not_committed` when an earlier attempt of the same write may have gone through.
@@ -72,6 +72,8 @@ These go into **RFC-0012**, which the owner accepts before any code.
 ### Wave 5d: one small real application
 
 - [ ] **T9. What breaks if this package has a problem?** A small web page over **real data that is already here:** the packages that this project itself depends on, from `Cargo.lock` and `pnpm-lock.yaml`. Search a package, see what depends on it directly and indirectly, and why; import a new version of the lists. Written only with the client. *Done when* the owner has used it, and the questions of §5 are answered in a report.
+  - **So far, 2027-01-02:** [the application](../examples/package-impact/README.md) runs on ManjoDB, with a list of what got in the way. The same on PostgreSQL, and the report, are missing.
+  - **Real data is much less dense than the made-up data.** Of 569 packages, a problem in one that is not our own reaches 7 in the median, 24 at p90, and 112 at most. The longest chain has 10 steps. Through the server, such a question takes 2.4 ms in the median and 14 ms at most.
 
 ## 5. What part A has to answer
 
