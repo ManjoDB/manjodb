@@ -1,0 +1,2 @@
+first round: 200 of 200 with the right length, 0 refused; edges: median 6626, most 75706; time: median 10.2 ms, p95 54.8 ms, most 112.0 ms
+second round: 200 of 200 with the right length, 0 refused; edges: median 6626, most 75706; time: median 7.5 ms, p95 30.3 ms, most 63.3 ms

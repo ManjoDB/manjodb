@@ -1,0 +1,14 @@
+the usual limits: 2 million edges, 10 seconds
+  downstream (D2-03)         data-0000000  1922 ms, then 923 ms     refused: node 16590 has 64 edges for one step, and this search may look at 27 more of its 2000000; 
+  downstream (D2-03)         data-0000300  1634 ms, then 1660 ms    refused: node 66905 has 27 edges for one step, and this search may look at 5 more of its 2000000; n
+  downstream (D2-03)         data-0020000  1695 ms, then 1549 ms    refused: node 164919 has 17 edges for one step, and this search may look at 6 more of its 2000000; 
+  downstream (D2-03)         data-0294900  1203 ms, then 1223 ms    refused: node 177101 has 6 edges for one step, and this search may look at 1 more of its 2000000; n
+  upstream (D2-05)           dash-0000000  971 ms, then 905 ms      refused: node 172408 has more than 0 edges for one step, and this search may look at 0 more of its 
+  upstream (D2-05)           dash-0149999  1033 ms, then 997 ms     refused: node 399983 has 18 edges for one step, and this search may look at 14 more of its 2000000;
+20 million edges, 120 seconds
+  downstream (D2-03)         data-0000000  4466 ms, then 3721 ms    834970 results, 50 shown, 7196924 edges
+  downstream (D2-03)         data-0000300  3592 ms, then 3757 ms    834940 results, 50 shown, 7085503 edges
+  downstream (D2-03)         data-0020000  4365 ms, then 3913 ms    834939 results, 50 shown, 7084699 edges
+  downstream (D2-03)         data-0294900  4103 ms, then 3651 ms    834920 results, 50 shown, 7083397 edges
+  upstream (D2-05)           dash-0000000  3946 ms, then 3753 ms    293964 results, 50 shown, 8229655 edges
+  upstream (D2-05)           dash-0149999  4350 ms, then 4539 ms    293964 results, 50 shown, 8229658 edges

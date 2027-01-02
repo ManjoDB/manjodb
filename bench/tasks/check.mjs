@@ -1,7 +1,7 @@
 // Runs the reference tasks in MQL and compares every answer with expected.mjs.
 //
 //   node bench/tasks/check.mjs [adversarial|small|medium] [--release] [--tools | --engine] [--only d1|d2]
-//       [--database folder] [--out results.json]
+//       [--database folder] [--out results.json] [--patience seconds]
 //
 // A task that a budget refuses is run again with larger budgets, and both
 // outcomes are reported. With `--tools` the questions go through the tools for
@@ -27,7 +27,7 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
 export const LARGER = ['--records', '200000', '--edges', '2000000', '--seconds', '20'];
 const LARGER_FOR_ENGINE = ['--megabytes', '100', '--edges', '2000000', '--seconds', '20'];
 /** An answer that takes longer than this to fetch counts as refused. */
-const PATIENCE = 20_000;
+let patience = 20_000;
 
 class Refused extends Error {}
 
@@ -62,7 +62,7 @@ function open(program, fixture, limits) {
         for (const row of response.rows) rows.push(names.map((name) => row[name]));
         cursor = response.page.cursor;
         if (!response.page.has_more) return rows;
-        if (performance.now() - began > PATIENCE) throw new Refused(`more than ${rows.length} rows`);
+        if (performance.now() - began > patience) throw new Refused(`the test stopped reading after ${rows.length} rows`);
         if (!cursor) throw new Error('there are more rows, and no way to fetch them');
       }
     },
@@ -157,7 +157,8 @@ export async function check(app, scale, { release = false, tools = false, engine
 async function main(argv) {
   const has = (name) => argv.includes(name);
   const value = (name) => (has(name) ? argv.splice(argv.indexOf(name), 2)[1] : undefined);
-  const [only, database, out] = ['--only', '--database', '--out'].map(value);
+  const [only, database, out, seconds] = ['--only', '--database', '--out', '--patience'].map(value);
+  if (seconds) patience = Number(seconds) * 1000;
   const options = { release: has('--release'), tools: has('--tools'), engine: has('--engine'), database };
   const scale = argv.find((arg) => !arg.startsWith('--')) ?? 'adversarial';
   const apps = only ? [only] : ['d1', 'd2'];
