@@ -6,13 +6,17 @@
 //! the edges of a node come by ID. So the first path to a pair is the one that the
 //! contract asks for, and nothing has to be compared. An edge that fails the condition
 //! of its step (RFC-0010) is passed over before that, so all of this still holds.
+//!
+//! One path to another node is searched for from both ends, in `paths/meet.rs`.
+
+mod meet;
 
 use std::collections::{BTreeSet, HashSet};
 use std::rc::Rc;
 use std::time::Instant;
 
 use manjo_core::{CatalogId, EdgeId, NodeId, Value, value_to_json};
-use manjo_graph::layout::{Properties, PropertyKey};
+use manjo_graph::layout::{Direction, Properties, PropertyKey};
 use manjo_graph::{Element, Snapshot};
 use manjo_mql::Code as Mql;
 use manjo_store_redb::Reader;
@@ -111,7 +115,12 @@ fn reach(request: &Request, search: &mut Search<'_>) -> Result<Json> {
 }
 
 fn shortest_path(request: &Request, search: &mut Search<'_>) -> Result<Json> {
-    Ok(match search.run(request)? {
+    let found = match request.target {
+        // The way back to the start has one end only.
+        Some(target) if target != request.start => search.meet(request, target)?,
+        _ => search.run(request)?,
+    };
+    Ok(match found {
         Some(at) => json!({
             "outcome": "found",
             "position": position(request, &search.arrivals[at]),
@@ -194,24 +203,30 @@ impl Search<'_> {
                     finish.map(|hop| (hop, last + 1)),
                 ];
                 for (kind, (hop, place)) in hops.into_iter().flatten().enumerate() {
-                    self.hop(request, node, hop, |search, edge, neighbor| {
-                        if !known.insert((neighbor, place)) {
-                            return;
-                        }
-                        let at = search.arrivals.len();
-                        search.arrivals.push(Arrival {
-                            node: neighbor,
-                            place,
-                            depth,
-                            by: Some((edge, before)),
-                        });
-                        if place <= last {
-                            next.push(at);
-                        }
-                        if request.target == Some(neighbor) && request.ends[place] {
-                            target[kind].get_or_insert(at);
-                        }
-                    })?;
+                    self.hop(
+                        request,
+                        node,
+                        hop,
+                        hop.direction,
+                        |search, edge, neighbor| {
+                            if !known.insert((neighbor, place)) {
+                                return;
+                            }
+                            let at = search.arrivals.len();
+                            search.arrivals.push(Arrival {
+                                node: neighbor,
+                                place,
+                                depth,
+                                by: Some((edge, before)),
+                            });
+                            if place <= last {
+                                next.push(at);
+                            }
+                            if request.target == Some(neighbor) && request.ends[place] {
+                                target[kind].get_or_insert(at);
+                            }
+                        },
+                    )?;
                 }
             }
             // At equal depth a step comes before `finish`.
@@ -224,12 +239,24 @@ impl Search<'_> {
         Ok(None)
     }
 
-    /// Visits the edges that a hop can take from a node, by ID over all its types.
+    fn in_time(&self) -> Result {
+        match Instant::now() >= self.deadline {
+            true => Err(Error::mql(
+                Mql::DeadlineExceeded,
+                "the search takes too long",
+            )),
+            false => Ok(()),
+        }
+    }
+
+    /// Visits the edges that a hop can take from a node, by ID over all its types. `way`
+    /// is the direction of the hop, or the other one to go back.
     fn hop(
         &mut self,
         request: &Request,
         node: NodeId,
         hop: &Hop,
+        way: Direction,
         mut visit: impl FnMut(&mut Self, EdgeId, NodeId),
     ) -> Result {
         let snapshot = self.snapshot;
@@ -239,8 +266,8 @@ impl Search<'_> {
         let mut edges = 0;
         let mut lists = Vec::with_capacity(hop.types.len());
         for of in &hop.types {
-            edges += snapshot.degree_from(node, hop.direction, *of, None, most)?;
-            lists.push(snapshot.neighbors(node, hop.direction, *of)?.peekable());
+            edges += snapshot.degree_from(node, way, *of, None, most)?;
+            lists.push(snapshot.neighbors(node, way, *of)?.peekable());
         }
         if edges > left {
             let more = if edges > most { "more than " } else { "" };
@@ -262,9 +289,8 @@ impl Search<'_> {
                 return Ok(());
             };
             let (edge, neighbor) = end?;
-            if self.examined.is_multiple_of(32) && Instant::now() >= self.deadline {
-                let message = "the search takes too long";
-                return Err(Error::mql(Mql::DeadlineExceeded, message));
+            if self.examined.is_multiple_of(32) {
+                self.in_time()?;
             }
             self.examined += 1;
             if let Some(begin) = hop.conditions

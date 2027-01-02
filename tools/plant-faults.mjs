@@ -2,7 +2,7 @@
 // comparison (crates/manjo-faults/tests/compare.rs) finds it, and how small the
 // history gets. A comparison that finds nothing proves nothing until this has run.
 //
-//   node tools/plant-faults.mjs [folder] [name-of-a-fault | 1/2 | 2/2]
+//   node tools/plant-faults.mjs [folder] [name-of-a-fault | file, such as paths.rs | 1/2 | 2/2]
 //
 // It takes about half a minute for each fault. `1/2` does every second one, so that
 // two runs with a folder each share the work.
@@ -17,6 +17,7 @@ const PLAN = 'crates/manjo-engine/src/plan.rs';
 const WRITE = 'crates/manjo-engine/src/write.rs';
 const FIND = 'crates/manjo-engine/src/find.rs';
 const PATHS = 'crates/manjo-engine/src/paths.rs';
+const MEET = 'crates/manjo-engine/src/paths/meet.rs';
 const VALUE = 'crates/manjo-engine/src/value.rs';
 const GRAPH = 'crates/manjo-graph/src/graph.rs';
 const REQUESTS = 'crates/manjo-graph/src/graph/requests.rs';
@@ -27,6 +28,9 @@ const PAGE = 'crates/manjo-engine/src/page.rs';
 // Name, file, what is there, and what is put in its place. Line breaks and spaces do
 // not matter. Faults that only make something slower, or change a budget, are not
 // here, because the comparison cannot see them.
+// Its graphs are too thin for two mistakes of the search from both ends: to take a later
+// edge near the target, or a later path where the two sides meet. The test
+// `one_path_is_the_one_that_reach_names` of the engine finds those.
 export const FAULTS = [
   ['repeats the last row of a page', READ, 'None if same => Ok(true),', ''],
   ['stops after the first row of the next page', READ, 'None if same => Ok(true),', 'None if same => Ok(false),'],
@@ -45,6 +49,8 @@ export const FAULTS = [
   ['lets a requirement pass that is unknown', WRITE, 'if !truth.is_true() {', 'if truth == manjo_core::Truth::False {'],
   ['blames the first step that touched an object', WRITE, 'changed.map_err(|error| self.failed(error))?; self.last.insert(element, self.span);', 'changed.map_err(|error| self.failed(error))?; self.last.entry(element).or_insert(self.span);'],
   ['takes the later of two shortest paths', PATHS, 'next.min().and_then(', 'next.max().and_then('],
+  ['where two searches meet, prefers `finish`', MEET, 'for end in 0..2 {', 'for end in [1, 0] {'],
+  ['rules out every longer path', MEET, 'if gone + left == request.max_depth { self.complete = false;', 'if gone + left == request.max_depth {'],
   ['prefers `finish` to a step at the same depth', PATHS, 'target[0].or(target[1])', 'target[1].or(target[0])'],
   ['calls a search complete that was stopped', PATHS, 'self.complete = open.is_empty();', 'self.complete = true;'],
   ['takes an edge whose condition is unknown', PATHS, 'Ok(scope.truth(&condition.expr)?.is_true())', 'Ok(scope.truth(&condition.expr)? != manjo_core::Truth::False)'],
@@ -102,7 +108,7 @@ function main() {
   if (clean.status !== 0) throw new Error(`the engine fails without a fault; see ${join(folder, 'clean')}\n${clean.stderr}`);
   let [found, small] = [0, 0];
   const [, part, parts] = only?.match(/^(\d)\/(\d)$/) ?? [];
-  const faults = FAULTS.filter(([name], n) => !only || name === only || (parts && n % parts === part - 1));
+  const faults = FAULTS.filter(([name, file], n) => !only || name === only || file.endsWith(`/${only}`) || (parts && n % parts === part - 1));
   for (const [name, file, from, to] of faults) {
     const path = join(copy, file);
     const before = readFileSync(path, 'utf8');

@@ -111,7 +111,7 @@ The request in §2 returns:
 - It returns the witness of §3 for the target. If the target is reached at several positions, the smallest depth wins; at equal depth, a step comes before `finish`.
 - `ends_at` limits which positions count. Without it, a path that ends in the middle of a round is an answer.
 - If the target is the start, the result is a path of no hops. With `min_depth: 1`, it is the shortest path that leaves the start and comes back, which answers "is this in a cycle?".
-- If there is none, `path` is `null` and `outcome` is `no_path_within_depth`. `complete` then says whether a longer one could exist.
+- If there is none, `path` is `null` and `outcome` is `no_path_within_depth`. `complete: true` then promises that there is none of any length. `false` promises nothing, since 2027-01-02 ([RFC-0011](0011-large-answers.md) §2).
 
 ## 6. The response
 
@@ -140,7 +140,7 @@ The request in §2 returns:
 
 | Budget | Value |
 | --- | --- |
-| Edges examined, deadline, output size | As for a read (plan §9.8) |
+| Edges examined, deadline, output size | As for a read (plan §9.8). A `shortest_path` may search from both ends, and counts the edges of both ([RFC-0011](0011-large-answers.md)) |
 | `max_depth` | At most 32 |
 | Results | `max_nodes` |
 

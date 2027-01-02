@@ -1045,7 +1045,7 @@ Paths are typed protocol operations (§13.3), not MQL syntax, until a path-claus
 
 - **Input:** start node (by ID, or by type plus a unique property); one or more steps, each a direction (`out` | `in`) and relationship types, repeated in order; an optional `finish` step; maximum depth; maximum results; properties to return.
 - **Output:** each reachable node **once for each position in the pattern**, with its minimum hop depth and one **witness path** (an ordered list of node and edge IDs). With one step, that is once. `complete` says whether the depth limit stopped the search.
-- **Determinism.** Of several shortest paths, the witness is the one whose edge IDs come first. A breadth-first search that visits edges in ascending `EdgeId` order finds it.
+- **Determinism.** Of several shortest paths, the witness is the one whose edge IDs come first. A breadth-first search that visits edges in ascending `EdgeId` order finds it. For one path between two nodes, the engine searches from both ends and finds the same one ([RFC-0011](rfcs/0011-large-answers.md)).
 - The start node is excluded unless `include_start` is set. Cycles terminate through the visited set. Parallel edges do not duplicate results.
 
 **`shortest_path`**

@@ -39,6 +39,15 @@ pub enum Direction {
 impl Direction {
     /// Both, in the order of their keys.
     pub const BOTH: [Self; 2] = [Self::Out, Self::In];
+
+    /// The other one.
+    #[must_use]
+    pub fn reversed(self) -> Self {
+        match self {
+            Self::Out => Self::In,
+            Self::In => Self::Out,
+        }
+    }
 }
 
 /// What an object of the catalog is.
