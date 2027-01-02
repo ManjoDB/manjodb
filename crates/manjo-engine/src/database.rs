@@ -81,6 +81,9 @@ pub struct Options {
     pub read_time: Duration,
     /// How many edges a read may look at, whether or not they match.
     pub examined_edges: u64,
+    /// The same for a `reach` with `nearest`, which counts all that it reaches
+    /// (RFC-0011 §3). Each of them takes about 100 bytes of memory meanwhile.
+    pub counted_edges: u64,
     /// How large the rows of a read may be, as compact JSON.
     pub output_bytes: usize,
     /// About how many bytes of the file to keep in memory. It is no limit on what the
@@ -104,6 +107,7 @@ impl Default for Options {
             changed_objects: 10_000,
             read_time: Duration::from_secs(10),
             examined_edges: 100_000,
+            counted_edges: 10_000_000,
             output_bytes: 10 << 20,
             cache_bytes: CACHE,
             receipts_kept: Duration::from_secs(24 * 60 * 60),

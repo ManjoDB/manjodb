@@ -865,6 +865,9 @@ impl Document<'_> {
             if self.dice.chance(4) {
                 request["include_start"] = json!(true);
             }
+            if self.dice.chance(3) {
+                request["nearest"] = json!(self.dice.roll(6));
+            }
             return json!({"do": "path", "op": "reach", "request": request});
         }
         request["target"] = match self.dice.chance(4) {

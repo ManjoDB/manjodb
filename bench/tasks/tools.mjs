@@ -33,6 +33,8 @@ export async function openTools(program, folder, Refused) {
     const result = await ask('tools/call', { name, arguments: given });
     if (!result.isError) return result.structuredContent;
     const { error } = JSON.parse(result.content[0].text);
+    // It found nothing yet, and can go on.
+    if (error.cursor) return { rows: [], has_more: true, cursor: error.cursor };
     throw ['budget_exceeded', 'deadline_exceeded'].includes(error.name) ? new Refused(error.message) : new Error(error.message);
   };
   /** A path as the IDs of its edges. */
@@ -47,23 +49,24 @@ export async function openTools(program, folder, Refused) {
       // `distinct` has no next page.
       const mql = text.includes('show distinct') ? text : text.replace(/\ntake \d+$/, '') + `\ntake ${PAGE}`;
       const rows = [];
-      for (let cursor; ; ) {
+      for (let cursor, pages = 1; ; pages++) {
         const page = await call('run_read_query', cursor
           ? { mql: `${mql} after $page`, params: { ...params, page: cursor } }
           : { mql, params });
         for (const row of page.rows) rows.push(names.map((name) => row[name]));
         if (!page.has_more) return rows;
-        if (rows.length >= PAGE * PAGES) throw new Refused(`more than ${rows.length} rows`);
+        if (pages >= PAGES) throw new Refused(`more than ${rows.length} rows, in ${pages} pages`);
         if (!page.cursor) throw new Refused(page.hint);
         cursor = page.cursor;
       }
     },
-    async reach(request) {
+    async reach({ nearest, ...request }) {
       db.requests += 1;
+      // The tool always counts, and shows at least one.
+      if (nearest === 0) return { results: [], total: (await call('reach', { ...request, limit: 1 })).total };
       const found = await call('reach', { ...request, limit: 1000, with_paths: true });
       const cut = found.truncated ? await call('reach', { ...request, limit: 1000 }) : found;
-      // The number of results is exact even then, and one task asks only for that.
-      if (cut.truncated) return { results: { length: cut.total, map() { throw new Refused(cut.hint); } }, objects: {} };
+      if (cut.truncated) throw new Refused(cut.hint);
       const nodes = Object.fromEntries(cut.results.map(({ node, type, properties }) => [node, { type, properties }]));
       // Without paths more results fit, so they are missing only for a task that needs them.
       const missing = { get edges() { throw new Refused(found.hint); } };

@@ -648,6 +648,22 @@ impl Pair {
             Ok(body) => seen(body),
             Err(error) => json!([error.code.code(), error.code.name()]),
         };
+        // `true` promises that no path of any length exists, and the two can differ in
+        // whether they know it (RFC-0011 §2). So the promise is checked, and not compared.
+        let (mut ours, mut theirs) = (ours, theirs);
+        if text(step, "op") != "reach" && ours["path"].is_null() && ours.is_object() {
+            let promised = ours["complete"] == true;
+            for body in [&mut ours, &mut theirs] {
+                body.as_object_mut().map(|body| body.remove("complete"));
+            }
+            let mut longest = request.clone();
+            longest["max_depth"] = json!(32);
+            let any = self.reference.shortest_path(&longest, Limits::default());
+            if promised && any.is_ok_and(|body| body["outcome"] == "found") {
+                let message = format!("{request} has a longer path, and the engine ruled it out");
+                return Err(("answer", message));
+            }
+        }
         agree(&ours, &theirs)?;
         // For the tally: whether anything was found.
         let found = ours["results"]

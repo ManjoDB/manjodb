@@ -25,6 +25,9 @@ macro_rules! id {
         pub struct $name(u64);
 
         impl $name {
+            /// The largest there can be.
+            pub const LAST: Self = Self(LAST);
+
             /// `None` for 0, and for any value with a partition bit set.
             pub fn new(raw: u64) -> Option<Self> {
                 (1..=LAST).contains(&raw).then_some(Self(raw))

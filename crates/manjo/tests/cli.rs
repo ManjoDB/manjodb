@@ -46,6 +46,38 @@ fn a_query_prints_a_table() {
     assert_eq!(text(&output.stdout), expected);
 }
 
+/// What is printed must work, also for a query without `take`.
+#[test]
+fn the_advice_on_how_to_go_on_is_right() {
+    let folder = std::env::temp_dir().join(format!("manjo-advice-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let nodes = (1..=150).map(|n| format!("{{\"node\": \"{n}\", \"type\": \"T\"}}\n"));
+    let data = "{\"next_node_id\": 151, \"next_edge_id\": 1}\n".to_owned();
+    std::fs::write(folder.join("data.jsonl"), data + &nodes.collect::<String>()).unwrap();
+    let schema = r#"{"format": 1, "nodeTypes": {"T": {}}}"#;
+    std::fs::write(folder.join("schema.json"), schema).unwrap();
+    let query = folder.join("query.manjoql");
+    let ask = |mql: &str, more: &[&str]| {
+        std::fs::write(&query, mql).unwrap();
+        let [query, folder] = [&query, &folder].map(|path| path.to_str().unwrap());
+        let output = manjo(&[&["run", query, "--fixture", folder], more].concat());
+        assert!(output.status.success(), "{}", text(&output.stderr));
+        text(&output.stdout).to_owned()
+    };
+    let mql = "find t: T\nshow t._id\n";
+    let first = ask(mql, &[]);
+    let advice = first.lines().last().unwrap();
+    let clause = advice.split('`').nth(1).unwrap();
+    let cursor = advice.split("--param ").nth(1).unwrap();
+    let second = ask(&format!("{mql}{clause}\n"), &["--param", cursor]);
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert!(
+        second.contains("\n101 ") || second.contains("\n101\n"),
+        "{second}"
+    );
+    assert!(second.ends_with("\n50 rows\n"), "{second}");
+}
+
 #[test]
 fn a_long_result_says_how_to_go_on() {
     let source = "find p: User\nshow p._id\ntake 2\n";
@@ -252,6 +284,37 @@ fn reach_prints_what_was_found_and_how() {
          6 results\n\
          The search stopped at --max-depth 4; there may be more.\n"
     );
+}
+
+#[test]
+fn reach_counts_and_shows_the_nearest() {
+    let run = |nearest: &str| {
+        let args = [
+            "--start",
+            "Material.name=ore",
+            "--step",
+            "in:CONSUMES",
+            "--step",
+            "out:PRODUCES",
+            "--finish",
+            "in:NEEDS",
+            "--max-depth",
+            "16",
+            "--nearest",
+            nearest,
+        ];
+        let output = paths("reach", &args);
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let by_depth = "3 at depth 1, 1 at depth 2, 1 at depth 3, 1 at depth 4, 2 at depth 5.";
+    let some = run("2");
+    assert!(
+        some.contains(&format!("8 results, the nearest 2 are shown: {by_depth}")),
+        "{some}"
+    );
+    assert!(run("0").contains(&format!("8 results, none is shown: {by_depth}")));
+    assert!(run("50").ends_with("\n8 results\n"));
 }
 
 #[test]

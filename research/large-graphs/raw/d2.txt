@@ -1,17 +1,18 @@
 d2: {"Dataset":300000,"Job":400000,"Run":150000,"Dashboard":150000}, 10000000 edges
-D2-03             data-0000000   7196924 edges  834970 results   1713 ms
-D2-03             data-0000300   7085503 edges  834940 results   1582 ms
-D2-03             data-0020000   7084699 edges  834939 results   1679 ms
-D2-03             data-0100000   7084699 edges  834939 results   1757 ms
-D2-03             data-0200000   7084698 edges  834939 results   1470 ms
-D2-03             data-0294900   7083397 edges  834920 results   1452 ms
-D2-05             dash-0000000   8229655 edges  293964 results   1379 ms
-D2-05             dash-0070000   8229782 edges  293968 results   1295 ms
-D2-05             dash-0149999   8229658 edges  293964 results   1266 ms
+D2-03             data-0000000   7196924 edges  834970 results   3010 ms
+D2-03             data-0000300   7085503 edges  834940 results   3028 ms
+D2-03             data-0020000   7084699 edges  834939 results   3243 ms
+D2-03             data-0100000   7084699 edges  834939 results   1937 ms
+D2-03             data-0200000   7084698 edges  834939 results   3102 ms
+D2-03             data-0294900   7083397 edges  834920 results   2424 ms
+D2-05             dash-0000000   8229655 edges  293964 results   1487 ms
+D2-05             dash-0070000   8229782 edges  293968 results   1540 ms
+D2-05             dash-0149999   8229658 edges  293964 results   1942 ms
 D2-04  data-0000000 to dash-0000000: 3 hops, 2868991 edges from one end, 424 from both
 D2-04  data-0000300 to dash-0070000: 7 hops, 5325361 edges from one end, 11327 from both
 D2-04  data-0200000 to dash-0000500: 11 hops, 1118324 edges from one end, 14982 from both
 D2-04  data-0294900 to dash-0149999: 7 hops, 4415 edges from one end, 458 from both
 200 other pairs: 200 with the same length, 4 without a path
+  lengths: 3 7 7 9 7 7 7 9 9 9 9 7 7 7 11 9 9 9 9 11 11 none 11 9 7 9 9 11 9 9 9 11 11 9 13 11 11 11 7 7 7 7 7 9 7 9 7 9 9 9 7 9 9 9 11 9 7 9 9 9 11 11 11 9 11 9 11 9 13 13 11 none 11 13 11 13 7 7 9 9 9 9 7 7 7 7 7 11 7 7 11 11 9 9 5 7 9 9 9 11 11 9 9 9 9 11 11 11 11 15 11 11 9 13 5 9 7 7 7 9 9 none 9 9 9 9 9 7 9 9 9 9 9 7 11 11 11 11 9 11 11 9 11 9 11 11 9 11 11 13 11 15 9 7 7 7 9 9 9 7 7 11 7 9 11 9 9 9 11 9 9 none 7 11 9 9 11 11 9 11 11 13 11 11 11 11 9 13 11 13 7 7 7 7 9 9 9 9 9 9
   from one end: median 767785, p95 3961303, most 6511863 edges; 183 over 100,000, 42 over 2 million
   from both: median 4824, p95 15348, most 33450 edges; 0 over 100,000, 0 over 2 million

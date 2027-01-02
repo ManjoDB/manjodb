@@ -19,12 +19,13 @@ const service = (key) => by('Service', 'key', key);
 const dataset = (key) => by('Dataset', 'key', key);
 
 /** Services that depend on this one within `max_depth`, or that it depends on. */
-const spread = (db, key, direction, max_depth) =>
+const spread = (db, key, direction, max_depth, more = {}) =>
   db.reach({
     start: service(key),
     steps: [step(direction, 'DEPENDS_ON')],
     max_depth,
     show: { nodes: { Service: ['key'] } },
+    ...more,
   });
 const keyed = ({ results, objects }) =>
   results.map(({ node, depth, path }) => ({ key: objects.nodes[node].properties.key, type: objects.nodes[node].type, depth, path }));
@@ -89,8 +90,7 @@ take 1000`,
     },
   },
   'D1-09': {
-    client: ['count'],
-    run: async (db, { service }) => [[(await spread(db, service, 'in', 6)).results.length]],
+    run: async (db, { service }) => [[(await spread(db, service, 'in', 6, { nearest: 0 })).total]],
   },
   'D1-10': {
     run: async (db, { service: key }) =>

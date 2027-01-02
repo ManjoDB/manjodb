@@ -6,7 +6,7 @@ use std::io::{BufRead as _, BufReader};
 use std::path::{Path, PathBuf};
 
 use manjo_core::{Migration, Value, value_from_json};
-use manjo_engine::{Database, NodeId, Page, Parameters, Profiled, Receipt};
+use manjo_engine::{Database, NodeId, Page, Parameters, Profiled, Receipt, StoppedBy};
 use manjo_mcp::{Reader, Tools};
 use manjo_mql::compile;
 use manjo_mql::ir::Statement;
@@ -175,7 +175,21 @@ fn page_text(page: &Page) -> String {
     let cells = |row: &Vec<Option<Value>>| row.iter().map(|v| value_cell(v.as_ref())).collect();
     let rows: Vec<Vec<String>> = page.rows.iter().map(cells).collect();
     let cursor = page.cursor.as_deref();
-    table(&names, &rows) + &more(rows.len(), page.has_more, cursor, page.limit)
+    let early = match page.stopped_by {
+        Some(StoppedBy::ExaminedEdges) => {
+            Some(format!("after looking at {} edges", page.examined_edges))
+        }
+        Some(StoppedBy::Time) => Some("because its time was over".to_owned()),
+        Some(StoppedBy::Take) | None => None,
+    };
+    let more = more(
+        rows.len(),
+        page.has_more,
+        cursor,
+        page.limit,
+        early.as_deref(),
+    );
+    table(&names, &rows) + &more
 }
 
 fn receipt_text(receipt: &Receipt) -> String {

@@ -5,18 +5,26 @@ use std::collections::BTreeMap;
 use manjo_core::{Value, encode_value};
 use sha2::{Digest, Sha256};
 
+use crate::bind::DEFAULT_TAKE;
 use crate::lexer::{Kind, lex};
 
 /// The version of the request fingerprint.
 const SCHEME: u8 = 1;
 
 /// SHA-256 over the document's tokens as written, without comments and without
-/// the `after` clause. Line breaks that end clauses count; layout does not.
+/// the `after` clause. Line breaks that end clauses count; layout does not. Without
+/// `take` it is that of the document with the usual one, because a cursor can only be
+/// sent after a `take`.
 ///
 /// The document should already parse.
 pub fn fingerprint(source: &str) -> [u8; 32] {
     let mut hasher = Sha256::new();
-    for token in tokens(source) {
+    let mut tokens = tokens(source);
+    let usual = DEFAULT_TAKE.to_string();
+    if !tokens.windows(2).any(|pair| pair == ["\n", "take"]) {
+        tokens.extend(["\n", "take", &usual]);
+    }
+    for token in tokens {
         add(&mut hasher, token.as_bytes());
     }
     hasher.finalize().into()

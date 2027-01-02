@@ -54,6 +54,8 @@ pub(crate) struct Request {
     pub ends: Vec<bool>,
     pub max_depth: usize,
     pub max_nodes: usize,
+    /// `reach` only: show at most this many, and count all.
+    pub nearest: Option<usize>,
     pub include_start: bool,
     /// `min_depth: 1`: a path of no hops does not count.
     pub must_leave: bool,
@@ -119,6 +121,10 @@ impl Parser<'_> {
         let names = [&both, own].concat();
         let fields = object(json, "the request", &names)?;
         let max_nodes = number(fields, "max_nodes", 1, NODES)?.unwrap_or(NODES);
+        let nearest = number(fields, "nearest", 0, NODES)?;
+        if nearest.is_some() && fields.contains_key("max_nodes") {
+            return Err(invalid("give `nearest` or `max_nodes`, and not both"));
+        }
         let include_start = match fields.get("include_start") {
             None => false,
             Some(Json::Bool(include)) => *include,
@@ -158,6 +164,7 @@ impl Parser<'_> {
             ends,
             max_depth: max_depth as usize,
             max_nodes: max_nodes as usize,
+            nearest: nearest.map(|nearest| nearest as usize),
             include_start,
             must_leave,
             nodes,

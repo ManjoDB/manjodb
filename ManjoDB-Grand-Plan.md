@@ -1045,7 +1045,7 @@ Paths are typed protocol operations (§13.3), not MQL syntax, until a path-claus
 
 - **Input:** start node (by ID, or by type plus a unique property); one or more steps, each a direction (`out` | `in`) and relationship types, repeated in order; an optional `finish` step; maximum depth; maximum results; properties to return.
 - **Output:** each reachable node **once for each position in the pattern**, with its minimum hop depth and one **witness path** (an ordered list of node and edge IDs). With one step, that is once. `complete` says whether the depth limit stopped the search.
-- **Determinism.** Of several shortest paths, the witness is the one whose edge IDs come first. A breadth-first search that visits edges in ascending `EdgeId` order finds it.
+- **Determinism.** Of several shortest paths, the witness is the one whose edge IDs come first. A breadth-first search that visits edges in ascending `EdgeId` order finds it. For one path between two nodes, the engine searches from both ends and finds the same one ([RFC-0011](rfcs/0011-large-answers.md)).
 - The start node is excluded unless `include_start` is set. Cycles terminate through the visited set. Parallel edges do not duplicate results.
 
 **`shortest_path`**
@@ -1081,12 +1081,13 @@ These are proposed defaults to be tuned during M3–M5. They are policy, not per
 | AST, predicate depth, query size, parameter size | Bounded (defined in RFC-0002) |
 | Writer wait | 5 s (fail with `writer_busy`) |
 | Write document | 10,000 changed objects. Incident edges count toward `with edges`. Execution capped at 5 s. |
-| Path operations | Maximum depth 32 and maximum results 10,000, plus edge and time budgets |
+| Path operations | Maximum depth 32 and maximum results 10,000, plus edge and time budgets. With `nearest`, which counts all results and shows few, 10 million edges ([RFC-0011](rfcs/0011-large-answers.md)) |
 
 Other rules:
 
 - A final `take` does not cap exploration.
-- When degree statistics show that a `follow` *will* exceed the edge budget, the request fails early with `budget_exceeded_estimated` and names the clause and the observed degree. This is the hub-node guard.
+- A page of a read that reaches its limit of edges or time returns the rows it has, and a cursor. Without rows, or with `distinct`, it fails ([RFC-0011](rfcs/0011-large-answers.md) §4).
+- When degree statistics show that a `follow` *will* exceed the edge budget, the request fails early with `budget_exceeded_estimated` and names the clause and the observed degree. This is the hub-node guard. Since RFC-0011 it is only for reads with `distinct`: others read a hub over several pages.
 - There are no invisible per-hop limits.
 
 ## 10. Storage engine

@@ -20,6 +20,17 @@ pub enum Continuation {
     UnsupportedDistinct,
 }
 
+/// Why a page has no more rows, although there are more, or may be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoppedBy {
+    /// It has as many as `take` allows. There is at least one more.
+    Take,
+    /// It has looked at as many edges as it may. Perhaps there are no more rows.
+    ExaminedEdges,
+    /// Its time is over. Perhaps there are no more rows.
+    Time,
+}
+
 /// One column of a result.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Column {
@@ -39,8 +50,10 @@ pub struct Page {
     /// The rows, with one value for each column. An ID is a string, and `None` is
     /// missing.
     pub rows: Vec<Vec<Option<Value>>>,
-    /// Whether there are more rows.
+    /// Whether there are more rows, or may be.
     pub has_more: bool,
+    /// Why it ends before the last row. `None` on the last page.
+    pub stopped_by: Option<StoppedBy>,
     /// Where the next page starts.
     pub cursor: Option<String>,
     /// How to get it.
@@ -77,6 +90,11 @@ impl Page {
             Continuation::None => "none",
             Continuation::UnsupportedDistinct => "unsupported_distinct",
         };
+        let stopped_by = self.stopped_by.map(|why| match why {
+            StoppedBy::Take => "take",
+            StoppedBy::ExaminedEdges => "examined_edges",
+            StoppedBy::Time => "time",
+        });
         json!({
             "rows": self.rows_json(),
             "columns": columns.collect::<Vec<_>>(),
@@ -85,6 +103,7 @@ impl Page {
                 "has_more": self.has_more,
                 "cursor": self.cursor,
                 "continuation": continuation,
+                "stopped_by": stopped_by,
             },
             "meta": {
                 "commit_seq": number(self.commit_seq),
@@ -143,7 +162,9 @@ impl Origin {
         Self(bytes)
     }
 
-    /// The cursor after a record: the IDs of its starting node and of its edges.
+    /// The cursor after a record: the IDs of its starting node and of its edges. With 0
+    /// it is before all that begins with the IDs before it, and with the largest ID it is
+    /// after all of that.
     pub fn seal(&self, position: &[u64]) -> String {
         let ids: Vec<u8> = position.iter().flat_map(|id| id.to_be_bytes()).collect();
         let hash = Sha256::new().chain_update(&self.0).chain_update(&ids);

@@ -155,6 +155,59 @@ fn pages_follow_each_other() {
     assert!(body["hint"].as_str().unwrap().contains("no next page"));
 }
 
+/// An agent must not take a page that ended early for all there is.
+#[test]
+fn a_page_that_ends_early_says_so() {
+    let options = manjo_engine::Options {
+        examined_edges: 4,
+        ..Default::default()
+    };
+    let folder = std::env::temp_dir().join(format!("manjo-early-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let db = Database::open_with(&folder, options).unwrap();
+    let schema = r#"{"format": 1, "nodeTypes": {"T": {}},
+        "relationshipTypes": {"R": {"endpoints": [{"from": "T", "to": "T"}]}}}"#;
+    db.push(schema, false).unwrap();
+    db.write_tx(|tx| {
+        let hub = tx.add_node("T", [])?;
+        for _ in 0..6 {
+            let near = tx.add_node("T", [])?;
+            tx.add_edge("R", hub, near, [])?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    let tools = Tools::new(Reader::of(db), None);
+    let on = |mql: &str, cursor: &Json| json!({"mql": format!("{mql}\ntake 100 after $cursor"), "params": {"cursor": cursor}});
+    // Without `take`, as most queries of agents are.
+    let all = "find t: T\nfollow t through R to u: T\nshow u._id";
+    let body = ok(&tools, "run_read_query", json!({"mql": all}));
+    assert_eq!(body["rows"].as_array().unwrap().len(), 4);
+    assert!(
+        body["hint"].as_str().unwrap().contains("not all rows"),
+        "{body}"
+    );
+    let body = ok(&tools, "run_read_query", on(all, &body["cursor"]));
+    assert_eq!(body["rows"].as_array().unwrap().len(), 2);
+    assert_eq!((&body["has_more"], body.get("hint")), (&json!(false), None));
+
+    let last = "find t: T\nfollow t through R to u: T\nwhere u._id = \"9\"\nshow u._id";
+    let error = refused(&tools, "run_read_query", json!({"mql": last}));
+    assert_eq!(error["name"], "budget_exceeded");
+    assert!(
+        error["hint"].as_str().unwrap().contains("does not say"),
+        "{error}"
+    );
+    let body = ok(&tools, "run_read_query", on(last, &error["cursor"]));
+    assert_eq!(
+        (&body["rows"], &body["has_more"]),
+        (&json!([]), &json!(false))
+    );
+    assert!(body.get("why_empty").is_none(), "{body}");
+    drop(tools);
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 #[test]
 fn an_error_in_a_query_shows_its_place() {
     let tools = tools();
@@ -218,6 +271,40 @@ fn everything_that_is_affected_is_found_and_counted() {
     let body = ok(&tools, "reach", wrong_way);
     assert_eq!(body["total"], 0);
     assert!(body["hint"].as_str().unwrap().contains("direction"));
+}
+
+/// More than 10,000 results were refused before RFC-0011, and nobody learned how many.
+#[test]
+fn a_very_large_answer_is_counted() {
+    let db = Database::open_in_memory().unwrap();
+    let schema = r#"{"format": 1,
+        "nodeTypes": {"T": {"properties": {"key": {"kind": "string", "unique": true}}}},
+        "relationshipTypes": {"R": {"endpoints": [{"from": "T", "to": "T"}]}}}"#;
+    db.push(schema, false).unwrap();
+    db.write_tx(|tx| {
+        let key = |n: usize| [("key", Value::String(n.to_string()))];
+        let hub = tx.add_node("T", key(0))?;
+        for n in 1..=10_500 {
+            let near = tx.add_node("T", key(n))?;
+            tx.add_edge("R", near, hub, [])?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    let tools = Tools::new(Reader::of(db), None);
+    let request = json!({"start": {"type": "T", "key": "key", "value": "0"}, "max_depth": 3,
+                         "limit": 5, "steps": [{"direction": "in", "types": ["R"]}]});
+    let body = ok(&tools, "reach", request);
+    assert_eq!(body["results"].as_array().unwrap().len(), 5);
+    assert_eq!(body["total"], 10_500);
+    assert_eq!(body["total_by_depth"], json!([0, 10_500]));
+    assert!(body.get("total_by_type").is_none());
+    assert!(
+        body["hint"]
+            .as_str()
+            .unwrap()
+            .contains("5 nearest of 10500")
+    );
 }
 
 #[test]

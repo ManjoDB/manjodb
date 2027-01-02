@@ -142,6 +142,7 @@ if (app === 'd1') {
   }
   const pairs = Array.from({ length: 200 }, (_, n) => ask(key('data', (n * 7919) % 300_000), key('dash', (n * 104_729) % 150_000)));
   console.log(`200 other pairs: ${pairs.filter(([a, b]) => a.hops === b.hops).length} with the same length, ${pairs.filter(([a]) => a.hops === null).length} without a path`);
+  console.log(`  lengths: ${pairs.map(([a]) => a.hops ?? 'none').join(' ')}`);
   for (const [side, name] of ['from one end', 'from both'].entries()) {
     const all = pairs.map((pair) => pair[side].examined).sort((a, b) => a - b);
     const over = (most) => all.filter((n) => n > most).length;

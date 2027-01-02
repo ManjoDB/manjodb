@@ -105,7 +105,16 @@ pub(crate) fn refused(source: Option<&str>) -> impl Fn(Error) -> Failure + '_ {
     move |error| {
         let at = source.zip(error.span);
         let name = error.code.name();
-        Failure::Failed(coded(name, &error.message, error.outcome.name(), at))
+        let mut fault = coded(name, &error.message, error.outcome.name(), at);
+        if let Some(cursor) = &error.cursor {
+            fault.message += &format!(
+                "\nTo go on, put `after $cursor` behind the `take` of the query, or `take 100 after $cursor` at its end, and add --param cursor={cursor}"
+            );
+            if let Some(body) = &mut fault.body {
+                body["error"]["details"] = json!({"cursor": cursor});
+            }
+        }
+        Failure::Failed(fault)
     }
 }
 

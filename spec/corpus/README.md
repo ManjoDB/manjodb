@@ -37,7 +37,7 @@ Each case starts from the fixture. `before` is a write that changes the data fir
 
 ## Path cases
 
-`paths/cases.json`. Each case names a `fixture` (`paths`, `reference`, or `conditions`), an `operation`, and a `request`. `expect` holds the `error`, or for `reach` the `results` as `[depth, node, position, [witness edges]]`, or for `shortest_path` the `path` as `[position, [edges]]`, or `null`. `complete` is given with either. `limits` sets budgets.
+`paths/cases.json`. Each case names a `fixture` (`paths`, `reference`, or `conditions`), an `operation`, and a `request`. `expect` holds the `error`, or for `reach` the `results` as `[depth, node, position, [witness edges]]`, or for `shortest_path` the `path` as `[position, [edges]]`, or `null`. `complete` is given with either. With `nearest`, `expect` also holds `total` and `total_by_depth`. `limits` sets budgets.
 
 ## Find cases
 

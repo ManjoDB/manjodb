@@ -50,7 +50,7 @@ pub use manjo_core::{Catalog, EdgeId, Float, NodeId, Value};
 pub use manjo_graph::Element;
 pub use manjo_graph::check::{Depth, Kind, Problem, Report};
 pub use manjo_graph::layout::Direction;
-pub use page::{Column, Continuation, Page};
+pub use page::{Column, Continuation, Page, StoppedBy};
 pub use receipt::{Counts, Created, Receipt, Row};
 pub use snapshot::{Edge, Node, Snapshot};
 pub use transaction::Transaction;

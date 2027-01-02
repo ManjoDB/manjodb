@@ -172,6 +172,26 @@ pub fn agree<D>(
             .filter(|((_, n, _), _)| *n != 1);
         assert_eq!(found, others.collect::<Vec<_>>(), "{why}");
 
+        // The nearest are the first of all, and the numbers are those of all.
+        let nearest = dice.roll(6) as usize;
+        let mut some = request.clone();
+        some["nearest"] = json!(nearest);
+        let some = call(&db, "reach", &some);
+        let all = body["results"].as_array().unwrap();
+        let shown = &all[..nearest.min(all.len())];
+        assert_eq!(
+            some["results"],
+            json!(shown),
+            "{why}, the nearest {nearest}"
+        );
+        assert_eq!(some["total"], all.len(), "{why}");
+        let deepest = all
+            .last()
+            .map_or(0, |last| last["depth"].as_u64().unwrap() + 1);
+        let at = |depth| all.iter().filter(|r| r["depth"] == depth).count();
+        let by_depth: Vec<usize> = (0..deepest).map(at).collect();
+        assert_eq!(some["total_by_depth"], json!(by_depth), "{why}");
+
         for target in 1..=nodes {
             request["target"] = json!({"id": target.to_string()});
             request["min_depth"] = json!(1);

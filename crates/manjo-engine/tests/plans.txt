@@ -24,6 +24,7 @@ d08-budget: read, schema epoch 1
   line 2   Filter      person._id = $id
   line 3   Expand      person -> k: KNOWS -> friend: User  [KNOWS #3, User #2]
   line 4   Project     friend._id as friend_id, friend.name as friend_name, k._id as k_id, k.since as k_since
+  line 4   Distinct
   line 4   Limit       100
   parameters: id node_id
   columns: friend_id node_id, friend_name string, k_id edge_id, k_since int or missing

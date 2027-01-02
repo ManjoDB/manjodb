@@ -35,7 +35,7 @@ JSON, in UTF-8. A body with a repeated object key or a lone surrogate is `invali
 
 ### 3.1 Read
 
-As plan §8.8: `rows`; `columns`, each `{name, kind, may_be_missing}`; `page` `{limit, has_more, cursor, continuation}`; `meta` `{snapshot, commit_seq, catalog_epoch, examined_edges}`. Every row holds every column.
+As plan §8.8: `rows`; `columns`, each `{name, kind, may_be_missing}`; `page` `{limit, has_more, cursor, continuation, stopped_by}`, where `stopped_by` is `take`, `examined_edges`, `time`, or `null` on the last page ([RFC-0011](0011-large-answers.md) §4); `meta` `{snapshot, commit_seq, catalog_epoch, examined_edges}`. Every row holds every column.
 
 `commit_seq` and `catalog_epoch` follow the Int rule. A cursor and a snapshot are opaque strings.
 
@@ -80,7 +80,7 @@ As plan §8.8: `rows`; `columns`, each `{name, kind, may_be_missing}`; `page` `{
 - **`message`** is for people and may change. Clients act on the other fields.
 - **`commit_outcome`** is `not_applicable` for reads. For a write it is `not_committed`, except `unknown` for `request_expired`, `storage_failed`, and `internal`, and `not_applicable` for `corrupt`.
 - **Spans:** lines and columns start at 1, columns count Unicode scalar values, offsets count bytes. The end is exclusive.
-- **`details`** is per code and never holds parameter values or data the principal cannot read. `overloaded` and `writer_busy` may give `retry_after_ms`.
+- **`details`** is per code and never holds parameter values or data the principal cannot read. `overloaded` and `writer_busy` may give `retry_after_ms`. `budget_exceeded` and `deadline_exceeded` give a `cursor` if a read found nothing yet and can go on.
 - **`transient`** is a client's own name for a lost connection. The server never sends it.
 - RFC-0001's `value_too_long_for_index` is `value_too_long` (Q5009).
 

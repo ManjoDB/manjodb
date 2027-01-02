@@ -6,13 +6,17 @@
 //! the edges of a node come by ID. So the first path to a pair is the one that the
 //! contract asks for, and nothing has to be compared. An edge that fails the condition
 //! of its step (RFC-0010) is passed over before that, so all of this still holds.
+//!
+//! One path to another node is searched for from both ends, in `paths/meet.rs`.
+
+mod meet;
 
 use std::collections::{BTreeSet, HashSet};
 use std::rc::Rc;
 use std::time::Instant;
 
 use manjo_core::{CatalogId, EdgeId, NodeId, Value, value_to_json};
-use manjo_graph::layout::{Properties, PropertyKey};
+use manjo_graph::layout::{Direction, Properties, PropertyKey};
 use manjo_graph::{Element, Snapshot};
 use manjo_mql::Code as Mql;
 use manjo_store_redb::Reader;
@@ -33,7 +37,7 @@ impl Database {
     /// Any error of RFC-0007 §4 and §7, `storage_failed`, or `corrupt`. There is
     /// never a partial result.
     pub fn reach(&self, request: &Json) -> Result<Json> {
-        self.path(request, &["max_nodes", "include_start"], reach)
+        self.path(request, &["max_nodes", "nearest", "include_start"], reach)
     }
 
     /// Finds one shortest path between two nodes. Takes and gives the JSON of
@@ -62,9 +66,14 @@ impl Database {
         }
         .request(request, own)
         .and_then(|request| {
+            let most = match request.nearest {
+                Some(_) => self.options.counted_edges,
+                None => self.options.examined_edges,
+            };
             let mut search = Search {
                 snapshot: &snapshot,
                 options: &self.options,
+                most,
                 deadline,
                 arrivals: Vec::new(),
                 examined: 0,
@@ -88,18 +97,30 @@ fn reach(request: &Request, search: &mut Search<'_>) -> Result<Json> {
         false => request.ends[found.place],
     });
     let mut results: Vec<usize> = results.map(|(at, _)| at).collect();
-    if results.len() > request.max_nodes {
+    let total = results.len();
+    if request.nearest.is_none() && total > request.max_nodes {
         let message = format!(
-            "{} results, and at most {} were asked for; narrow the request",
+            "{} results, and at most {} were asked for; narrow the request, or ask for the `nearest`",
             results.len(),
             request.max_nodes
         );
         return Err(Error::mql(Mql::BudgetExceeded, message));
     }
+    // The search goes depth by depth, so only the depths that are shown need an order.
+    let depth = |at: &usize| search.arrivals[*at].depth;
+    let mut by_depth = vec![0; results.last().map_or(0, |at| depth(at) + 1)];
+    for at in &results {
+        by_depth[depth(at)] += 1;
+    }
+    if let Some(nearest) = request.nearest {
+        let last = results.get(nearest).map(depth);
+        results.truncate(last.map_or(total, |last| by_depth[..=last].iter().sum()));
+    }
     results.sort_by_key(|at| {
         let found = &search.arrivals[*at];
         (found.depth, found.node, found.place)
     });
+    results.truncate(request.nearest.unwrap_or(total));
     let results = results.into_iter().map(|at| {
         let found = &search.arrivals[at];
         let (node, depth) = (found.node.to_string(), found.depth);
@@ -107,11 +128,21 @@ fn reach(request: &Request, search: &mut Search<'_>) -> Result<Json> {
         json!({"node": node, "depth": depth, "position": position, "path": search.trace(at)})
     });
     let results: Vec<Json> = results.collect();
-    Ok(json!({"results": results, "complete": search.complete}))
+    let mut body = json!({"results": results, "complete": search.complete});
+    if request.nearest.is_some() {
+        body["total"] = json!(total);
+        body["total_by_depth"] = json!(by_depth);
+    }
+    Ok(body)
 }
 
 fn shortest_path(request: &Request, search: &mut Search<'_>) -> Result<Json> {
-    Ok(match search.run(request)? {
+    let found = match request.target {
+        // The way back to the start has one end only.
+        Some(target) if target != request.start => search.meet(request, target)?,
+        _ => search.run(request)?,
+    };
+    Ok(match found {
         Some(at) => json!({
             "outcome": "found",
             "position": position(request, &search.arrivals[at]),
@@ -149,6 +180,8 @@ struct Arrival {
 struct Search<'s> {
     snapshot: &'s Snapshot<Reader>,
     options: &'s Options,
+    /// How many edges it may look at.
+    most: u64,
     deadline: Instant,
     /// Each pair once, nearest first. An arrival looks at an edge at least once, so
     /// the budget for edges also bounds this list.
@@ -194,24 +227,30 @@ impl Search<'_> {
                     finish.map(|hop| (hop, last + 1)),
                 ];
                 for (kind, (hop, place)) in hops.into_iter().flatten().enumerate() {
-                    self.hop(request, node, hop, |search, edge, neighbor| {
-                        if !known.insert((neighbor, place)) {
-                            return;
-                        }
-                        let at = search.arrivals.len();
-                        search.arrivals.push(Arrival {
-                            node: neighbor,
-                            place,
-                            depth,
-                            by: Some((edge, before)),
-                        });
-                        if place <= last {
-                            next.push(at);
-                        }
-                        if request.target == Some(neighbor) && request.ends[place] {
-                            target[kind].get_or_insert(at);
-                        }
-                    })?;
+                    self.hop(
+                        request,
+                        node,
+                        hop,
+                        hop.direction,
+                        |search, edge, neighbor| {
+                            if !known.insert((neighbor, place)) {
+                                return;
+                            }
+                            let at = search.arrivals.len();
+                            search.arrivals.push(Arrival {
+                                node: neighbor,
+                                place,
+                                depth,
+                                by: Some((edge, before)),
+                            });
+                            if place <= last {
+                                next.push(at);
+                            }
+                            if request.target == Some(neighbor) && request.ends[place] {
+                                target[kind].get_or_insert(at);
+                            }
+                        },
+                    )?;
                 }
             }
             // At equal depth a step comes before `finish`.
@@ -224,30 +263,42 @@ impl Search<'_> {
         Ok(None)
     }
 
-    /// Visits the edges that a hop can take from a node, by ID over all its types.
+    fn in_time(&self) -> Result {
+        match Instant::now() >= self.deadline {
+            true => Err(Error::mql(
+                Mql::DeadlineExceeded,
+                "the search takes too long",
+            )),
+            false => Ok(()),
+        }
+    }
+
+    /// Visits the edges that a hop can take from a node, by ID over all its types. `way`
+    /// is the direction of the hop, or the other one to go back.
     fn hop(
         &mut self,
         request: &Request,
         node: NodeId,
         hop: &Hop,
+        way: Direction,
         mut visit: impl FnMut(&mut Self, EdgeId, NodeId),
     ) -> Result {
         let snapshot = self.snapshot;
         // A hub is refused before its edges are read.
-        let left = self.options.examined_edges - self.examined;
+        let left = self.most - self.examined;
         let most = left.saturating_mul(10);
         let mut edges = 0;
         let mut lists = Vec::with_capacity(hop.types.len());
         for of in &hop.types {
-            edges += snapshot.degree_from(node, hop.direction, *of, None, most)?;
-            lists.push(snapshot.neighbors(node, hop.direction, *of)?.peekable());
+            edges += snapshot.degree_from(node, way, *of, None, most)?;
+            lists.push(snapshot.neighbors(node, way, *of)?.peekable());
         }
         if edges > left {
             let more = if edges > most { "more than " } else { "" };
             let message = format!(
                 "node {node} has {more}{} edges for one step, and this search may look at {left} more of its {}; narrow the request",
                 edges.min(most),
-                self.options.examined_edges
+                self.most
             );
             return Err(Error::mql(Mql::BudgetExceeded, message));
         }
@@ -262,9 +313,8 @@ impl Search<'_> {
                 return Ok(());
             };
             let (edge, neighbor) = end?;
-            if self.examined.is_multiple_of(32) && Instant::now() >= self.deadline {
-                let message = "the search takes too long";
-                return Err(Error::mql(Mql::DeadlineExceeded, message));
+            if self.examined.is_multiple_of(32) {
+                self.in_time()?;
             }
             self.examined += 1;
             if let Some(begin) = hop.conditions

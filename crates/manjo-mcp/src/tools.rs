@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use manjo_core::{Property, value_from_json};
-use manjo_engine::{Catalog, Error, Operator, Parameters};
+use manjo_engine::{Catalog, Error, Operator, Parameters, StoppedBy};
 use manjo_mql::position;
 use serde_json::{Map, Value as Json, json};
 
@@ -15,6 +15,8 @@ const OUTPUT_BYTES: usize = 60_000;
 /// Results of `reach`, if the agent does not say, and at most.
 const RESULTS: u64 = 100;
 const MOST_RESULTS: u64 = 1000;
+/// Up to this many results are counted by type too.
+const COUNTED_BY_TYPE: u64 = 10_000;
 
 /// The tools on one database.
 #[derive(Debug)]
@@ -30,7 +32,14 @@ fn refused(name: &str, message: impl Into<String>) -> Json {
 }
 
 fn failed(error: Error) -> Json {
-    refused(error.code.name(), error.message)
+    let mut body = refused(error.code.name(), error.message);
+    if let Some(cursor) = error.cursor {
+        body["cursor"] = json!(cursor);
+        body["hint"] = json!(
+            "This does not say that there is nothing. Go on with the cursor, or narrow the query."
+        );
+    }
+    body
 }
 
 /// The arguments, if the tool knows all of them.
@@ -146,12 +155,27 @@ impl Tools {
         let mut body = json!({"rows": rows, "has_more": page.has_more});
         if let Some(cursor) = page.cursor {
             body["cursor"] = json!(cursor);
+            let early = match page.stopped_by {
+                Some(StoppedBy::ExaminedEdges) => {
+                    Some(format!("after {} edges", page.examined_edges))
+                }
+                Some(StoppedBy::Time) => Some("when its time was over".to_owned()),
+                Some(StoppedBy::Take) | None => None,
+            };
+            if let Some(early) = early {
+                body["hint"] = json!(format!(
+                    "These are not all rows. The search stopped {early}. Go on with the cursor."
+                ));
+            }
         } else if page.has_more {
             let message = "There are more rows, and `distinct` has no next page. Use a larger \
                            `take`, at most 1000, or a narrower query.";
             body["hint"] = json!(message);
         }
-        if rows_are_missing(&body)
+        // After a cursor, an empty page is the end of the rows before it.
+        let goes_on = mql.split_whitespace().any(|word| word == "after");
+        if !goes_on
+            && rows_are_missing(&body)
             && let Some(why) = self.why_empty(mql, &parameters)
         {
             body["why_empty"] = json!(why);
@@ -245,12 +269,25 @@ impl Tools {
         }
         self.show_keys(&mut request)?;
         without_signs(&mut request);
-        let body = self.reader.reach(&request).map_err(failed)?;
+        let nearest = |request: &Json, most: u64| {
+            let mut request = request.clone();
+            request["nearest"] = json!(most);
+            self.reader.reach(&request)
+        };
+        let mut body = nearest(&request, limit).map_err(failed)?;
+        let mut total = body["total"].as_u64().unwrap_or_default();
+        // The type of each result has to be read, so that is done up to here only. If
+        // it is too much to read at once, the number at each depth has to do.
+        if (limit + 1..=COUNTED_BY_TYPE).contains(&total)
+            && let Ok(all) = nearest(&request, COUNTED_BY_TYPE)
+        {
+            total = all["total"].as_u64().unwrap_or_default();
+            body = all;
+        }
 
         let steps = given["steps"].as_array().map_or(0, Vec::len);
         let one_position = steps == 1 && given.get("finish").is_none();
         let all = body["results"].as_array().cloned().unwrap_or_default();
-        let total = all.len();
         let mut results: Vec<Json> = Vec::new();
         let mut bytes = 0;
         for found in all.iter().take(limit as usize) {
@@ -280,14 +317,18 @@ impl Tools {
             let of = body["objects"]["nodes"][id]["type"].as_str();
             *by_type.entry(of.unwrap_or_default()).or_default() += 1;
         }
-        let shown = results.len();
+        let shown = results.len() as u64;
         let mut answer = json!({
             "results": results,
             "total": total,
-            "total_by_type": by_type,
             "truncated": shown < total,
             "complete": body["complete"],
         });
+        if all.len() as u64 == total {
+            answer["total_by_type"] = json!(by_type);
+        } else {
+            answer["total_by_depth"] = body["total_by_depth"].clone();
+        }
         if shown < total {
             let more = match bytes > OUTPUT_BYTES {
                 true if with_paths => "Leave out the paths to see more, or narrow the request.",
@@ -299,10 +340,8 @@ impl Tools {
                 format!("The {shown} nearest of {total} are shown. The totals are exact. {more}");
             answer["hint"] = json!(message);
         } else if total == 0 {
-            let without = without_conditions(&request).and_then(|request| {
-                let body = self.reader.reach(&request).ok()?;
-                body["results"].as_array().map(Vec::len)
-            });
+            let without = without_conditions(&request)
+                .and_then(|request| nearest(&request, 0).ok()?["total"].as_u64());
             answer["hint"] = json!(match without {
                 Some(found) if found > 0 => format!(
                     "Nothing is reached under the conditions. Without them there are {found} \

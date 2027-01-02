@@ -19,7 +19,7 @@ use manjo_store_redb::Reader;
 use crate::database::{Database, Options, Parameters};
 use crate::error::{Error, Result};
 use crate::explain::Meter;
-use crate::page::{Column, Continuation, Origin, Page, row_json};
+use crate::page::{Column, Continuation, Origin, Page, StoppedBy, row_json};
 use crate::plan::{Access, Expand, Plan, index_value, whole};
 use crate::value::{Records, Scope, shown};
 
@@ -115,14 +115,21 @@ fn query(
         seen: HashSet::new(),
         bytes: 0,
         last: Vec::new(),
-        has_more: false,
+        stopped_by: None,
         meter,
     };
     let resumes = !run.after.is_empty();
-    run.start(resumes)?;
+    if let Err(mut error) = run.start(resumes) {
+        // It found nothing so far, and can go on.
+        if run.stopped_by.is_some() && !read.distinct {
+            error.cursor = Some(origin.seal(&run.last).into());
+        }
+        return Err(error);
+    }
     run.meter.stop(run.records.read.get());
 
-    let continuation = match (run.has_more, read.distinct) {
+    let has_more = run.stopped_by.is_some();
+    let continuation = match (has_more, read.distinct) {
         (false, _) => Continuation::None,
         (true, false) => Continuation::Cursor,
         (true, true) => Continuation::UnsupportedDistinct,
@@ -131,7 +138,8 @@ fn query(
         cursor: (continuation == Continuation::Cursor).then(|| origin.seal(&run.last)),
         columns: run.columns,
         rows: run.rows,
-        has_more: run.has_more,
+        has_more,
+        stopped_by: run.stopped_by,
         continuation,
         examined_edges: run.examined,
         limit: read.limit,
@@ -236,9 +244,10 @@ struct Run<'r> {
     /// The rows of `distinct`, in a form in which equal rows are the same.
     seen: HashSet<Vec<u8>>,
     bytes: usize,
-    /// The position of the last row.
+    /// The position of the last row, or where the page stopped.
     last: Vec<u64>,
-    has_more: bool,
+    /// Why it ended before the last row.
+    stopped_by: Option<StoppedBy>,
     meter: &'r mut Meter,
 }
 
@@ -250,13 +259,61 @@ impl Run<'_> {
         }
     }
 
-    /// Asks the clock now and then, because it takes longer than most steps.
-    fn in_time(&mut self, span: Span) -> Result {
+    /// Asks the clock now and then, because it takes longer than most steps. It does not
+    /// ask at first, so that every page gets farther than its cursor, however late it is.
+    fn is_late(&mut self) -> bool {
         self.steps += 1;
-        match self.steps % 32 == 1 && Instant::now() >= self.deadline {
-            true => Err(self.error(Mql::DeadlineExceeded, span, "the read takes too long")),
-            false => Ok(()),
+        self.steps.is_multiple_of(32) && Instant::now() >= self.deadline
+    }
+
+    /// The IDs of the starting node and of the edges, as far as stage `at`.
+    fn ids(&self, at: usize) -> Vec<u64> {
+        let edges = self.plan.stages.iter();
+        let edges = edges.filter_map(|stage| stage.expand.as_ref());
+        let filled = std::iter::once(0).chain(edges.map(|expand| expand.edge));
+        let ids = filled.take(at).map(|slot| match self.slots[slot] {
+            Some(Element::Node(id)) => id.get(),
+            Some(Element::Edge(id)) => id.get(),
+            None => unreachable!("every stage before has filled its slots"),
+        });
+        ids.collect()
+    }
+
+    /// Ends the page at a limit (RFC-0011 §4). Stage `at` has done everything up to the
+    /// node or edge `done`, or nothing yet. A page that goes on does not stop before it is
+    /// past its cursor: no limit is reached by then. With rows this is a page like others, and
+    /// without any it must not look like an end.
+    fn stop(&mut self, why: StoppedBy, span: Span, at: usize, done: Option<u64>) -> Result<GoOn> {
+        let stages = self.plan.stages.len();
+        let mut position = self.ids(at);
+        match done {
+            Some(done) => {
+                position.push(done);
+                position.resize(stages, EdgeId::LAST.get());
+            }
+            None => position.resize(stages, 0),
         }
+        self.last = position;
+        self.stopped_by = Some(why);
+        let distinct = self.plan.read.distinct;
+        if !distinct && !self.rows.is_empty() {
+            return Ok(false);
+        }
+        let on = "go on with the cursor, or narrow the query";
+        let (code, message) = match why {
+            StoppedBy::Time if distinct => {
+                (Mql::DeadlineExceeded, "the read takes too long".to_owned())
+            }
+            StoppedBy::Time => {
+                let message = format!("nothing found in the time for one page; {on}");
+                (Mql::DeadlineExceeded, message)
+            }
+            _ => {
+                let message = format!("nothing found in {} edges; {on}", self.examined);
+                (Mql::BudgetExceeded, message)
+            }
+        };
+        Err(self.error(code, span, message))
     }
 
     /// Says which operator works from now on.
@@ -290,7 +347,7 @@ impl Run<'_> {
                 let node = self.records.node(id)?;
                 let fits = node.is_some_and(|node| node.type_id == type_id);
                 match fits && Some(id) >= from {
-                    true => self.root(id, resumes),
+                    true => self.root(id, None, resumes),
                     false => Ok(true),
                 }
             }
@@ -321,17 +378,23 @@ impl Run<'_> {
         nodes: impl Iterator<Item = manjo_graph::Result<NodeId>>,
         resumes: bool,
     ) -> Result<GoOn> {
+        let mut done = None;
         for node in nodes {
-            if !self.root(node?, resumes)? {
+            let node = node?;
+            if !self.root(node, done, resumes)? {
                 return Ok(false);
             }
+            done = Some(node.get());
             self.enter(0);
         }
         Ok(true)
     }
 
-    fn root(&mut self, id: NodeId, resumes: bool) -> Result<GoOn> {
-        self.in_time(self.plan.read.span)?;
+    /// Takes a starting node. `done` is the one before it, if this page had one.
+    fn root(&mut self, id: NodeId, done: Option<u64>, resumes: bool) -> Result<GoOn> {
+        if self.is_late() {
+            return self.stop(StoppedBy::Time, self.plan.read.span, 0, done);
+        }
         self.slots[0] = Some(Element::Node(id));
         self.meter.row(0);
         self.filled(0, resumes && id.get() == self.after[0])
@@ -384,10 +447,13 @@ impl Run<'_> {
         };
         let (direction, type_id) = (expand.direction, expand.type_id);
         let snapshot = self.snapshot;
-        // A hub is refused before its edges are read.
+        // With `distinct` there is no going on, so a hub is refused before it is read.
         let left = self.options.examined_edges - self.examined;
         let most = left.saturating_mul(10);
-        let edges = snapshot.degree_from(node, direction, type_id, from, most)?;
+        let edges = match self.plan.read.distinct {
+            true => snapshot.degree_from(node, direction, type_id, from, most)?,
+            false => 0,
+        };
         if edges > left {
             let more = if edges > most { "more than " } else { "" };
             let edges = edges.min(most);
@@ -397,12 +463,23 @@ impl Run<'_> {
             );
             return Err(self.error(Mql::BudgetExceeded, expand.span, message));
         }
+        let mut done = None;
         for end in snapshot.neighbors_from(node, direction, type_id, from)? {
             self.enter(op);
             let (edge, neighbor) = end?;
-            self.in_time(expand.span)?;
-            self.examined += 1;
-            self.meter.edge(op);
+            if self.is_late() {
+                return self.stop(StoppedBy::Time, expand.span, at, done);
+            }
+            // The edge in the cursor is only read again to find the place.
+            if from != Some(edge) {
+                if self.examined == self.options.examined_edges {
+                    return self.stop(StoppedBy::ExaminedEdges, expand.span, at, done);
+                }
+                self.examined += 1;
+                self.meter.edge(op);
+            }
+            // Whatever comes of it, the page can only stop behind it from here on.
+            done = Some(edge.get());
             if !expand.sure {
                 let found = self.records.node(neighbor)?;
                 let found = found.ok_or_else(|| {
@@ -442,7 +519,7 @@ impl Run<'_> {
         let limit = project + 1 + usize::from(read.distinct);
         self.enter(limit);
         if self.rows.len() == read.limit as usize {
-            self.has_more = true;
+            self.stopped_by = Some(StoppedBy::Take);
             return Ok(false);
         }
         self.bytes += row_json(&self.columns, &row).to_string().len();
@@ -454,18 +531,7 @@ impl Run<'_> {
         }
         self.rows.push(row);
         self.meter.row(limit);
-        let edges = self
-            .plan
-            .stages
-            .iter()
-            .filter_map(|stage| stage.expand.as_ref());
-        let filled = std::iter::once(0).chain(edges.map(|expand| expand.edge));
-        let ids = filled.map(|slot| match self.slots[slot] {
-            Some(Element::Node(id)) => id.get(),
-            Some(Element::Edge(id)) => id.get(),
-            None => unreachable!("every stage has filled its slots"),
-        });
-        self.last = ids.collect();
+        self.last = self.ids(self.plan.stages.len());
         Ok(true)
     }
 }

@@ -31,7 +31,7 @@ CI runs the adversarial set. The PostgreSQL version is not written.
 - **D2-12 is refused by default** because it examines more than 100,000 edges, which any engine would have to do with this query.
 - **At medium scale, expect more refusals.** Tasks over a whole type (D1-14, D2-09 to D2-12) and searches from a hub would pass 100,000 edges there. The frozen rules do not say which budgets apply.
 
-**11 of the 27 need client work:** removing duplicates (D1-04, D1-15, D2-02, D2-09, D2-12), subtracting (D1-05, D2-10, D2-11), counting (D1-09), picking the latest (D2-07), grouping (D2-09), and filtering by type (D2-08). Three fetch a whole type (D2-09 to D2-11). `show distinct` would remove most duplicates, but it has no further pages after 1,000 rows.
+**10 of the 27 need client work:** removing duplicates (D1-04, D1-15, D2-02, D2-09, D2-12), subtracting (D1-05, D2-10, D2-11), picking the latest (D2-07), grouping (D2-09), and filtering by type (D2-08). Three fetch a whole type (D2-09 to D2-11). `show distinct` would remove most duplicates, but it has no further pages after 1,000 rows.
 
 ## How the questions were read
 
